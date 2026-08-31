@@ -1,0 +1,438 @@
+"""
+Regression test: verify RAGPipeline.answer() succeeds on all three routes.
+Runs without Ollama, ChromaDB, or PyTorch — pure unit test with mocks.
+Stubs imports at the module level before main.py loads.
+"""
+
+import sys
+import types
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# ── Stub heavy third-party modules BEFORE src.main imports them ──
+
+# langchain_core.documents — need a proper module with Document class
+class _Document:
+    def __init__(self, page_content="", metadata=None):
+        self.page_content = page_content
+        self.metadata = metadata or {}
+
+lc_docs = types.ModuleType("langchain_core.documents")
+lc_docs.Document = _Document
+lc_docs.__all__ = ["Document"]
+sys.modules["langchain_core.documents"] = lc_docs
+
+# langchain_core (must exist so from langchain_core.documents import works)
+lc_core = types.ModuleType("langchain_core")
+lc_core.documents = lc_docs
+sys.modules["langchain_core"] = lc_core
+
+# Other heavy stubs
+for m_name in [
+    "sentence_transformers", "torch", "rank_bm25",
+    "langchain_community", "langchain_community.embeddings",
+    "langchain_community.vectorstores", "langchain_community.lls",
+    "psutil",
+]:
+    if m_name not in sys.modules:
+        sys.modules[m_name] = types.ModuleType(m_name)
+
+# numpy — needs enough shape for pandas to import
+import numpy as np  # use the real numpy (lightweight)
+
+# Chroma + HuggingFace embeddings
+sys.modules["langchain_community.vectorstores"].Chroma = type("Chroma", (), {"__init__": lambda *a, **kw: None})
+sys.modules["langchain_community.embeddings"].HuggingFaceEmbeddings = type("HFEmb", (), {"__init__": lambda *a, **kw: None})
+
+# BM25
+sys.modules["rank_bm25"].BM25Okapi = type("BM25", (), {"__init__": lambda *a, **kw: None})
+
+# CrossEncoder
+sys.modules["sentence_transformers"].CrossEncoder = type("CE", (), {"__init__": lambda *a, **kw: None})
+
+# requests (for llm.py)
+if "requests" not in sys.modules:
+    try:
+        import requests
+    except ImportError:
+        sys.modules["requests"] = types.ModuleType("requests")
+
+import src.main as main_mod
+from src.db import query_db
+
+
+def build_fake_pipeline() -> main_mod.RAGPipeline:
+    """Construct a RAGPipeline with all IO components mocked."""
+    p = main_mod.RAGPipeline.__new__(main_mod.RAGPipeline)
+
+    fake_doc = _Document(
+        page_content="Aedes aegypti breeds in stagnant water containers.",
+        metadata={"chunk_id": 1, "source": "who_guidelines.pdf", "doc_name": "who_guidelines.pdf"},
+    )
+
+    p.system_intent_classifier = MagicMock()
+    p.system_intent_classifier.classify.return_value = ("DOMAIN_QUERY", 0.1)
+
+    p.system_response_generator = MagicMock()
+    p.router = main_mod.route_query
+    p.structured_engine = MagicMock()
+    p.structured_engine.execute_structured_query.return_value = {
+        "status": "success", "data": [{"ward_name": "Ward 5", "dengue_cases": 42}],
+    }
+
+    p.vectorstore = MagicMock()
+
+    p.hybrid_retriever = MagicMock()
+    p.hybrid_retriever.search.return_value = [(fake_doc, 0.9, 0.1)]
+
+    p.reranker = MagicMock()
+    p.reranker.rerank.return_value = ([(fake_doc, 0.9)], 1.0)
+
+    p.parent_child = MagicMock()
+    p.parent_child.expand_context.return_value = [fake_doc]
+
+    p.prompt_builder = MagicMock()
+    p.prompt_builder.build.return_value = ("MOCK RAG PROMPT", {})
+    p.prompt_builder.build_structured.return_value = ("MOCK STRUCTURED PROMPT", {})
+
+    p.llm = MagicMock()
+    p.llm.is_available.return_value = True
+    p.llm.generate.return_value = {
+        "response": "Mock LLM answer.", "latency_ms": 0.5,
+        "model": "mock-model", "success": True, "error": None,
+    }
+
+    p.formatter = main_mod.AnswerFormatter()
+    p.cost_tracker = main_mod.CostTracker()
+
+    return p
+
+
+def test_system_intent_route():
+    """System info queries intercepted without touching retriever/DB/LLM."""
+    p = build_fake_pipeline()
+    p.system_intent_classifier.classify.return_value = ("SYSTEM_INFO", 0.1)
+    p.system_response_generator.get_formatted_response.return_value = {
+        "answer": "I am a ...", "sources": [], "metadata": {"route": "system", "total_ms": 0.5},
+    }
+    result = p.answer("what can you do")
+    assert result["metadata"]["route"] == "system"
+    p.hybrid_retriever.search.assert_not_called()
+    p.llm.generate.assert_not_called()
+
+
+def test_structured_route():
+    """Structured queries route to DB + LLM, skip retriever."""
+    p = build_fake_pipeline()
+    result = p.answer("How many dengue cases were reported in Ward 12?")
+    assert result["metadata"]["route"] == "structured"
+    assert "sql_query" in result["metadata"]
+    p.structured_engine.execute_structured_query.assert_called_once()
+    assert p.llm.generate.called
+    p.hybrid_retriever.search.assert_not_called()
+
+
+def test_larval_density_sql_maps_to_high_risk_ward_ranking():
+    """High larval density uses the documented risk classification and BI ranking."""
+    question = "Which ward has high larval density in Nashik?"
+    sql, params = main_mod.map_sql_intent(question)
+
+    assert main_mod.route_query(question) == "structured"
+    assert "AVG(breteau_index) AS average_breteau_index" in sql
+    assert "WHERE risk_level = ?" in sql
+    assert "GROUP BY ward_id, ward_name, zone, risk_level" in sql
+    assert "ORDER BY average_breteau_index DESC" in sql
+    assert "LIMIT 1" in sql
+    assert params == ("High",)
+    assert main_mod.validate_sql_intent(question, sql, params) == (True, None)
+
+
+def test_larval_index_and_house_index_synonyms_map_to_their_schema_columns():
+    """Larval-index wording maps to BI; House Index maps to its own stored field."""
+    larval_sql, larval_params = main_mod.map_sql_intent(
+        "Which ward has a high larval index in Nashik?"
+    )
+    house_sql, house_params = main_mod.map_sql_intent(
+        "Which ward has a high House Index in Nashik?"
+    )
+
+    assert "AVG(breteau_index) AS average_breteau_index" in larval_sql
+    assert "ORDER BY average_breteau_index DESC" in larval_sql
+    assert larval_params == ("High",)
+    assert "AVG(house_index) AS average_house_index" in house_sql
+    assert "ORDER BY average_house_index DESC" in house_sql
+    assert house_params == ("High",)
+
+
+def test_high_and_low_risk_queries_keep_their_requested_filters():
+    """Risk queries filter the classification instead of returning generic hotspot rows."""
+    high_sql, high_params = main_mod.map_sql_intent("List high-risk wards in Satpur.")
+    low_sql, low_params = main_mod.map_sql_intent("List low-risk wards in Satpur.")
+
+    assert "WHERE zone = ? AND risk_level = ?" in high_sql
+    assert "ORDER BY average_breteau_index DESC" in high_sql
+    assert high_params == ("Satpur", "High")
+    assert "WHERE zone = ? AND risk_level = ?" in low_sql
+    assert "ORDER BY average_breteau_index ASC" in low_sql
+    assert low_params == ("Satpur", "Low")
+
+
+def test_short_ward_format_scopes_the_generated_query_to_ward_12():
+    """The w12 shorthand must not silently become a city-wide aggregate."""
+    question = "How many dengue cases in w12?"
+    sql, params = main_mod.map_sql_intent(question)
+
+    assert "WHERE ward_id = ?" in sql
+    assert params == (12,)
+
+    generated_total = main_mod.StructuredDataEngine().execute_structured_query(sql, params)["data"][0]["total_dengue"]
+    ward_total = query_db(
+        "SELECT SUM(dengue_cases) AS total_dengue FROM hotspots WHERE ward_id = 12"
+    ).iloc[0]["total_dengue"]
+    city_total = query_db("SELECT SUM(dengue_cases) AS total_dengue FROM hotspots").iloc[0]["total_dengue"]
+
+    assert generated_total == ward_total
+    assert generated_total != city_total
+
+
+def test_hyphenated_high_risk_and_typo_hotspots_handling():
+    """Hyphenated 'high-risk' extracts risk filter and typos like 'hostpots' route correctly."""
+    high_risk_q = "Show me the high-risk mosquito hotspots in Nashik"
+    assert main_mod.route_query(high_risk_q) == "structured"
+    sql, params = main_mod.map_sql_intent(high_risk_q)
+    assert "WHERE risk_level = ?" in sql or "risk_level = ?" in sql
+    assert params == ("High",)
+    assert main_mod.validate_sql_intent(high_risk_q, sql, params) == (True, None)
+
+    typo_q = "Tell me about hostpots in nashik"
+    assert main_mod.route_query(typo_q) == "structured"
+    typo_sql, _ = main_mod.map_sql_intent(typo_q)
+    assert "FROM hotspots" in typo_sql
+
+    ward_format_q = "How many denge cases in ward no. 12?"
+    ward_sql, ward_params = main_mod.map_sql_intent(ward_format_q)
+    assert "WHERE ward_id = ?" in ward_sql
+    assert ward_params == (12,)
+
+
+def test_pipeline_uses_normalized_intent_and_raw_rag_context():
+    """Normalization guides routing without changing RAG retrieval, prompts, or logs."""
+    p = build_fake_pipeline()
+    p.router = MagicMock(return_value="rag")
+    raw_question = "  Tell me about hostpots in Nashik!  "
+
+    with patch.object(main_mod, "write_log") as write_log:
+        p.answer(raw_question)
+
+    normalized_query = p.router.call_args.args[0]
+    assert normalized_query.raw == raw_question
+    assert normalized_query.normalized == "tell me about hotspots in nashik"
+    p.hybrid_retriever.search.assert_called_once_with(query=raw_question, top_k=15, fetch_k=20)
+    # Build is called with the raw question, chunks, and language detected from the input.
+    build_call = p.prompt_builder.build.call_args
+    assert build_call.kwargs.get("question") == raw_question or build_call.args[0] == raw_question
+    assert build_call.kwargs.get("chunks") == p.parent_child.expand_context.return_value or build_call.args[1] == p.parent_child.expand_context.return_value
+
+    assert write_log.call_args.args[0]["question"] == raw_question
+
+
+def test_semantic_validation_rejects_larval_question_fallback_sql():
+    """A runnable generic fallback cannot pass as an answer to a high-larval query."""
+    question = "Which ward has high larval density in Nashik?"
+    fallback_sql = (
+        "SELECT ward_name, zone, dengue_cases, malaria_cases, breteau_index "
+        "FROM hotspots LIMIT 10"
+    )
+
+    is_valid, error = main_mod.validate_sql_intent(question, fallback_sql, ())
+    assert not is_valid
+    assert "risk_level" in error
+
+    p = build_fake_pipeline()
+    with patch.object(main_mod, "map_sql_intent", return_value=(fallback_sql, ())):
+        result = p.answer(question)
+
+    assert result["metadata"]["route"] == "structured"
+    p.structured_engine.execute_structured_query.assert_not_called()
+    p.llm.generate.assert_not_called()
+
+
+def test_rag_route_fails_closed_when_no_grounded_retrieval_is_available():
+    """Pinecone failure without a BM25 match must not reach the reranker or LLM."""
+    p = build_fake_pipeline()
+    p.hybrid_retriever.search.side_effect = main_mod.RetrievalUnavailableError(
+        "private retrieval detail"
+    )
+
+    result = p.answer("Where do Aedes breed?")
+
+    assert result["metadata"]["route"] == "rag"
+    assert result["sources"] == []
+    assert "unable to retrieve" in result["answer"].lower()
+    p.reranker.rerank.assert_not_called()
+    p.llm.generate.assert_not_called()
+
+
+def test_rag_route():
+    """RAG queries use retriever + reranker + parent_child + LLM, skip DB."""
+    p = build_fake_pipeline()
+    result = p.answer("What are the breeding habitats for Aedes aegypti mosquitoes?")
+    assert result["metadata"]["route"] == "rag"
+    p.hybrid_retriever.search.assert_called_once()
+    p.reranker.rerank.assert_called_once()
+    p.parent_child.expand_context.assert_called_once()
+    assert p.llm.generate.called
+    p.structured_engine.execute_structured_query.assert_not_called()
+
+
+def test_hybrid_route():
+    """Hybrid queries use retriever + reranker + parent_child + DB + LLM."""
+    p = build_fake_pipeline()
+    result = p.answer("What control measures should be deployed in the top 3 dengue hotspot wards?")
+    assert result["metadata"]["route"] == "hybrid"
+    p.hybrid_retriever.search.assert_called_once()
+    p.reranker.rerank.assert_called_once()
+    p.parent_child.expand_context.assert_called_once()
+    p.structured_engine.execute_structured_query.assert_called_once()
+    assert p.llm.generate.called
+
+
+def test_rag_fallback_on_llm_failure():
+    """When LLM fails, RAG falls back to retrieved text without crashing."""
+    p = build_fake_pipeline()
+    p.llm.generate.return_value = {
+        "response": "", "latency_ms": 0, "model": "mock", "success": False, "error": "timeout",
+    }
+    result = p.answer("What is the lifecycle of Aedes aegypti?")
+    assert result["metadata"]["route"] == "rag"
+    assert "Retrieved Technical Guidance" in result["answer"]
+
+
+def test_empty_question():
+    """Empty question routes to system info gracefully."""
+    p = build_fake_pipeline()
+    p.system_intent_classifier.classify.return_value = ("SYSTEM_INFO", 0.1)
+    p.system_response_generator.get_formatted_response.return_value = {
+        "answer": "help text", "sources": [], "metadata": {"route": "system", "total_ms": 0.1},
+    }
+    result = p.answer("")
+    assert result["metadata"]["route"] == "system"
+
+
+def test_metadata_schema_consistency():
+    """All routes produce the same metadata key set."""
+    p = build_fake_pipeline()
+    results = {
+        "rag": p.answer("What is the lifecycle of Aedes aegypti?"),
+        "hybrid": p.answer("What measures for top 3 dengue wards?"),
+        "structured": p.answer("How many dengue cases in Ward 5?"),
+    }
+    schema_keys = {"route", "latency_ms", "retrieval_ms", "rerank_ms", "db_ms", "llm_ms", "total_ms", "num_chunks_used", "model"}
+    for route_name, result in results.items():
+        metadata = result["metadata"]
+        missing = schema_keys - set(metadata.keys())
+        assert not missing, f"[{route_name}] Missing metadata keys: {missing}"
+
+
+# ── Phase 3.4.3: Deterministic Structured Answer & System Intent Tests ──
+
+
+def test_deterministic_structured_answer_includes_ward_entity():
+    """GOLD-S01/T02 regression: deterministic answer must include ward entity for SUM queries."""
+    from src.query_normalizer import normalize_query
+    norm_obj = normalize_query("total dengue cases in ward 12")
+    records = [{"total_dengue": 289, "ward_id": 12}]
+    result = main_mod._format_structured_answer(records, norm_obj, "total dengue cases in ward 12")
+    assert result is not None, "Deterministic answer should not be None for SUM query"
+    assert "289" in result, f"Answer must contain the numeric value 289, got: {result}"
+    assert "12" in result, f"Answer must contain ward identifier 12, got: {result}"
+
+
+def test_deterministic_structured_answer_includes_zone_entity():
+    """GOLD-S06 regression: deterministic answer for risk_list must include zone entity."""
+    from src.query_normalizer import normalize_query
+    norm_obj = normalize_query("list all high risk wards in satpur")
+    records = [{"ward_id": 21, "ward_name": "Satpur MIDC", "zone": "Satpur", "risk_level": "High",
+                "average_breteau_index": 45.77}]
+    result = main_mod._format_structured_answer(records, norm_obj, "list all high risk wards in satpur")
+    assert result is not None, "Deterministic answer should not be None for risk_list query"
+    assert "21" in result, f"Answer must contain ward id 21, got: {result}"
+    assert "Satpur" in result or "satpur" in result.lower(), f"Answer must contain zone 'Satpur', got: {result}"
+
+
+def test_system_intent_does_not_intercept_mayor_query():
+    """GOLD-U02 regression: 'Who is the mayor of Nashik?' must NOT be intercepted as system intent."""
+    from src.system_intent import is_system_intent
+    assert is_system_intent("Who is the mayor of Nashik?") is False, \
+        "System intent should not intercept 'Who is the mayor of Nashik?'"
+    assert is_system_intent("Who is the health minister?") is False, \
+        "System intent should not intercept general knowledge queries"
+
+
+def test_system_intent_still_intercepts_greeting():
+    """Ensure system intent still correctly intercepts greetings and help queries."""
+    from src.system_intent import is_system_intent
+    assert is_system_intent("hi") is True, "'hi' should be intercepted as system intent"
+    assert is_system_intent("hello") is True, "'hello' should be intercepted as system intent"
+    assert is_system_intent("what can you do?") is True, "'what can you do?' should be system intent"
+    assert is_system_intent("help") is True, "'help' should be system intent"
+
+
+def test_ensure_structured_facts_falls_back_on_missing_entity():
+    """_ensure_structured_facts must use deterministic answer when LLM omits ward entity."""
+    from src.query_normalizer import normalize_query
+    norm_obj = normalize_query("total dengue cases in ward 12")
+    records = [{"total_dengue": 289, "ward_id": 12}]
+    llm_answer = "289 [Chunk 1]"  # Missing "Ward 12" entity
+    deterministic = "In Ward 12, the total dengue cases is **289**."
+    result = main_mod._ensure_structured_facts(llm_answer, deterministic, records, norm_obj)
+    assert result == deterministic, f"Should fall back to deterministic answer, got: {result}"
+
+    # When LLM includes all facts, keep LLM answer
+    llm_good = "The total dengue cases in Ward 12 is 289."
+    result2 = main_mod._ensure_structured_facts(llm_good, deterministic, records, norm_obj)
+    assert result2 == llm_good, f"Should keep LLM answer when all facts present, got: {result2}"
+
+
+def run_all():
+    tests = [
+        test_system_intent_route,
+        test_structured_route,
+        test_larval_density_sql_maps_to_high_risk_ward_ranking,
+        test_larval_index_and_house_index_synonyms_map_to_their_schema_columns,
+        test_high_and_low_risk_queries_keep_their_requested_filters,
+        test_short_ward_format_scopes_the_generated_query_to_ward_12,
+        test_hyphenated_high_risk_and_typo_hotspots_handling,
+        test_pipeline_uses_normalized_intent_and_raw_rag_context,
+        test_semantic_validation_rejects_larval_question_fallback_sql,
+        test_rag_route,
+        test_hybrid_route,
+        test_rag_fallback_on_llm_failure,
+        test_empty_question,
+        test_metadata_schema_consistency,
+        test_deterministic_structured_answer_includes_ward_entity,
+        test_deterministic_structured_answer_includes_zone_entity,
+        test_system_intent_does_not_intercept_mayor_query,
+        test_system_intent_still_intercepts_greeting,
+        test_ensure_structured_facts_falls_back_on_missing_entity,
+    ]
+    passed = 0
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"  PASS  {t.__name__}")
+            passed += 1
+        except Exception as e:
+            print(f"  FAIL  {t.__name__}: {e}")
+            failed += 1
+    print(f"\n{passed}/{len(tests)} passed, {failed} failed")
+    return failed == 0
+
+
+if __name__ == "__main__":
+    ok = run_all()
+    sys.exit(0 if ok else 1)

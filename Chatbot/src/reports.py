@@ -1,0 +1,592 @@
+"""Safe persistence for citizen hotspot reports.
+
+Citizen reports are deliberately isolated from ``data/structured/hotspots.db``.
+They are evidence awaiting staff review, not official surveillance records.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import math
+import re
+import sqlite3
+import uuid
+import warnings
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, FrozenSet, List, Optional, Set
+
+from PIL import Image, UnidentifiedImageError
+
+from src.provenance import SourceType, VerificationStatus
+from src.vision import VisionAssessmentClient, VisionAssessmentResult
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+REPORTS_DB_PATH = PROJECT_ROOT / "data" / "structured" / "reports.db"
+UPLOADS_DIR = PROJECT_ROOT / "data" / "uploads"
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_LOCATION_ACCURACY_METERS = 100_000.0
+ALLOWED_IMAGE_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+ALLOWED_IMAGE_MIME_TYPES = {
+    "image/jpeg": "JPEG",
+    "image/png": "PNG",
+    "image/webp": "WEBP",
+}
+ALLOWED_REPORT_STATUSES = {"pending_verification", "verified", "dismissed"}
+
+# Phase 7D — verification state model.
+#
+# The externally visible status strings are the API/database contract and are NOT
+# renamed. They are mapped onto the shared VerificationStatus vocabulary so the
+# provenance model has one source of truth without changing what consumers see.
+REPORT_STATUS_TO_VERIFICATION = {
+    "pending_verification": VerificationStatus.PENDING_VERIFICATION,
+    "verified": VerificationStatus.HUMAN_VERIFIED,
+    "dismissed": VerificationStatus.UNVERIFIED,
+}
+
+# Valid status transitions. `dismissed` is a terminal disposition (not a
+# verification state); re-opening a dismissed report is a deliberate, audited
+# transition that routes through `pending_verification`.
+VALID_TRANSITIONS = {
+    "pending_verification": {"verified", "dismissed"},
+    "dismissed": {"pending_verification"},
+    "verified": {"dismissed", "pending_verification"},
+}
+
+# Audit event types. Kept distinct from verification status so an event records
+# *what happened* even when the status string did not change.
+EVENT_SUBMITTED = "submitted"
+EVENT_VERIFIED = "verified"
+EVENT_DISMISSED = "dismissed"
+EVENT_REOPENED = "reopened"
+
+_STORED_IMAGE_NAME = re.compile(r"^rpt_[0-9a-f]{12}\.(?:jpg|png|webp)$")
+
+
+class ReportValidationError(ValueError):
+    """Raised when a citizen report does not meet the public input contract."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def init_reports_db() -> None:
+    """Create the separate citizen-report store and apply additive migrations."""
+    REPORTS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS citizen_reports (
+                report_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                updated_at TEXT,
+                user_query TEXT,
+                image_filename TEXT,
+                latitude REAL,
+                longitude REAL,
+                location_accuracy REAL,
+                detected_zone TEXT,
+                ai_visual_assessment TEXT,
+                ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
+                ai_assessment_snapshot TEXT,
+                status TEXT NOT NULL DEFAULT 'pending_verification'
+                    CHECK(status IN ('pending_verification', 'verified', 'dismissed')),
+                language TEXT NOT NULL DEFAULT 'en',
+                admin_notes TEXT,
+                verified_at TEXT,
+                verified_by TEXT
+            );
+            """
+        )
+        existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
+        for column in ("updated_at", "verified_at", "verified_by", "ai_assessment_snapshot"):
+            if column not in existing_columns:
+                cursor.execute(f"ALTER TABLE citizen_reports ADD COLUMN {column} TEXT")
+        cursor.execute("UPDATE citizen_reports SET updated_at = created_at WHERE updated_at IS NULL")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_citizen_reports_status_created "
+            "ON citizen_reports(status, created_at DESC)"
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS report_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                previous_status TEXT,
+                new_status TEXT NOT NULL,
+                actor_type TEXT NOT NULL,
+                actor_id TEXT NOT NULL,
+                reason TEXT,
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY (report_id) REFERENCES citizen_reports(report_id)
+            );
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_report_events_report_id "
+            "ON report_events(report_id, event_id)"
+        )
+
+    # Ensure staff_users table is also present in reports.db (Phase 7G)
+    from src.auth import init_staff_db
+    init_staff_db(REPORTS_DB_PATH)
+
+
+def _safe_upload_path(report_id: str, extension: str) -> Path:
+    if extension not in ALLOWED_IMAGE_FORMATS.values():
+        raise ReportValidationError("Unsupported image format.")
+    upload_root = UPLOADS_DIR.resolve()
+    image_path = (upload_root / f"{report_id}{extension}").resolve()
+    if image_path.parent != upload_root:
+        raise ReportValidationError("Invalid upload destination.")
+    return image_path
+
+
+def validate_uploaded_filename(filename: Optional[str]) -> str:
+    """Accept only a plain JPEG/PNG/WebP filename; never use it for storage."""
+    if not filename or Path(filename).name != filename or ".." in filename:
+        raise ReportValidationError("Invalid image filename.")
+    extension = Path(filename).suffix.lower()
+    if extension == ".jpeg":
+        extension = ".jpg"
+    if extension not in ALLOWED_IMAGE_FORMATS.values():
+        raise ReportValidationError("Only JPEG, PNG, and WebP images are supported.")
+    return extension
+
+
+def validate_image_bytes(image_bytes: bytes, extension: str) -> str:
+    """Decode an image and return its server-approved extension."""
+    if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
+        raise ReportValidationError("Photo file size exceeds 5MB limit.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(image_bytes)) as image:
+                image.verify()
+            with Image.open(io.BytesIO(image_bytes)) as image:
+                detected_format = image.format
+                image.load()
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, UnidentifiedImageError, ValueError) as exc:
+        raise ReportValidationError("Photo is not a valid supported image.") from exc
+
+    expected_extension = ALLOWED_IMAGE_FORMATS.get(detected_format or "")
+    if not expected_extension or extension != expected_extension:
+        raise ReportValidationError("Image filename does not match its actual format.")
+    return expected_extension
+
+
+def validate_coordinates(
+    latitude: Optional[float], longitude: Optional[float], location_accuracy: Optional[float]
+) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """Validate optional one-time GPS data before the privacy-preserving rounding."""
+    if (latitude is None) != (longitude is None):
+        raise ReportValidationError("Latitude and longitude must be provided together.")
+    if latitude is None:
+        if location_accuracy is not None:
+            raise ReportValidationError("Location accuracy requires coordinates.")
+        return None, None, None
+
+    values = (latitude, longitude, location_accuracy)
+    if any(value is not None and not math.isfinite(value) for value in values):
+        raise ReportValidationError("Location values must be finite numbers.")
+    if not -90 <= latitude <= 90:
+        raise ReportValidationError("Latitude must be between -90 and 90.")
+    if not -180 <= longitude <= 180:
+        raise ReportValidationError("Longitude must be between -180 and 180.")
+    if location_accuracy is not None and not 0 <= location_accuracy <= MAX_LOCATION_ACCURACY_METERS:
+        raise ReportValidationError("Location accuracy must be between 0 and 100000 metres.")
+    return round(latitude, 4), round(longitude, 4), round(location_accuracy, 1) if location_accuracy is not None else None
+
+
+def _ai_snapshot(
+    result: VisionAssessmentResult,
+    model: Optional[str],
+    ai_ran: bool,
+) -> Dict[str, Any]:
+    """Serialize the structured AI assessment into an immutable, JSON-safe snapshot.
+
+    This is the source-type ``derived_ai_assessment`` evidence, kept distinct from any
+    later human verification decision. It is stored verbatim and never overwritten.
+    """
+    return {
+        "ai_ran": ai_ran,
+        "model": model,
+        "generated_at": _utc_now(),
+        "assessment": result.assessment,
+        "risk": result.risk,
+        "evidence": list(result.evidence),
+        "confidence": result.confidence,
+        "limitations": list(result.limitations),
+        "success": result.success,
+        "error": result.error,
+    }
+
+
+def assess_visual_evidence(
+    has_image: bool,
+    user_query: Optional[str] = None,
+    image_bytes: Optional[bytes] = None,
+) -> tuple[str, str, Optional[Dict[str, Any]]]:
+    """Inspect visual evidence with local vision AI; never confirms an official hotspot.
+
+    Returns ``(narrative, risk_score, snapshot)``. The snapshot preserves the full
+    structured AI assessment (assessment, evidence, confidence, limitations) as an
+    immutable record so a later human verification can never silently overwrite it.
+    """
+    if not has_image:
+        result = VisionAssessmentResult(
+            assessment="indeterminate",
+            risk="Indeterminate",
+            evidence=[],
+            confidence="low",
+            limitations=["No photo attached"],
+            narrative_summary=(
+                "No photo attached. Location report logged based on user narrative. "
+                "Field inspection recommended to inspect potential breeding containers or stagnant water."
+            ),
+            success=True,
+        )
+        return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
+
+    if image_bytes:
+        try:
+            client = VisionAssessmentClient()
+            result = client.assess_image(image_bytes=image_bytes, user_notes=user_query)
+            return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=True)
+        except Exception as exc:
+            logger.warning("Vision client execution failed: %s", exc)
+            result = VisionAssessmentResult(
+                assessment="indeterminate",
+                risk="Indeterminate",
+                evidence=[],
+                confidence="low",
+                limitations=["Vision model offline or inconclusive image evidence"],
+                narrative_summary=(
+                    "Photo logged for surveillance inspection. AI visual assessment unavailable or inconclusive; "
+                    "awaiting manual inspection by a Nashik vector control officer."
+                ),
+                success=False,
+                error=str(exc),
+            )
+            return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
+
+    result = VisionAssessmentResult(
+        assessment="indeterminate",
+        risk="Low",
+        evidence=[],
+        confidence="low",
+        limitations=["No assessable image bytes"],
+        narrative_summary=(
+            "Photo logged for surveillance inspection. Awaiting manual inspection by a Nashik vector control officer."
+        ),
+        success=True,
+    )
+    return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
+
+
+def save_report(
+    user_query: Optional[str] = None,
+    image_bytes: Optional[bytes] = None,
+    image_extension: Optional[str] = None,
+    latitude: Optional[float] = None,
+    longitude: Optional[float] = None,
+    location_accuracy: Optional[float] = None,
+    language: str = "en",
+    detected_zone: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Persist a validated citizen report without touching official surveillance data."""
+    init_reports_db()
+    normalized_query = user_query.strip() if user_query else None
+    if normalized_query and len(normalized_query) > 2000:
+        raise ReportValidationError("Report notes must be 2000 characters or fewer.")
+    if language not in {"en", "mr", "hi", "auto"}:
+        raise ReportValidationError("Unsupported report language.")
+    lat, lon, accuracy = validate_coordinates(latitude, longitude, location_accuracy)
+    if not normalized_query and not image_bytes and lat is None:
+        raise ReportValidationError("A report needs notes, a photo, or a location.")
+
+    report_id = f"rpt_{uuid.uuid4().hex[:12]}"
+    created_at = _utc_now()
+    image_filename = None
+    image_path: Optional[Path] = None
+    if image_bytes:
+        extension = image_extension or ""
+        approved_extension = validate_image_bytes(image_bytes, extension)
+        image_path = _safe_upload_path(report_id, approved_extension)
+        image_filename = image_path.name
+
+    assessment_text, risk_score, snapshot = assess_visual_evidence(
+        bool(image_bytes), normalized_query, image_bytes=image_bytes
+    )
+    try:
+        if image_path is not None:
+            image_path.write_bytes(image_bytes)
+        with sqlite3.connect(REPORTS_DB_PATH) as conn:
+            conn.execute(
+                """
+                INSERT INTO citizen_reports (
+                    report_id, created_at, updated_at, user_query, image_filename,
+                    latitude, longitude, location_accuracy, detected_zone, ai_visual_assessment,
+                    ai_risk_score, ai_assessment_snapshot, status, language
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_verification', ?)
+                """,
+                (
+                    report_id, created_at, created_at, normalized_query, image_filename,
+                    lat, lon, accuracy, detected_zone, assessment_text, risk_score,
+                    json.dumps(snapshot, ensure_ascii=False), language,
+                ),
+            )
+            _record_event(
+                conn,
+                report_id=report_id,
+                event_type=EVENT_SUBMITTED,
+                previous_status=None,
+                new_status="pending_verification",
+                actor_type="citizen",
+                actor_id="anonymous",
+                reason=None,
+                timestamp=created_at,
+            )
+    except Exception:
+        if image_path is not None:
+            image_path.unlink(missing_ok=True)
+        raise
+
+    return {
+        "report_id": report_id,
+        "created_at": created_at,
+        "user_query": normalized_query,
+        "image_filename": image_filename,
+        "latitude": lat,
+        "longitude": lon,
+        "location_accuracy": accuracy,
+        "detected_zone": detected_zone,
+        "ai_visual_assessment": assessment_text,
+        "ai_risk_score": risk_score,
+        "status": "pending_verification",
+        "language": language,
+    }
+
+
+def public_report_view(report: Dict[str, Any]) -> Dict[str, Any]:
+    """Return only the submission receipt intended for the reporting citizen."""
+    return {
+        key: report[key]
+        for key in ("report_id", "created_at", "ai_visual_assessment", "ai_risk_score", "status", "language")
+    }
+
+
+def _report_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    """Return the protected staff representation of a citizen report.
+
+    The stored snapshot remains the canonical AI assessment.  Provenance is
+    presentation metadata derived from the established report state rather
+    than a second persisted provenance model.  Citizen reports do not yet
+    have an assigned data classification in this prototype.
+    """
+    report = dict(row)
+    report["image_url"] = (
+        f"/reports/{report['report_id']}/image" if report.get("image_filename") else None
+    )
+    report["source_type"] = SourceType.CITIZEN_REPORT.value
+    verification = REPORT_STATUS_TO_VERIFICATION.get(report.get("status"))
+    report["verification_status"] = (
+        verification.value if verification else VerificationStatus.UNVERIFIED.value
+    )
+    report["data_classification"] = None
+    return report
+
+
+def get_report_scope_data(report_id: str) -> Optional[Dict[str, Any]]:
+    """Return minimal report metadata (report_id, detected_zone, status) for authorization checks."""
+    init_reports_db()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT report_id, detected_zone, status FROM citizen_reports WHERE report_id = ?",
+            (report_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return dict(row)
+
+
+def list_reports(
+    status_filter: Optional[str] = None,
+    scope_zones: Optional[FrozenSet[str] | Set[str]] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """List reports for an already-authorized staff caller, filtered by scope if restricted."""
+    init_reports_db()
+    query = "SELECT * FROM citizen_reports"
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if status_filter:
+        clauses.append("status = ?")
+        params.append(status_filter)
+
+    if scope_zones is not None:
+        if not scope_zones:
+            clauses.append("1 = 0")
+        else:
+            placeholders = ",".join("?" for _ in scope_zones)
+            clauses.append(f"detected_zone IN ({placeholders})")
+            params.extend(list(scope_zones))
+
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY created_at DESC LIMIT ?"
+    params.append(limit)
+
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(query, tuple(params)).fetchall()
+    return [_report_row_to_dict(row) for row in rows]
+
+
+def get_report_image_path(report_id: str) -> Optional[Path]:
+    """Return a contained, server-generated image path for an authorized request."""
+    init_reports_db()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT image_filename FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+    if not row or not row[0] or not _STORED_IMAGE_NAME.fullmatch(row[0]):
+        return None
+    image_path = _safe_upload_path(report_id, Path(row[0]).suffix)
+    return image_path if image_path.is_file() else None
+
+
+def _record_event(
+    conn: sqlite3.Connection,
+    *,
+    report_id: str,
+    event_type: str,
+    previous_status: Optional[str],
+    new_status: str,
+    actor_type: str,
+    actor_id: str,
+    reason: Optional[str],
+    timestamp: str,
+) -> None:
+    """Append one audit event. Runs inside the caller's transaction.
+
+    ``actor_type``/``actor_id`` record *who* acted without ever storing a credential:
+    the actor_id is the role token identifier, not the secret itself.
+    """
+    conn.execute(
+        """
+        INSERT INTO report_events (
+            report_id, event_type, previous_status, new_status,
+            actor_type, actor_id, reason, timestamp
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (report_id, event_type, previous_status, new_status, actor_type, actor_id, reason, timestamp),
+    )
+
+
+def list_report_events(report_id: str) -> List[Dict[str, Any]]:
+    """Return the append-only audit trail for one report, oldest first."""
+    init_reports_db()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM report_events WHERE report_id = ? ORDER BY event_id ASC",
+            (report_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_report_status(
+    report_id: str,
+    new_status: str,
+    admin_notes: Optional[str] = None,
+    verified_by: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Apply an authorized staff review state; never write to ``hotspots.db``.
+
+    A state change is rejected unless it is an allowed transition from the report's
+    current status, and every accepted change is recorded as an audit event in the same
+    transaction. The original AI assessment snapshot is never overwritten by this path.
+    """
+    init_reports_db()
+    if new_status not in ALLOWED_REPORT_STATUSES:
+        raise ReportValidationError("Invalid report status.")
+    if admin_notes is not None and len(admin_notes) > 2000:
+        raise ReportValidationError("Admin notes must be 2000 characters or fewer.")
+
+    actor_type = "staff"
+    actor_id = verified_by if verified_by else "unknown"
+
+    updated_at = _utc_now()
+    verified_at = updated_at if new_status == "verified" else None
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        current = conn.execute(
+            "SELECT status FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+        if current is None:
+            return None
+
+        previous_status = current["status"]
+        if previous_status == new_status:
+            raise ReportValidationError(
+                f"Report is already '{new_status}'; no transition to record."
+            )
+        allowed_next = VALID_TRANSITIONS.get(previous_status, set())
+        if new_status not in allowed_next:
+            raise ReportValidationError(
+                f"Invalid transition from '{previous_status}' to '{new_status}'."
+            )
+
+        event_type = {
+            "verified": EVENT_VERIFIED,
+            "dismissed": EVENT_DISMISSED,
+            "pending_verification": EVENT_REOPENED,
+        }[new_status]
+
+        # Optimistic concurrency guard: the WHERE clause re-checks the status so a
+        # concurrent transition that already moved the report fails to match.
+        cursor = conn.execute(
+            """
+            UPDATE citizen_reports
+            SET status = ?, admin_notes = ?, updated_at = ?, verified_at = ?, verified_by = ?
+            WHERE report_id = ? AND status = ?
+            """,
+            (
+                new_status, admin_notes, updated_at, verified_at,
+                verified_by if verified_at else None, report_id, previous_status,
+            ),
+        )
+        if cursor.rowcount == 0:
+            raise ReportValidationError(
+                "Report status changed concurrently; reload and retry."
+            )
+
+        _record_event(
+            conn,
+            report_id=report_id,
+            event_type=event_type,
+            previous_status=previous_status,
+            new_status=new_status,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            reason=admin_notes,
+            timestamp=updated_at,
+        )
+        row = conn.execute(
+            "SELECT * FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+    return _report_row_to_dict(row)

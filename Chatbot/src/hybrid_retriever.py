@@ -1,0 +1,185 @@
+"""
+Hybrid Retrieval System (BM25 + Dense Vector Search + RRF) (Priority 3)
+For Mosquito RAG Nashik (Phase 1.5 Audit)
+
+Fuses rank-bm25 keyword search with ChromaDB dense vector search using
+Reciprocal Rank Fusion (RRF):
+    RRF_Score(d) = 1 / (60 + r_dense(d)) + 1 / (60 + r_bm25(d))
+
+Solves technical acronym and keyword mismatch issues:
+BI, HI, CI, IRS, BTI, WHO, NCVBDC, ICMR, Temephos, Abate.
+"""
+
+import logging
+import os
+import sys
+import re
+from typing import List, Tuple, Dict, Any
+from pathlib import Path
+import numpy as np
+
+from rank_bm25 import BM25Okapi
+from langchain_core.documents import Document
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.vectorstore import get_vectorstore
+from src.retrieval_diagnostics import stage_entry
+
+
+logger = logging.getLogger(__name__)
+
+
+class RetrievalUnavailableError(RuntimeError):
+    """Raised when neither dense retrieval nor a grounded BM25 fallback is usable."""
+
+
+def tokenize(text: str) -> List[str]:
+    """Tokenizes text for BM25 keyword matching."""
+    text_clean = re.sub(r'[^\w\s]', ' ', text.lower())
+    return [t for t in text_clean.split() if t]
+
+
+class HybridRetriever:
+    def __init__(self, vectorstore=None, rrf_k: int = 60):
+        self.vectorstore = vectorstore or get_vectorstore()
+        self.rrf_k = rrf_k
+        self.documents: List[Document] = []
+        self.bm25 = None
+        self._build_bm25_index()
+
+    def _build_bm25_index(self):
+        """Loads all documents from vector store to construct BM25 index."""
+        try:
+            all_docs = self.vectorstore.list_all_documents()
+        except Exception as exc:
+            logger.error("Unable to load documents for retrieval (%s)", type(exc).__name__)
+            raise RetrievalUnavailableError("Vector documents are unavailable.") from exc
+
+        self.documents = []
+        tokenized_corpus = []
+
+        for doc in all_docs:
+            self.documents.append(doc)
+            tokenized_corpus.append(tokenize(doc.page_content))
+
+        if tokenized_corpus:
+            self.bm25 = BM25Okapi(tokenized_corpus)
+            print(f"BM25 Index constructed successfully over {len(self.documents)} documents.")
+        else:
+            print("Warning: No documents found to construct BM25 index.")
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        fetch_k: int = 20,
+        diagnostics: Dict[str, Any] | None = None,
+    ) -> List[Tuple[Document, float]]:
+        """
+        Executes dense vector search and sparse BM25 search, then fuses rankings via RRF.
+        Returns list of (Document, rrf_score).
+        """
+        # 1. Dense Vector Search. A transient Pinecone failure must not discard
+        # a locally constructed BM25 index, but fallback results need a lexical
+        # match so an outage cannot turn into an unrelated answer.
+        dense_failed = False
+        try:
+            dense_results = self.vectorstore.similarity_search_with_score(query, k=fetch_k)
+        except Exception as exc:
+            logger.warning("Dense vector retrieval failed; trying BM25 (%s)", type(exc).__name__)
+            dense_results = []
+            dense_failed = True
+
+        if diagnostics is not None:
+            diagnostics.clear()
+            diagnostics.update({
+                "schema_version": 1,
+                "identity": "source + existing chunk_id (content digest fallback)",
+                "dense_score_type": "cosine_distance",
+                "dense_available": not dense_failed,
+                "dense": [
+                    stage_entry(doc, rank, score=dist_score)
+                    for rank, (doc, dist_score) in enumerate(dense_results, 1)
+                ],
+                "bm25": [],
+                "rrf": [],
+                "reranker": [],
+                "final": [],
+                "post_retrieval_sources": [],
+            })
+        
+        # 2. Sparse BM25 Search
+        q_tokens = tokenize(query)
+        bm25_scores = None
+        if self.bm25 and q_tokens:
+            bm25_scores = self.bm25.get_scores(q_tokens)
+            if dense_failed:
+                # BM25Okapi scores can be negative in small corpora even for
+                # matching documents. Use direct token membership to identify
+                # documents that have grounded lexical overlap with the query.
+                q_token_set = set(q_tokens)
+                matched_indices = np.array([
+                    i for i, doc in enumerate(self.documents)
+                    if q_token_set & set(tokenize(doc.page_content))
+                ], dtype=np.intp)
+                if matched_indices.size > 0:
+                    bm25_top_indices = matched_indices[
+                        np.argsort(bm25_scores[matched_indices])[::-1]
+                    ][:fetch_k]
+                else:
+                    bm25_top_indices = np.array([], dtype=np.intp)
+            else:
+                bm25_top_indices = np.argsort(bm25_scores)[::-1][:fetch_k]
+        else:
+            bm25_top_indices = []
+
+        if diagnostics is not None and bm25_scores is not None:
+            diagnostics["bm25"] = [
+                stage_entry(self.documents[idx], rank, score=bm25_scores[idx])
+                for rank, idx in enumerate(bm25_top_indices, 1)
+            ]
+
+        if dense_failed and len(bm25_top_indices) == 0:
+            raise RetrievalUnavailableError(
+                "Dense retrieval failed and BM25 found no grounded fallback."
+            )
+
+        # Map document contents/ids to ranks
+        doc_ranks: Dict[str, Dict[str, int]] = {}
+
+        # Record dense ranks
+        for rank, (doc, dist_score) in enumerate(dense_results, 1):
+            key = doc.page_content.strip()
+            if key not in doc_ranks:
+                doc_ranks[key] = {"doc": doc, "dense_rank": rank, "bm25_rank": 9999, "dense_dist": dist_score}
+            else:
+                doc_ranks[key]["dense_rank"] = min(doc_ranks[key]["dense_rank"], rank)
+
+        # Record BM25 ranks
+        for rank, idx in enumerate(bm25_top_indices, 1):
+            doc = self.documents[idx]
+            key = doc.page_content.strip()
+            if key not in doc_ranks:
+                doc_ranks[key] = {"doc": doc, "dense_rank": 9999, "bm25_rank": rank, "dense_dist": 1.0}
+            else:
+                doc_ranks[key]["bm25_rank"] = min(doc_ranks[key]["bm25_rank"], rank)
+
+        # Compute RRF score
+        fused_results = []
+        for key, entry in doc_ranks.items():
+            dense_r = entry["dense_rank"]
+            bm25_r = entry["bm25_rank"]
+            rrf_score = (1.0 / (self.rrf_k + dense_r)) + (1.0 / (self.rrf_k + bm25_r))
+            fused_results.append((entry["doc"], rrf_score, entry["dense_dist"]))
+
+        # Sort by highest RRF score
+        fused_results.sort(key=lambda x: x[1], reverse=True)
+        if diagnostics is not None:
+            diagnostics["rrf"] = [
+                stage_entry(doc, rank, score=rrf_score)
+                for rank, (doc, rrf_score, _) in enumerate(fused_results[:top_k], 1)
+            ]
+        return fused_results[:top_k]

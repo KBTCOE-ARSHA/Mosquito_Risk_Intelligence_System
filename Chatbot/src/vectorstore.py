@@ -1,0 +1,272 @@
+"""
+Vector store management module for loading and retrieving documents.
+Supports Pinecone (serverless) as the primary backend with a temporary
+ChromaDB compatibility shim for migration.
+
+Public API (all backends):
+    get_vectorstore()        → PineconeVectorStore (or Chroma-compat wrapper)
+    get_enhanced_vectorstore()   → same, prefers enhanced collection config
+    get_retriever(k)         → returns vector store for RAG chain
+    EMBEDDING_MODEL_NAME     → str, the active embedding model
+
+PineconeVectorStore public methods:
+    similarity_search_with_score(query, k)  → List[Tuple[Document, float]]
+    list_all_documents()                    → List[Document]
+    count()                                 → int
+"""
+
+import os
+from pathlib import Path
+from typing import List, Tuple, Optional
+from dotenv import load_dotenv
+
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_core.documents import Document
+
+load_dotenv()
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
+
+# ── Pinecone configuration ──
+PINECONE_API_KEY = os.getenv("PINECONE_API_KEY", "")
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "mosquito-rag-nashik")
+PINECONE_CLOUD = os.getenv("PINECONE_CLOUD", "aws")
+PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
+
+# ── ChromaDB fallback paths (temporary, for migration) ──
+ENHANCED_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma_enhanced"
+BASE_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma"
+
+
+def _get_embedding_model():
+    """Return the shared HuggingFace embedding model (CPU)."""
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL_NAME,
+        model_kwargs={'device': 'cpu'},
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# PineconeVectorStore — primary backend
+# ═══════════════════════════════════════════════════════════════════════
+
+class PineconeVectorStore:
+    """
+    Pinecone serverless vector store with a clean public API.
+    No LangChain wrapper — uses raw pinecone SDK v5+.
+    """
+
+    backend_name = "Pinecone"
+
+    def __init__(self, index_name: str, api_key: str, cloud: str, region: str):
+        import pinecone
+        self._index_name = index_name
+        self._embeddings = _get_embedding_model()
+        self._pc = pinecone.Pinecone(api_key=api_key)
+        self._ensure_index(cloud, region)
+        self._index = self._pc.Index(index_name)
+
+    def _ensure_index(self, cloud: str, region: str):
+        """Create index if it does not already exist."""
+        existing = [idx["name"] for idx in self._pc.list_indexes()]
+        if self._index_name not in existing:
+            print(f"Creating Pinecone serverless index '{self._index_name}'...")
+            self._pc.create_index(
+                name=self._index_name,
+                dimension=384,  # all-MiniLM-L6-v2 output
+                metric="cosine",
+                spec=pinecone.ServerlessSpec(cloud=cloud, region=region),
+            )
+            print(f"Index '{self._index_name}' created.")
+        else:
+            print(f"Pinecone index '{self._index_name}' found.")
+
+    # ── Public API ──────────────────────────────────────────────────
+
+    def similarity_search_with_score(
+        self, query: str, k: int = 4
+    ) -> List[Tuple[Document, float]]:
+        """Return top-k documents with cosine distance scores (0=identical, 2=opposite)."""
+        query_vector = self._embeddings.embed_query(query)
+        result = self._index.query(
+            vector=query_vector,
+            top_k=k,
+            include_metadata=True,
+        )
+        docs = []
+        for match in result.get("matches", []):
+            meta = match.get("metadata", {}) or {}
+            text = meta.pop("text", "")
+            score = match.get("score", 0.0)  # cosine similarity (higher = better)
+            distance = 1.0 - score  # convert to distance (lower = better)
+            doc = Document(page_content=text, metadata=meta)
+            docs.append((doc, distance))
+        return docs
+
+    def list_all_documents(self) -> List[Document]:
+        """Return every document in the index (paginated fetch)."""
+        all_docs = []
+        pagination_token = None
+        while True:
+            result = self._index.list_paginated(
+                prefix="",
+                pagination_token=pagination_token,
+                limit=100,
+            )
+            vector_ids = [v.id for v in result.vectors]
+            if vector_ids:
+                fetched = self._index.fetch(ids=vector_ids)
+                vectors = fetched.get("vectors", {})
+                for vid, vec_data in vectors.items():
+                    meta = vec_data.get("metadata", {}) or {}
+                    text = meta.pop("text", "")
+                    all_docs.append(Document(page_content=text, metadata=meta))
+            # Pinecone SDK v5: pagination token is at result.pagination.next
+            pagination = result.pagination
+            pagination_token = pagination.next if pagination else None
+            if not pagination_token:
+                break
+        return all_docs
+
+
+    def count(self) -> int:
+        """Return total vector count from index stats."""
+        stats = self._index.describe_index_stats()
+        return stats.get("total_vector_count", 0)
+
+    def upsert_batch(self, ids: List[str], texts: List[str],
+                     metadatas: List[dict], embeddings: List[List[float]]):
+        """Batch-upsert vectors with metadata."""
+        vectors = []
+        for i in range(len(ids)):
+            meta = (metadatas[i] or {}).copy()
+            meta["text"] = texts[i]
+            vectors.append({"id": ids[i], "values": embeddings[i], "metadata": meta})
+        self._index.upsert(vectors=vectors)
+
+    def upsert_from_documents(self, documents: List[Document],
+                              ids: Optional[List[str]] = None):
+        """Embed and upsert a list of Document objects."""
+        texts = [doc.page_content for doc in documents]
+        metadatas = [doc.metadata for doc in documents]
+        if ids is None:
+            ids = [f"doc_{i}" for i in range(len(documents))]
+        embeds = self._embeddings.embed_documents(texts)
+        batch_size = 100
+        for start in range(0, len(documents), batch_size):
+            end = min(start + batch_size, len(documents))
+            self.upsert_batch(
+                ids=ids[start:end],
+                texts=texts[start:end],
+                metadatas=metadatas[start:end],
+                embeddings=embeds[start:end],
+            )
+        print(f"Upserted {len(documents)} documents to Pinecone index '{self._index_name}'.")
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# ChromaDB compat shim (TEMPORARY — remove after migration)
+# ═══════════════════════════════════════════════════════════════════════
+
+class _ChromaBackendCompat:
+    """
+    Temporary shim that wraps an existing ChromaDB store with the same
+    public API as PineconeVectorStore (list_all_documents, count).
+
+    Removed once Pinecone migration is verified.
+    """
+
+    backend_name = "ChromaDB compatibility shim"
+
+    def __init__(self, chroma_store):
+        self._store = chroma_store
+        self._embeddings = _get_embedding_model()
+
+    def similarity_search_with_score(self, query, k=4):
+        return self._store.similarity_search_with_score(query, k=k)
+
+    def list_all_documents(self):
+        collection = getattr(self._store, "_collection", None)
+        if collection is None and hasattr(self._store, "_get_collection"):
+            collection = self._store._get_collection()
+        if collection is None:
+            return []
+        raw = collection.get()
+        docs = []
+        for text, meta, vid in zip(
+            raw.get("documents", []),
+            raw.get("metadatas", []),
+            raw.get("ids", []),
+        ):
+            docs.append(Document(page_content=text, metadata=meta or {}))
+        return docs
+
+    def count(self):
+        collection = getattr(self._store, "_collection", None)
+        if collection is None and hasattr(self._store, "_get_collection"):
+            collection = self._store._get_collection()
+        if collection is None:
+            return 0
+        return collection.count()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Factory functions — public entry points
+# ═══════════════════════════════════════════════════════════════════════
+
+def _should_use_pinecone() -> bool:
+    """Use Pinecone if API key is configured."""
+    return bool(PINECONE_API_KEY and PINECONE_API_KEY.strip())
+
+
+def get_vectorstore():
+    """Return the active vector store backend."""
+    if _should_use_pinecone():
+        return PineconeVectorStore(
+            index_name=PINECONE_INDEX_NAME,
+            api_key=PINECONE_API_KEY,
+            cloud=PINECONE_CLOUD,
+            region=PINECONE_REGION,
+        )
+
+    # Fallback to ChromaDB (temporary compat shim)
+    from langchain_community.vectorstores import Chroma
+    default_dir = ENHANCED_CHROMA_DIR if ENHANCED_CHROMA_DIR.exists() else BASE_CHROMA_DIR
+    env_chroma = os.getenv("CHROMA_PERSIST_DIR")
+    if env_chroma:
+        _p = Path(env_chroma)
+        persist_dir = str((_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve())
+        if persist_dir.endswith("chroma") and ENHANCED_CHROMA_DIR.exists():
+            persist_dir = str(ENHANCED_CHROMA_DIR.resolve())
+    else:
+        persist_dir = str(default_dir.resolve())
+
+    chroma = Chroma(
+        persist_directory=persist_dir,
+        embedding_function=_get_embedding_model(),
+        collection_metadata={"hnsw:space": "cosine"},
+    )
+    return _ChromaBackendCompat(chroma)
+
+
+def get_enhanced_vectorstore():
+    """Return the enhanced / best-available vector store."""
+    if _should_use_pinecone():
+        return get_vectorstore()
+
+    # ChromaDB: prefer enhanced, fall back to base
+    from langchain_community.vectorstores import Chroma
+    target = str(ENHANCED_CHROMA_DIR) if ENHANCED_CHROMA_DIR.exists() else str(BASE_CHROMA_DIR)
+    chroma = Chroma(
+        persist_directory=target,
+        embedding_function=_get_embedding_model(),
+        collection_metadata={"hnsw:space": "cosine"},
+    )
+    return _ChromaBackendCompat(chroma)
+
+
+def get_retriever(k: int = 3):
+    """Return a vector store instance for RAG chain use."""
+    return get_vectorstore()

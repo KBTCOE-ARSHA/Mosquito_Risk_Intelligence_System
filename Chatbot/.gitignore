@@ -1,0 +1,37 @@
+﻿# Python bytecode & cache
+__pycache__/
+/**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.pytest_temp/
+
+# Environment & Secrets
+.env
+*.env
+.venv/
+env/
+venv/
+
+# Logs
+logs/
+*.jsonl
+
+# Processed Vector Store Data & Runtime Databases
+data/
+data/processed/
+data/uploads/
+data/structured/
+*.sqlite3
+*.bin
+*.pickle
+
+# IDE & Tooling Caches
+.commandcode/
+.vscode/
+.idea/
+.DS_Store
+
+# Generated evaluation run output
+eval/reports/

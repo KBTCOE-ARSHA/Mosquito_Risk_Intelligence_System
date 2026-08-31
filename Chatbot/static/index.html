@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Mosquito RAG Nashik — Grounded vector control and mosquito surveillance AI assistant for Nashik government health officials." />
+  <title>Mosquito RAG — Nashik Vector Control AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Sidebar navigation">
+      <div class="sidebar-header">
+        <div class="brand-badge">
+          <div class="logo-badge">
+            <svg class="mosquito-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2L15 8L22 9L17 14L18.5 21L12 17.5L5.5 21L7 14L2 9L9 8L12 2Z" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Mosquito RAG</span>
+            <span class="location-tag">Nashik</span>
+          </div>
+        </div>
+        <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- New Chat Button -->
+      <div class="new-chat-wrapper">
+        <button type="button" id="newChatBtn" class="new-chat-btn" aria-label="Start new conversation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>New Chat</span>
+        </button>
+      </div>
+
+      <!-- Role Indicator & Role Navigation -->
+      <div class="role-nav-section">
+        <div class="role-header">
+          <div class="role-pill-group">
+            <span class="role-label">ROLE:</span>
+            <span id="currentRoleBadge" class="role-badge citizen">Citizen</span>
+          </div>
+          <button type="button" id="roleSwitchBtn" class="role-switch-btn" title="Switch User Role or Enter Staff Token" aria-label="Switch user role">
+            Switch
+          </button>
+        </div>
+        <nav id="roleNavContainer" class="role-nav-container" aria-label="Role specific navigation">
+          <!-- Dynamically populated based on active role -->
+          <ul id="roleNavList" class="role-nav-list"></ul>
+        </nav>
+      </div>
+
+      <!-- Conversation History -->
+      <div class="sidebar-history">
+        <div class="history-header">
+          <span>Conversations</span>
+          <button type="button" id="clearHistoryBtn" class="clear-history-btn" title="Clear all saved chats" aria-label="Clear chat history">
+            Clear
+          </button>
+        </div>
+        <div id="conversationList" class="conversation-list" role="list" aria-label="Conversation history">
+          <!-- Dynamically injected conversation items -->
+        </div>
+      </div>
+
+      <!-- Sidebar Footer / Quick Tools -->
+      <div class="sidebar-footer">
+        <a id="demoMapLink" class="sidebar-tool-link" href="/static/map.html"
+           title="Open Demo GIS map (synthetic/demo data — not official NMC surveillance)"
+           aria-label="Open demo GIS map">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="1 6 8 3 16 6 23 3 23 18 16 21 8 18 1 21 1 6"></polygon>
+            <line x1="8" y1="3" x2="8" y2="18"></line>
+            <line x1="16" y1="6" x2="16" y2="21"></line>
+          </svg>
+          <span>Demo GIS Map</span>
+        </a>
+        <a id="dashboardLink" class="sidebar-tool-link" href="/dashboard"
+           title="Open Staff Verification & Governance Dashboard"
+           aria-label="Open staff verification dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>Staff Dashboard</span>
+        </a>
+        <button type="button" id="infoBtn" class="sidebar-tool-link info-trigger" title="System Info & Capabilities" aria-label="System info and documentation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <span>System Info & Docs</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Sidebar Backdrop for Mobile -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Main Chat Workspace -->
+    <div class="main-layout">
+      <!-- Top Navigation Header -->
+      <header class="app-header">
+        <div class="header-left">
+          <button type="button" id="sidebarToggleBtn" class="icon-button hamburger-btn" aria-label="Toggle navigation sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="header-title">
+            <h2>Mosquito RAG <span class="header-subtag">Nashik AI</span></h2>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <!-- Language Selector -->
+          <div class="lang-selector-wrapper">
+            <select id="langSelect" class="lang-select" title="Select Output Language" aria-label="Select output language">
+              <option value="auto">🌐 Auto-Detect</option>
+              <option value="en">English</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+            </select>
+          </div>
+
+          <!-- Unobtrusive System Status Dot -->
+          <div id="statusIndicator" class="status-indicator loading" title="Checking pipeline readiness..." aria-live="polite">
+            <span class="status-dot"></span>
+            <span class="status-text">System Status</span>
+          </div>
+
+          <!-- Header Info Button (Desktop quick access) -->
+          <button type="button" id="headerInfoBtn" class="icon-button" title="System Info & Documentation" aria-label="System info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Conversation Stream -->
+      <main class="chat-workspace">
+        <!-- Screen Reader Live Status Announcer (Dedicated) -->
+        <div id="srLiveAnnouncer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <!-- Chat Messages Container -->
+        <div id="chatStream" class="chat-stream" role="log" aria-label="Conversation messages">
+          <!-- Welcome Banner (shown when conversation is empty) -->
+          <div id="welcomeBanner" class="welcome-card">
+            <div class="welcome-hero">
+              <div class="welcome-icon-circle">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2L15 8L22 9L17 14L18.5 21L12 17.5L5.5 21L7 14L2 9L9 8L12 2Z" />
+                </svg>
+              </div>
+              <h3>How can I help with vector control today?</h3>
+              <p class="welcome-subtitle">
+                Grounded querying across WHO/NVBDCP vector control manuals, mosquito species biology, and synthetic ward surveillance demo data.
+              </p>
+            </div>
+
+            <div class="sample-queries-container">
+              <div class="sample-queries-header">
+                <span>Suggested Questions & Actions</span>
+              </div>
+              <div class="sample-chips">
+                <button type="button" class="chip-btn" data-query="What are the primary breeding sites for Aedes mosquitoes?">
+                  <span class="chip-route blue">RAG Guidelines</span>
+                  <span class="chip-text">Primary breeding sites for Aedes mosquitoes</span>
+                </button>
+                <button type="button" class="chip-btn" data-query="What are the larval indices in Nashik East in July?">
+                  <span class="chip-route green">Structured DB</span>
+                  <span class="chip-text">Larval indices in Nashik East in July (demo data)</span>
+                </button>
+                <button type="button" class="chip-btn" data-query="नाशिक ईस्ट मधील जुलै मधील अळ्यांचे निर्देशांक काय आहेत?">
+                  <span class="chip-route green">मराठी DB</span>
+                  <span class="chip-text">नाशिक ईस्ट मधील निर्देशांक (Marathi demo data)</span>
+                </button>
+                <button type="button" class="chip-btn" data-query="एडीज मच्छरों के मुख्य प्रजनन स्थल कौन से हैं?">
+                  <span class="chip-route blue">हिन्दी RAG</span>
+                  <span class="chip-text">एडीज मच्छरों के प्रजनन स्थल (Hindi)</span>
+                </button>
+                <button type="button" class="chip-btn" data-query="Compare dengue cases in Panchavati with WHO vector control guidelines">
+                  <span class="chip-route purple">Hybrid Fusion</span>
+                  <span class="chip-text">Panchavati dengue cases & WHO guidelines</span>
+                </button>
+                <button type="button" class="chip-btn" data-query="Report stagnant water breeding site near market drain">
+                  <span class="chip-route yellow">Citizen Report</span>
+                  <span class="chip-text">Report stagnant water hotspot with photo/GPS</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fixed Bottom Composer -->
+        <footer class="chat-input-area">
+          <div class="composer-container">
+            <form id="askForm" class="input-form">
+              <!-- Inline Media Attachment Preview Strip -->
+              <div id="imagePreviewCard" class="image-preview-card hidden">
+                <div class="preview-thumb-wrap">
+                  <img id="imagePreviewImg" src="" alt="Hotspot Photo Preview" />
+                </div>
+                <div class="image-preview-info">
+                  <span id="imagePreviewName" class="image-preview-name">photo.jpg</span>
+                  <span id="imagePreviewSize" class="image-preview-size">0 KB</span>
+                  <span class="image-preview-tag">📸 Attached for Review</span>
+                </div>
+                <button type="button" id="removeImageBtn" class="remove-img-btn" title="Remove photo" aria-label="Remove attached photo">&times;</button>
+              </div>
+
+              <!-- GPS Location Indicator Chip -->
+              <div id="gpsPreviewCard" class="gps-preview-card hidden">
+                <span class="gps-icon">📍</span>
+                <span id="gpsPreviewText" class="gps-text">GPS Location Attached</span>
+                <button type="button" id="removeGpsBtn" class="remove-gps-btn" title="Remove GPS location" aria-label="Remove GPS location">&times;</button>
+              </div>
+
+              <div class="input-wrapper">
+                <textarea
+                  id="questionInput"
+                  placeholder="Ask a question or report a mosquito breeding site..."
+                  rows="1"
+                  aria-label="Message input"
+                ></textarea>
+
+                <div class="input-action-bar">
+                  <div class="media-actions">
+                    <!-- Voice STT Button -->
+                    <button type="button" id="voiceBtn" class="media-btn" title="Voice Input (English / मराठी / हिन्दी)" aria-label="Voice input" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <line x1="12" y1="19" x2="12" y2="23"></line>
+                        <line x1="8" y1="23" x2="16" y2="23"></line>
+                      </svg>
+                    </button>
+
+                    <!-- Camera Capture Button -->
+                    <button type="button" id="cameraBtn" class="media-btn" title="Capture Photo with Camera" aria-label="Capture photo with camera">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                        <circle cx="12" cy="13" r="4"></circle>
+                      </svg>
+                    </button>
+                    <!-- Mobile Direct Camera Input Fallback -->
+                    <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden" aria-hidden="true" tabindex="-1" />
+
+                    <!-- File Attachment Button -->
+                    <button type="button" id="photoBtn" class="media-btn" title="Attach Image File (JPEG, PNG, WebP)" aria-label="Attach image file">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                      </svg>
+                    </button>
+                    <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/*" class="hidden" aria-hidden="true" tabindex="-1" />
+
+                    <!-- GPS Location Button -->
+                    <button type="button" id="gpsBtn" class="media-btn" title="Attach GPS Location" aria-label="Attach GPS location" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                        <circle cx="12" cy="10" r="3"></circle>
+                      </svg>
+                      <span id="gpsBadge" class="gps-badge hidden">GPS</span>
+                    </button>
+                  </div>
+
+                  <div class="input-controls">
+                    <button type="button" id="clearBtn" class="clear-btn" title="Clear Current Chat Stream" aria-label="Clear chat">
+                      Clear
+                    </button>
+                    <button type="submit" id="sendBtn" class="send-btn" aria-label="Send message">
+                      <span>Send</span>
+                      <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="22" y1="2" x2="11" y2="13"></line>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="input-footer-hint">
+                <span>Grounded vector control AI • Nashik prototype (demo data) • Press <strong>Enter</strong> to send, <strong>Shift + Enter</strong> for new line</span>
+                <span id="charCounter" class="char-counter"></span>
+              </div>
+            </form>
+          </div>
+        </footer>
+      </main>
+    </div>
+
+    <!-- Camera Capture Modal -->
+    <div id="cameraModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
+      <div class="modal-card camera-modal-card">
+        <div class="modal-header">
+          <h3 id="cameraModalTitle">📷 Capture Hotspot Photo</h3>
+          <button type="button" id="closeCameraModalBtn" class="close-modal-btn" aria-label="Close camera">&times;</button>
+        </div>
+        <div class="modal-body camera-modal-body">
+          <div class="camera-viewfinder-container">
+            <video id="cameraVideo" autoplay playsinline muted></video>
+            <canvas id="cameraCanvas" class="hidden"></canvas>
+            <img id="cameraSnapshotPreview" class="camera-snapshot-preview hidden" alt="Captured snapshot preview" />
+          </div>
+          <div id="cameraErrorMsg" class="camera-error-msg hidden"></div>
+          <div class="camera-actions">
+            <button type="button" id="captureSnapshotBtn" class="camera-action-btn primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span>Capture Photo</span>
+            </button>
+            <button type="button" id="retakeSnapshotBtn" class="camera-action-btn secondary hidden">
+              <span>🔄 Retake</span>
+            </button>
+            <button type="button" id="useSnapshotBtn" class="camera-action-btn success hidden">
+              <span>✓ Use Photo</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Role Switcher Modal -->
+    <div id="roleModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roleModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="roleModalTitle">Switch Application Role</h3>
+          <button type="button" id="closeRoleModalBtn" class="close-modal-btn" aria-label="Close role dialog">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-lead">Select your persona to configure role-specific navigation and staff tooling:</p>
+          <div class="role-selection-grid">
+            <label class="role-option-card">
+              <input type="radio" name="userRoleChoice" value="citizen" checked />
+              <div class="role-card-content">
+                <div class="role-title-row">
+                  <span class="role-icon">👤</span>
+                  <strong>Citizen</strong>
+                  <span class="chip-route blue">Public</span>
+                </div>
+                <p>Public vector control Q&A, anonymous breeding site reporting, and public demo GIS map.</p>
+              </div>
+            </label>
+            <label class="role-option-card">
+              <input type="radio" name="userRoleChoice" value="field_worker" />
+              <div class="role-card-content">
+                <div class="role-title-row">
+                  <span class="role-icon">🔍</span>
+                  <strong>Field Worker</strong>
+                  <span class="chip-route green">Staff Scoped</span>
+                </div>
+                <p>Inspect assigned municipal reports, verify breeding sites, and propose hotspot candidates.</p>
+              </div>
+            </label>
+            <label class="role-option-card">
+              <input type="radio" name="userRoleChoice" value="administrator" />
+              <div class="role-card-content">
+                <div class="role-title-row">
+                  <span class="role-icon">🛡️</span>
+                  <strong>Administrator</strong>
+                  <span class="chip-route purple">Admin</span>
+                </div>
+                <p>All-zone surveillance review, candidate decision workflow, and staff token governance.</p>
+              </div>
+            </label>
+          </div>
+
+          <div id="staffTokenSection" class="staff-token-section hidden">
+            <label for="staffTokenInput"><strong>Staff Bearer Token (Optional for Dashboard Auto-Login):</strong></label>
+            <input type="password" id="staffTokenInput" placeholder="Enter token from seed_demo or staff_cli..." class="staff-token-input" />
+            <span class="hint-text">Tokens are stored only in your local session and used when navigating to the Staff Dashboard.</span>
+          </div>
+
+          <div class="modal-actions-bar">
+            <button type="button" id="saveRoleBtn" class="primary-btn">Apply Role</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info / System Documentation Modal -->
+    <div id="infoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modalTitle">System Architecture & Capabilities</h3>
+          <button type="button" id="closeModalBtn" class="close-modal-btn" aria-label="Close documentation">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="info-section">
+            <h4>Dual-Path Semantic Routing Architecture</h4>
+            <p>Queries are classified by deterministic intent into distinct processing routes:</p>
+            <ul>
+              <li><strong class="route-label structured">STRUCTURED</strong> Queries a SQLite database of ward-level larval indices (House Index, Breteau Index) and spray schedules. <em>The current database holds synthetic demo values generated for this prototype — it is not official Nashik Municipal Corporation surveillance data. Authoritative figures would replace it unchanged in structure.</em></li>
+              <li><strong class="route-label rag">RAG</strong> Searches Pinecone vector index for vector control manuals, WHO documents, and species biology data.</li>
+              <li><strong class="route-label hybrid">HYBRID</strong> Fuses the structured ward figures (currently demo values) with retrieved vector manual context.</li>
+              <li><strong class="route-label refusal">REFUSAL</strong> Rejects out-of-domain queries to maintain grounded responses and refuse ungrounded queries.</li>
+            </ul>
+          </div>
+
+          <div class="info-section">
+            <h4>Backend System Metrics</h4>
+            <div id="modalSystemMetrics" class="metrics-grid">
+              <div class="metric-item">
+                <span class="m-label">Vector Database</span>
+                <span id="mVectorDB" class="m-val">Checking...</span>
+              </div>
+              <div class="metric-item">
+                <span class="m-label">LLM Engine</span>
+                <span id="mLLMEngine" class="m-val">Checking...</span>
+              </div>
+              <div class="metric-item">
+                <span class="m-label">API Version</span>
+                <span id="mApiVersion" class="m-val">0.6.0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
