@@ -1,0 +1,162 @@
+# National Vector Borne Disease Control Programme (NCVBDC) & WHO SEARO Supplementary Manuals
+
+## 1. Vector Identification & Mosquito Biology
+
+### 1.1 Morphological Differentiation of Male and Female Aedes Mosquitoes
+Morphological differentiation between male and female adult Aedes mosquitoes is primarily performed by inspecting the head structures under magnification:
+- **Antennae**: Male Aedes mosquitoes possess distinctly **plumose antennae** (bushy, feather-like appearance with dense whorls of long hairs used to detect female wing-beat frequencies). Female Aedes mosquitoes possess **pilose antennae** (sparse, short hairs along the flagellomeres).
+- **Palpi**: Male Aedes maxillary palpi are long, usually exceeding or equal to the length of the proboscis, and often turned upwards at the tip with bushy setae. Female Aedes maxillary palpi are short, measuring less than one-fifth (1/5) the length of the proboscis.
+- **Proboscis and Feeding**: Only female Aedes mosquitoes possess piercing-sucking mouthparts capable of penetrating host skin to take blood meals required for egg maturation. Male Aedes mosquitoes feed exclusively on plant nectar, fruit juices, and honeydew.
+
+### 1.2 Identification of Culex quinquefasciatus Egg Rafts
+Culex quinquefasciatus mosquitoes deposit their eggs on the surface of stagnant or organically polluted water in characteristic **egg rafts**:
+- **Structure**: Each egg raft consists of **100 to 300 individual eggs** tightly glued together vertically in an elongated, boat-shaped or oval raft measuring 3 to 5 mm in length.
+- **Color and Morphology**: Freshly laid egg rafts are creamy white, darkening to dark brown or black within 1 to 2 hours of exposure to air. Individual eggs are cylindrical, tapered at the top, and possess a small apical droplet at the anterior pole that helps maintain buoyancy.
+- **Hatching Mechanics**: Under ambient tropical temperatures (25–30°C), embryonation is completed in 24 to 48 hours. Larvae hatch directly through the lower operculum into the water column.
+
+---
+
+## 2. NCVBDC & NVBDCP Operational Guidelines and SOPs
+
+### 2.1 NVBDCP Surveillance Reporting Requirements and M-Series Forms
+Under national NCVBDC operational guidelines, all municipal corporation health departments and district malaria officers must maintain standardized reporting schedules:
+- **M-1 Monthly Report**: Summary of active and passive fever surveillance, total blood slides/RDTs collected, malaria positive cases (P. vivax, P. falciparum), and radical treatments administered. Submitted by the 5th of every month.
+- **M-2 Vector Surveillance Report**: Comprehensive recording of larval indices (House Index HI, Container Index CI, Breteau Index BI, Pupal Index PI) and adult resting density (Man-Hour Density MHD) across sentinel and random wards.
+- **M-3 Outbreak & Cluster Notification**: Immediate 24-hour notification protocol for any cluster of 3 or more lab-confirmed Dengue, Chikungunya, or Malaria cases in a single ward or locality.
+- **Annual Reports**: Consolidated epidemiological trends, insecticide consumption records, and susceptibility bioassay test results.
+
+### 2.2 NVBDCP Protocols and Rules for Focal Spraying
+Focal indoor residual spraying (IRS) and space spraying (cold fogging/thermal fogging) are deployed around index cases during outbreak control:
+- **Perimeter Radius**: Focal spraying must cover a minimum **200-meter radius** (approximately 50 to 100 surrounding houses) around the residence of every confirmed index case of Dengue, Chikungunya, or Malaria.
+- **Chemical Deployment**: 
+  - Indoor Residual Spraying (IRS): Deltamethrin 2.5% WP applied at 20 mg a.i./sq.m on inner walls and dark resting places.
+  - Space Spraying: Pyrethrum 2% extract diluted in kerosene (1:19 ratio) or Deltamethrin 1.25% ULV applied for 3 consecutive days during peak vector flight hours (early morning 6:00–8:00 AM or dusk 5:30–7:30 PM).
+
+---
+
+## 3. Vector Surveillance Methodology & Stegomyia Indices
+
+### 3.1 Standard WHO Stegomyia Indices Definitions
+Larval surveillance for Aedes aegypti and Aedes albopictus utilizes standardized Stegomyia indices to quantify infestation levels and epidemic risk:
+- **House Index (HI)**: Percentage of houses inspected that are found positive for Aedes larvae and/or pupae.
+  $$\text{HI} = \left( \frac{\text{Number of Positive Houses}}{\text{Total Houses Inspected}} \right) \times 100$$
+- **Container Index (CI)**: Percentage of water-holding containers inspected that contain Aedes larvae and/or pupae.
+  $$\text{CI} = \left( \frac{\text{Number of Positive Containers}}{\text{Total Water Containers Inspected}} \right) \times 100$$
+- **Breteau Index (BI)**: Number of positive water-holding containers per 100 houses inspected.
+  $$\text{BI} = \left( \frac{\text{Number of Positive Containers}}{\text{Total Houses Inspected}} \right) \times 100$$
+- **Pupal Index (PI)**: Number of Aedes pupae collected per 100 houses inspected (used as a direct proxy for adult vector production).
+
+### 3.2 Detailed Operational Comparison Between House Index (HI) and Container Index (CI)
+While both House Index (HI) and Container Index (CI) measure larval breeding, they serve different operational roles in vector management:
+- **House Index (HI)** measures spatial dispersion and house-level infestation across a residential ward. A high HI indicates widespread vector presence across domestic premises.
+- **Container Index (CI)** measures container-level breeding intensity and water storage hygiene. A high CI indicates abundant unsealed water storage receptacles, overhead tanks, or rain-filled discarded items.
+- **Comparison**: HI can be skewed if a single house has 10 positive containers (counted as 1 positive house), whereas CI captures total container multiplication. BI combines both parameters and serves as the primary NCVBDC threshold indicator for epidemic risk.
+
+---
+
+## 4. Advanced Entomological Field Surveillance Techniques
+
+### 4.1 Mark-Release-Recapture (MRR) Technique for Vector Population Dynamics
+The Mark-Release-Recapture (MRR) technique is employed by entomology research units to estimate absolute adult mosquito population density, flight range, and daily survival rate:
+- **Marking**: Field-collected or laboratory-reared adult mosquitoes are marked with non-toxic fluorescent dust powders (e.g., Day-Glo dusts) applied in a mesh cage using a gentle air jet.
+- **Release and Recapture**: Marked mosquitoes are released at a central point. Recapture is conducted at concentric radial distances (50m, 100m, 200m, 500m, 1000m) using BG-Sentinel traps, CDC light traps, and aspirators over 7 to 14 days.
+- **Data Analysis**: Flight range (mean dispersal distance) and Lincoln-Petersen index population estimates are derived from recapture proportions. Aedes aegypti typically exhibits a short flight range of 100 to 200 meters.
+
+### 4.2 Blood Meal Source Identification Methods
+Determining host feeding preferences (anthropophilic vs. zoophilic index) of engorged female mosquitoes is critical for disease transmission modeling:
+- **Precipitin Test**: Abdomen of engorged female mosquito is smeared on filter paper. Extracted blood proteins are reacted against specific anti-human, anti-bovine, anti-swine, or anti-avian antisera in agar gel media.
+- **Direct ELISA (Enzyme-Linked Immunosorbent Assay)**: Micro-plate ELISA using species-specific immunoglobulin conjugates (anti-human IgG) provides high-throughput determination of blood meal origin.
+- **Application**: Demonstrates whether Culex quinquefasciatus or Anopheles stephensi populations in urban wards are predominantly feeding on human hosts (high human blood index HBI > 0.7).
+
+---
+
+## 5. Mosquito Breeding Habitats & Structural Micro-Environments
+
+### 5.1 Flooded Basements and Construction Sumps as Anopheles and Culex Breeding Sites
+In rapidly urbanizing centers like Nashik, flooded basements, underground parking structures, and construction curing sumps represent major breeding micro-environments:
+- **Anopheles stephensi**: Prefers clean, cool, shaded water in basement curing tanks, overhead concrete tanks, and deep elevator shafts. Female mosquitoes readily enter dark basement construction sites to oviposit.
+- **Culex quinquefasciatus**: Breeds prolifically in flooded basements where stagnant water mixes with domestic sewage or organic debris from choked storm drains.
+- **Control Measure**: Mandatory weekly larviciding with Temephos 50% EC (1 ppm) or BTI (1-2 g/sq.m), sealing sumps with mosquito-proof mesh, and issuing legal notices under public health acts to construction managers.
+
+---
+
+## 6. Threshold Indicators, Notification Workflows, and Emergency Response
+
+### 6.1 Epidemic Threshold Notification Workflow Across Municipal Health Hierarchy
+When routine vector surveillance detects index values exceeding critical thresholds, a strict multi-tier notification workflow is activated:
+- **Step 1 (Field Level)**: Insecticide Inspector / Health Worker records BI > 20, HI > 5%, or CI > 10% during routine inspection.
+- **Step 2 (Ward Level)**: Immediate written escalation to the Ward Medical Officer of Health (MOH) within 6 hours.
+- **Step 3 (Municipal Level)**: Notification sent to the Chief Superintendent / Medical Officer of Health (NMC Health Department) and District Health Officer (DHO) within 12 hours.
+- **Step 4 (Intervention Trigger)**: Operationalization of emergency anti-larval drives, focal IRS, thermal fogging, and dry-day campaigns within 24 hours.
+
+### 6.2 Larvicide Rotation Strategy and Resistance Bioassay Triggers
+To prevent vector resistance to organophosphates (Temephos) and biopesticides (BTI), public health departments enforce strict Insecticide Resistance Management (IRM) rotation strategies:
+- **Annual Chemical Rotation**: Chemical larvicides (Temephos) must be rotated annually with biological larvicides (BTI WG/DT) or Insect Growth Regulators (Pyriproxyfen / Diflubenzuron).
+- **Bioassay Resistance Trigger**: WHO standard tube bioassays or bottle bioassays conducted annually. If vector mortality drops below **80%** after standard diagnostic exposure, resistance is confirmed, triggering an immediate switch to an alternative chemical class.
+
+### 6.3 Emergency Operational Response Protocol for Extreme Breteau Index (BI > 50)
+A Breteau Index (BI) exceeding 50 indicates hyper-endemic breeding and imminent explosive outbreak conditions requiring emergency protocol:
+- **Immediate Micro-Containment**: Mandatory micro-containment of the entire ward.
+- **Mass Larviciding**: Anti-larval treatment of 100% water containers using BTI or Temephos within 48 hours.
+- **Thermal Fogging**: Daily outdoor thermal fogging with Malathion 5% or Pyrethrum 2% for 5 consecutive days during peak biting hours.
+- **Intensive Source Reduction**: Deployment of municipal task forces for garbage clearance, draining stagnant pools, and mandatory dry-day enforcement.
+
+### 6.4 Micro-Containment Perimeter Mapping Around Outbreak Clusters
+Micro-containment perimeter mapping isolates transmission foci during disease clusters:
+- **Center Point**: Index case residence or cluster location.
+- **Buffer Zone**: A **200-meter radial containment zone** is mapped around all cases using GIS or ward field maps.
+- **Operation**: 100% door-to-door active fever surveillance, blood smear/RDT collection, container inspection, focal spraying, and community mobilization within the perimeter zone.
+
+---
+
+## 7. Chemical Insecticides, Application Protocols, and Equipment Calibration
+
+### 7.1 Emergency Chemical Stock Calculation for Outbreak Wards
+Municipal health departments must maintain strategic reserve chemical stocks calculated per 10,000 population:
+- **Temephos 50% EC**: Minimum reserve of 50 liters per 10,000 population for anti-larval drives.
+- **Deltamethrin 2.5% WP**: Minimum reserve of 100 kg per 10,000 population for indoor residual spraying.
+- **Pyrethrum 2% Extract / Malathion 5%**: Minimum reserve of 200 liters per 10,000 population for space spraying.
+
+### 7.2 Safety Precautions and Operator Protection for Deltamethrin and Chemical Insecticides
+Operators handling synthetic pyrethroids (Deltamethrin) or organophosphates (Malathion, Temephos) must follow mandatory occupational safety protocols:
+- **Personal Protective Equipment (PPE)**: Nitrile/rubber gloves, broad-brimmed hat, N95 dust/mist respirator, safety goggles, long-sleeved coveralls, and gumboots.
+- **Hygiene**: No smoking, drinking, or eating during spray operations. Hands and face must be washed thoroughly with soap and clean water after every spray session.
+- **Decontamination**: Empty insecticide containers must be punctured and buried according to hazardous waste regulations. Never wash spray equipment in public drinking water bodies.
+
+### 7.3 Temephos (Abate) Re-application Frequency and Residual Duration
+Temephos 50% EC is an organophosphate larvicide widely used in potable and non-potable water containers:
+- **Dosage**: Applied at **1 ppm** (1 ml per 1,000 liters of water).
+- **Residual Life & Re-application**: Provides effective larval control for **12 to 14 days** under normal water usage conditions. Re-application must be carried out every **14 days** (2 weeks) during anti-larval drives.
+- **Safety**: Safe for drinking water containers at 1 ppm WHO recommended dosage.
+
+### 7.4 Calibration of Cold Fogging and Ultra-Low Volume (ULV) Equipment
+Proper calibration of Ultra-Low Volume (ULV) cold foggers and thermal fogging equipment ensures optimal droplet spectrum and field efficacy:
+- **Flow Rate Calibration**: Flow rate of ULV foggers must be adjusted to deliver **0.5 to 2.0 liters per hectare** (or 100 to 500 ml/min depending on vehicle speed 10–15 km/h).
+- **Droplet Size (VMD)**: Volume Median Diameter (VMD) of fog droplets must be maintained between **10 and 30 microns** ($\mu m$). Droplets larger than 30 $\mu m$ fall rapidly to the ground, while droplets smaller than 5 $\mu m$ drift away without impinging on adult mosquitoes.
+
+### 7.5 Environmental Degradation and Aquatic Half-Life of Malathion
+Malathion is an organophosphate insecticide used for space spraying and larviciding:
+- **Aquatic Half-Life**: In open water bodies and storm drains under sunlight, Malathion has a short aquatic half-life of **1 to 3 days** (pH 7 to 8).
+- **Degradation Pathway**: Degrades via microbial hydrolysis and photolysis into water-soluble non-toxic metabolites (malathion dicarboxylic acid).
+- **Precaution**: Highly toxic to fish and aquatic invertebrates; direct application to open natural water bodies containing aquatic fauna must be avoided.
+
+### 7.6 Functional Comparison Between Adulticides and Larvicides
+Vector control chemicals are broadly categorized by their target biological stage:
+- **Larvicides** (Temephos, BTI, Bacillus sphaericus, Pyriproxyfen): Target aquatic immature stages (larvae/pupae) before they emerge into adults. Applied directly to water bodies. Environmentally targeted and prevents adult vector emergence.
+- **Adulticides** (Pyrethrum, Deltamethrin, Malathion): Target mature flying adult mosquitoes. Applied via Indoor Residual Spraying (IRS) or Space Spraying (fogging). Provides immediate knock-down during disease outbreaks to break active transmission chains.
+
+### 7.7 Technical Limitations of Outdoor Thermal Fogging
+While popular in public perception, outdoor thermal fogging has specific operational limitations that public health managers must account for:
+- **Lack of Residual Effect**: Thermal fog kills only adult mosquitoes flying at the time of spraying; it leaves zero residual chemical deposit on surfaces.
+- **Meteorological Dependencies**: Ineffective in strong winds (>10 km/h) or heavy rain. Must be conducted during thermal inversion (early morning or dusk) when fog stays close to the ground.
+- **Indoor Entry Limitations**: Outdoor street fogging rarely penetrates deep into closed residential premises where Aedes mosquitoes rest indoors.
+
+---
+
+## 8. Field Operations and Special Administrative Contingencies
+
+### 8.1 SOP for Handling Locked Premises and Refusal Houses During Larval Surveys
+House-to-house larval inspection teams frequently encounter locked premises or public refusal:
+- **First Visit Notice**: Field worker leaves an official NMC Health Department door-sticker notice indicating date of attempted inspection and requesting citizen cooperation.
+- **Re-visit Schedule**: Special evening or weekend re-visits scheduled within 48 hours.
+- **Community & Police Assistance**: Persistent refusals or locked commercial premises in high-risk outbreak clusters are inspected in coordination with local ward corporators, resident welfare associations (RWA), and municipal legal/police assistance under municipal public health bylaws.

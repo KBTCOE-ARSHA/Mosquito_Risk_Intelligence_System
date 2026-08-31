@@ -1,0 +1,27 @@
+# WHO Guidelines on Integrated Vector Management (IVM) & Vector Control Operations
+
+## 1. Principles of Integrated Vector Management (IVM)
+Integrated Vector Management (IVM) is a rational decision-making process for the optimal use of resources for vector control. Key pillars include:
+- **Advocacy, Social Mobilization, and Legislation**: Promoting community participation, civic dry-day campaigns, and municipal public health bylaws.
+- **Collaboration within Health Sector and Other Sectors**: Partnering with municipal public works, urban planning, and water supply departments.
+- **Evidence-Based Decision Making**: Utilizing entomological surveillance (HI, CI, BI) and epidemiological data to target interventions.
+- **Integrated Approaches**: Combining physical source reduction, biological control, and chemical larvicides/adulticides.
+
+## 2. Biological Control Agents
+- **Larvicidal Fish Species**:
+  - **Gambusia affinis (Mosquitofish)**: Consumes up to 100-200 mosquito larvae daily. Recommended for large unused water bodies, fountains, and artificial ornamental ponds.
+  - **Poecilia reticulata (Guppy Fish)**: Highly tolerant of organic pollution; suitable for drains, abandoned wells, and masonry tanks.
+- **Microbial Biopesticides**:
+  - **Bacillus thuringiensis israelensis (BTI)**: Produces crystal delta-endotoxins that selectively disrupt larval midgut membranes. Non-toxic to mammals, fish, and non-target aquatic organisms. Dosage: 1-2 g/m² in polluted waters.
+  - **Bacillus sphaericus (BS)**: Highly effective against *Culex quinquefasciatus* in polluted water collections with residual activity lasting 2-4 weeks.
+
+## 3. Physical Control and Environmental Management
+- **Source Reduction**: Environmental modification to eliminate mosquito breeding sites permanently (e.g., draining standing water, filling potholes, grading ditches).
+- **Environmental Manipulation**: Intermittent irrigation in paddy fields to break *Culex tritaeniorhynchus* lifecycle; fitting tight-fitting lids with mesh on overhead water storage tanks.
+- **Personal Protection & PPE**:
+  - Use of Insecticide-Treated Nets (ITNs) and Long-Lasting Insecticidal Nets (LLINs) impregnated with pyrethroids (e.g., Permethrin or Deltamethrin).
+  - Protective gear for field spray operators: N95/FFP2 respirators, face shields, chemical-resistant nitrile gloves, water-resistant overalls, and rubber boots during indoor residual spraying (IRS) and thermal fogging.
+
+## 4. Insecticide Resistance Management (IRM)
+- **Resistance Monitoring**: Annual bioassays (WHO tube tests and bottle bioassays) to monitor vector susceptibility to pyrethroids, organophosphates (Malathion, Temephos), and carbamates.
+- **Rotation Strategy**: Alternating insecticide classes with different modes of action annually to delay target-site mutation (kdr) and metabolic resistance.

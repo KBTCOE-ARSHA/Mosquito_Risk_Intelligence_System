@@ -1,0 +1,863 @@
+"""
+FastAPI wrapper for the Mosquito RAG Nashik pipeline.
+
+Exposes:
+    GET  /health/live   — process liveness (no dependency checks)
+    GET  /health/ready  — readiness of the active retrieval backend + Ollama
+    GET  /health        — readiness alias (backward compatible)
+    POST /ask           — run a question through the RAG pipeline
+    GET  /              — service metadata
+
+Render start command:
+    uvicorn src.api:app --host 0.0.0.0 --port $PORT
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import sys
+import time
+import uuid
+from pathlib import Path
+from threading import Lock
+from typing import Any, Dict, Literal, Optional
+
+from dotenv import load_dotenv
+
+# Ensure project root is on PYTHONPATH so `src.*` imports resolve
+# both when running locally and under uvicorn on Render.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+load_dotenv(PROJECT_ROOT / ".env")
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from src.reports import (
+    ALLOWED_IMAGE_MIME_TYPES,
+    MAX_IMAGE_BYTES,
+    ReportValidationError,
+    get_report_image_path,
+    get_report_scope_data,
+    list_report_events,
+    list_reports,
+    public_report_view,
+    save_report,
+    update_report_status,
+    validate_image_bytes,
+    validate_uploaded_filename,
+)
+from src.operations import (
+    CandidateConflictError,
+    CandidateError,
+    CandidateNotFoundError,
+    CandidateSourceIneligibleError,
+    create_candidate,
+    decide_candidate,
+    get_candidate,
+    list_candidate_events,
+    list_candidates,
+    list_candidates_gis,
+    source_report_status,
+    source_report_zone,
+)
+
+from src.auth import (
+    DataClassification,
+    LEGACY_STAFF_HEADER,
+    Permission,
+    PermissionDeniedError,
+    Role,
+    UserContext,
+    is_staff_configured,
+    resolve_user_from_headers,
+)
+from src.db import get_official_hotspots_data
+from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
+from src.llm import OllamaLLM
+from src.response_schema import ResponseMetadata, UnifiedResponse
+from src.hybrid_retriever import RetrievalUnavailableError
+from src.vectorstore import PINECONE_API_KEY, PINECONE_INDEX_NAME, get_vectorstore
+
+# ── Configuration ──
+APP_TITLE = "Mosquito RAG Nashik API"
+APP_VERSION = "0.6.0"
+logger = logging.getLogger(__name__)
+
+ENVIRONMENT = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development")).lower()
+IS_PRODUCTION = ENVIRONMENT == "production"
+
+raw_cors = os.getenv("CORS_ORIGINS", "").strip()
+if raw_cors:
+    CORS_ORIGINS = [origin.strip() for origin in raw_cors.split(",") if origin.strip()]
+else:
+    # The static UI is same-origin. These defaults preserve local API testing
+    # without opening browser access to arbitrary web origins.
+    CORS_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"]
+
+if "*" in CORS_ORIGINS:
+    logger.error("Ignoring insecure CORS_ORIGINS wildcard; configure explicit origins instead")
+    CORS_ORIGINS = [origin for origin in CORS_ORIGINS if origin != "*"]
+    if not CORS_ORIGINS:
+        CORS_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"]
+
+REPORTS_ADMIN_HEADER = "X-Reports-Admin-Token"
+
+
+# ── Request/Response schemas ──
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1, description="User question")
+    language: Optional[str] = Field("auto", description="Target response language: 'auto', 'en', 'mr', 'hi'")
+    request_id: Optional[str] = Field(None, description="Optional client-supplied UUID request identifier")
+
+
+class AskResponse(BaseModel):
+    answer: str
+    sources: list[dict[str, Any]]
+    metadata: dict[str, Any]
+
+
+class OfficialHotspotItem(BaseModel):
+    id: int = Field(..., description="Synthetic/demo surveillance record ID")
+    ward_id: int = Field(..., description="Ward numeric identifier")
+    ward_name: str = Field(..., description="Demo ward name (not an NMC prabhag name)")
+    zone: str = Field(..., description="Municipal administrative zone")
+    locality: str = Field(..., description="Locality or landmark description within the ward")
+    risk_level: str = Field(..., description="Demo risk classification (High, Medium, Low)")
+    house_index: float = Field(..., description="House Index percentage (HI)")
+    breteau_index: float = Field(..., description="Breteau Index (BI)")
+    container_index: float = Field(..., description="Container Index percentage (CI)")
+    pupal_index: float = Field(..., description="Pupal Index (PI)")
+    primary_species: str = Field(..., description="Dominant vector mosquito species identified")
+    dengue_cases: int = Field(..., description="Recorded dengue cases in the surveillance period")
+    malaria_cases: int = Field(..., description="Recorded malaria cases in the surveillance period")
+    chikungunya_cases: int = Field(..., description="Recorded chikungunya cases in the surveillance period")
+    survey_date: str = Field(..., description="Date of the vector surveillance survey (YYYY-MM-DD)")
+    month: str = Field(..., description="Surveillance month")
+    year: int = Field(..., description="Surveillance year")
+    latitude: Optional[float] = Field(None, description="Latitude coordinate if mapped (None if unmapped)")
+    longitude: Optional[float] = Field(None, description="Longitude coordinate if mapped (None if unmapped)")
+    has_coordinates: bool = Field(False, description="Whether valid geographic coordinates are attached to this record")
+
+
+class OfficialHotspotsResponse(BaseModel):
+    status: Literal["success"] = "success"
+    source: Literal["synthetic_demo_surveillance_database"] = SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
+    count: int = Field(..., description="Number of hotspot records returned")
+    total_wards: int = Field(..., description="Total number of distinct wards represented")
+    data: list[OfficialHotspotItem] = Field(..., description="List of synthetic/demo hotspot surveillance records")
+    has_geographic_coordinates: bool = Field(
+        False,
+        description="Indicates whether underlying structured surveillance records contain lat/lon coordinates"
+    )
+
+
+# ── Pipeline singleton (lazy) ──
+_pipeline: Any | None = None
+_pipeline_lock = Lock()
+
+# Vector store handle held only for readiness probes before the pipeline loads.
+_health_store: Any | None = None
+
+
+def _get_pipeline() -> Any:
+    """Lazy singleton for the heavy RAG pipeline."""
+    global _pipeline
+    if _pipeline is None:
+        with _pipeline_lock:
+            if _pipeline is None:
+                from src.main import RAGPipeline
+                _pipeline = RAGPipeline()
+    return _pipeline
+
+
+def _answer_with_pipeline(question: str, language: str = "auto", request_id: Optional[str] = None) -> Dict[str, Any]:
+    """Run the synchronous pipeline outside the ASGI event-loop thread."""
+    return _get_pipeline().answer(question, language=language, request_id=request_id)
+
+
+def _canonical_api_error(
+    question: str,
+    started_at: float,
+    error_type: str = "general",
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Return the public, credential-safe error shape used by pipeline routes."""
+    return UnifiedResponse.create_error(
+        error_type=error_type,
+        query=question,
+        metadata=ResponseMetadata(
+            request_id=request_id,
+            route="unknown",
+            total_ms=round((time.time() - started_at) * 1000, 2),
+        ),
+    ).to_dict()
+
+
+def _check_retrieval() -> Dict[str, Any]:
+    """
+    Check the retrieval backend the pipeline actually serves from.
+
+    `get_vectorstore()` selects Pinecone when PINECONE_API_KEY is configured and
+    falls back to the local Chroma store otherwise, so readiness probes that same
+    factory rather than asserting one specific backend. Pinecone configuration is
+    still reported as-is and never inferred from a populated fallback store.
+    """
+    global _health_store
+    pinecone_configured = bool(PINECONE_API_KEY and PINECONE_API_KEY.strip())
+    detail: Dict[str, Any] = {
+        "ok": False,
+        "backend": None,
+        "pinecone_configured": pinecone_configured,
+        "index": PINECONE_INDEX_NAME if pinecone_configured else None,
+        "vector_count": 0,
+        "error": None,
+    }
+    try:
+        # get_vectorstore() builds a fresh embedding model (~15s), and the UI polls
+        # readiness every 15s, so the store handle is reused: the loaded pipeline's
+        # when there is one, otherwise one cached here. count() is still called live
+        # on every probe, so an emptied or unreachable index is still reported.
+        vs = getattr(_pipeline, "vectorstore", None) or _health_store
+        if vs is None:
+            vs = _health_store = get_vectorstore()
+        detail["backend"] = getattr(vs, "backend_name", type(vs).__name__)
+        vector_count = vs.count()
+        detail["vector_count"] = vector_count
+        detail["ok"] = vector_count > 0
+        if vector_count <= 0:
+            detail["error"] = "Retrieval index is empty"
+    except Exception as exc:
+        logger.warning("Retrieval readiness check failed (%s)", type(exc).__name__)
+        detail["error"] = "Retrieval backend check failed"
+    return detail
+
+
+def _check_ollama() -> Dict[str, Any]:
+    """Check configured Ollama endpoint reachability without loading the pipeline."""
+    llm = OllamaLLM()
+    detail: Dict[str, Any] = {
+        "ok": False,
+        "model": llm.model,
+        "error": None,
+    }
+    if not llm.base_url:
+        detail["error"] = "OLLAMA_BASE_URL is not configured"
+        return detail
+    try:
+        detail["ok"] = llm.is_available()
+        if not detail["ok"]:
+            detail["error"] = "Ollama unreachable or configured model unavailable"
+    except Exception as exc:
+        logger.warning("Ollama readiness check failed (%s)", type(exc).__name__)
+        detail["error"] = "Ollama check failed"
+    return detail
+
+
+app = FastAPI(
+    title=APP_TITLE,
+    version=APP_VERSION,
+    description="Production FastAPI wrapper for the grounded RAG pipeline.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+STATIC_DIR = PROJECT_ROOT / "static"
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def resolve_user(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    """FastAPI dependency — resolve caller identity from request headers."""
+    user, _ = resolve_user_from_headers(
+        authorization=authorization,
+        legacy_token=legacy_token,
+    )
+    return user
+
+
+def _require_staff_permission(
+    permission: Permission,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    """Validate server configuration and enforce staff permission on incoming request."""
+    # Check if staff administration is configured on server (Phase 7G: at least one active staff user)
+    if not is_staff_configured():
+        raise HTTPException(status_code=503, detail="Report administration is not configured.")
+
+    user, token_supplied = resolve_user_from_headers(
+        authorization=authorization,
+        legacy_token=legacy_token,
+    )
+
+    if not token_supplied:
+        raise HTTPException(
+            status_code=401,
+            detail="Staff authorization is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.authenticated:
+        raise HTTPException(status_code=403, detail="Staff authorization is invalid.")
+
+    if not user.has_permission(permission):
+        raise HTTPException(status_code=403, detail="Insufficient permissions.")
+
+    return user
+
+
+def require_reports_admin(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> str:
+    """Backward-compatible dependency returning the verifier role string."""
+    user = _require_staff_permission(Permission.VIEW_REPORTS, authorization, legacy_token)
+    return user.user_id
+
+
+def require_staff_view(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_staff_permission(Permission.VIEW_REPORTS, authorization, legacy_token)
+
+
+def require_staff_verify(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_staff_permission(Permission.VERIFY_REPORTS, authorization, legacy_token)
+
+
+def require_staff_image(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_staff_permission(Permission.VIEW_REPORT_IMAGES, authorization, legacy_token)
+
+
+def _require_candidate_permission(
+    permission: Permission,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    """Enforce an explicit candidate action plus operational/source-report access."""
+    user = _require_staff_permission(permission, authorization, legacy_token)
+    if not user.can_access_classification(DataClassification.OPERATIONAL):
+        raise HTTPException(status_code=403, detail="Operational candidate access is not permitted.")
+    # Current demo policy has no jurisdiction/object scope. Requiring report-view
+    # permission makes the source-report boundary explicit and is ready for a
+    # future source-object authorization predicate.
+    if not user.has_permission(Permission.VIEW_REPORTS):
+        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
+    return user
+
+
+def require_candidate_view(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_candidate_permission(Permission.VIEW_HOTSPOT_CANDIDATES, authorization, legacy_token)
+
+
+def require_candidate_create(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_candidate_permission(Permission.CREATE_HOTSPOT_CANDIDATE, authorization, legacy_token)
+
+
+def require_candidate_review(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_candidate_permission(Permission.REVIEW_HOTSPOT_CANDIDATE, authorization, legacy_token)
+
+
+def require_operational_gis(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    user = _require_staff_permission(Permission.VIEW_OPERATIONAL_GIS, authorization, legacy_token)
+    if not user.can_access_classification(DataClassification.OPERATIONAL):
+        raise HTTPException(status_code=403, detail="Operational GIS access is not permitted.")
+    if not user.has_permission(Permission.VIEW_REPORTS):
+        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
+    return user
+
+
+
+
+async def _read_validated_photo(photo: UploadFile) -> tuple[bytes, str]:
+    """Read a bounded upload incrementally, then verify its MIME, name, and bytes."""
+    content_type = (photo.content_type or "").lower()
+    expected_format = ALLOWED_IMAGE_MIME_TYPES.get(content_type)
+    if not expected_format:
+        raise HTTPException(status_code=415, detail="Only JPEG, PNG, and WebP images are supported.")
+    try:
+        extension = validate_uploaded_filename(photo.filename)
+        chunks: list[bytes] = []
+        total_bytes = 0
+        while chunk := await photo.read(64 * 1024):
+            total_bytes += len(chunk)
+            if total_bytes > MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Photo file size exceeds 5MB limit.")
+            chunks.append(chunk)
+        image_bytes = b"".join(chunks)
+        actual_extension = validate_image_bytes(image_bytes, extension)
+    except ReportValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await photo.close()
+
+    expected_extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[expected_format]
+    if actual_extension != expected_extension:
+        raise HTTPException(status_code=422, detail="Image MIME type does not match its actual format.")
+    return image_bytes, actual_extension
+
+
+@app.get("/ui", response_class=FileResponse)
+async def ui():
+    """Serve the Mosquito RAG Chatbot UI frontend demo."""
+    index_file = STATIC_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="UI index.html not found.")
+    return FileResponse(index_file)
+
+
+@app.get("/dashboard", response_class=FileResponse)
+async def dashboard():
+    """Serve the Staff Verification & Governance Dashboard."""
+    dashboard_file = STATIC_DIR / "dashboard.html"
+    if not dashboard_file.exists():
+        raise HTTPException(status_code=404, detail="Dashboard dashboard.html not found.")
+    return FileResponse(dashboard_file)
+
+
+
+@app.get("/")
+async def root() -> Dict[str, Any]:
+    return {
+        "service": APP_TITLE,
+        "version": APP_VERSION,
+        "ui": "/ui",
+        "hotspots": "/hotspots",
+        "docs": "/docs",
+        "health_live": "/health/live",
+        "health_ready": "/health/ready",
+    }
+
+
+@app.get("/health/live")
+async def health_live() -> Dict[str, Any]:
+    """Process liveness only — no dependency or pipeline initialization."""
+    return {
+        "status": "alive",
+        "service": APP_TITLE,
+        "version": APP_VERSION,
+    }
+
+
+@app.get("/health/ready")
+async def health_ready(response: Response) -> Dict[str, Any]:
+    """
+    Readiness for production traffic.
+
+    Required: the active retrieval backend is reachable and populated, and Ollama
+    is available (required for full /ask answers). The backend is whichever one
+    `get_vectorstore()` selects — Pinecone when configured, Chroma otherwise —
+    so a working fallback deployment reports ready instead of failing on a
+    Pinecone key it does not need. Does not initialize the lazy RAG pipeline.
+    """
+    t0 = time.time()
+    retrieval = _check_retrieval()
+    ollama = _check_ollama()
+
+    # Render platform probes use /health/live so a missing Ollama host does not
+    # kill the process, but /health/ready stays honest about full /ask capacity.
+    ready = bool(retrieval["ok"]) and bool(ollama["ok"])
+    response.status_code = 200 if ready else 503
+
+    payload: Dict[str, Any] = {
+        "status": "ready" if ready else "not_ready",
+        "retrieval": {
+            "backend": retrieval["backend"],
+            "connected": retrieval["ok"],
+            "vector_count": retrieval["vector_count"],
+            "pinecone_configured": retrieval["pinecone_configured"],
+            "index": retrieval["index"],
+        },
+        "ollama": {
+            "available": ollama["ok"],
+            "model": ollama["model"],
+        },
+        "pipeline_loaded": _pipeline is not None,
+        "health_check_ms": round((time.time() - t0) * 1000, 2),
+    }
+
+    errors = [e for e in (retrieval.get("error"), ollama.get("error")) if e]
+    if errors:
+        payload["errors"] = errors
+
+    return payload
+
+
+@app.get("/health")
+async def health(response: Response) -> Dict[str, Any]:
+    """Backward-compatible alias for readiness."""
+    return await health_ready(response)
+
+
+@app.post("/ask", response_model=AskResponse)
+async def ask(request: AskRequest, response: Response) -> Dict[str, Any]:
+    """Run a user question through the RAG pipeline."""
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    started_at = time.time()
+    req_id = request.request_id
+    try:
+        return await run_in_threadpool(
+            _answer_with_pipeline, request.question, request.language or "auto", req_id
+        )
+    except HTTPException:
+        raise
+    except RetrievalUnavailableError:
+        logger.error("/ask retrieval dependency unavailable (request_id=%s)", req_id)
+        response.status_code = 503
+        return _canonical_api_error(
+            request.question,
+            started_at,
+            error_type="retrieval_failed",
+            request_id=req_id,
+        )
+    except Exception as exc:
+        # Do not serialize exception text: SDK errors can contain internal URLs
+        # or credentials. The type is sufficient for server-side diagnostics.
+        logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", req_id, type(exc).__name__)
+        response.status_code = 500
+        return _canonical_api_error(request.question, started_at, request_id=req_id)
+
+
+# ── Citizen Hotspot & Photo Reporting Endpoints (Phase 4) ──
+@app.post("/reports")
+async def create_citizen_report(
+    user_query: Optional[str] = Form(None),
+    latitude: Optional[float] = Form(None),
+    longitude: Optional[float] = Form(None),
+    location_accuracy: Optional[float] = Form(None),
+    language: Optional[str] = Form("en"),
+    photo: Optional[UploadFile] = File(None),
+) -> Dict[str, Any]:
+    """Accept a public report while returning only a privacy-preserving receipt."""
+    image_bytes = None
+    image_extension = None
+    if photo is not None:
+        image_bytes, image_extension = await _read_validated_photo(photo)
+    try:
+        report = save_report(
+            user_query=user_query,
+            image_bytes=image_bytes,
+            image_extension=image_extension,
+            latitude=latitude,
+            longitude=longitude,
+            location_accuracy=location_accuracy,
+            language=language or "en",
+        )
+    except ReportValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return public_report_view(report)
+
+
+@app.get("/reports")
+async def get_reports(
+    status: Optional[Literal["pending_verification", "verified", "dismissed"]] = Query(None),
+    limit: int = Query(50, ge=1, le=100),
+    user: UserContext = Depends(require_staff_view),
+) -> Dict[str, Any]:
+    """List citizen reports for an authorized staff caller only, filtered by jurisdiction scope."""
+    reports = list_reports(status_filter=status, scope_zones=user.scope_zones, limit=limit)
+    return {"reports": reports, "count": len(reports)}
+
+
+class ReportStatusUpdate(BaseModel):
+    status: Literal["verified", "dismissed", "pending_verification"]
+    admin_notes: Optional[str] = Field(None, max_length=2000, description="Optional officer inspection notes")
+
+
+class HotspotCandidateCreate(BaseModel):
+    source_report_id: str = Field(..., min_length=1, max_length=100)
+    creation_reason: str = Field(..., min_length=1, max_length=2000)
+
+
+class HotspotCandidateDecision(BaseModel):
+    status: Literal["accepted", "rejected", "closed", "pending_operational_review"]
+    review_reason: str = Field(..., min_length=1, max_length=2000)
+
+
+@app.get("/reports/{report_id}/image")
+async def get_report_image(
+    report_id: str,
+    user: UserContext = Depends(require_staff_image),
+) -> FileResponse:
+    """Serve a report image only after staff authorization and scope check."""
+    scope_data = get_report_scope_data(report_id)
+    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+        raise HTTPException(status_code=404, detail="Report image not found.")
+    image_path = get_report_image_path(report_id)
+    if image_path is None:
+        raise HTTPException(status_code=404, detail="Report image not found.")
+    media_type = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[image_path.suffix]
+    return FileResponse(
+        image_path,
+        media_type=media_type,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
+@app.patch("/reports/{report_id}")
+async def update_report(
+    report_id: str,
+    update: ReportStatusUpdate,
+    user: UserContext = Depends(require_staff_verify),
+) -> Dict[str, Any]:
+    """Update a citizen report verification state as an authorized staff role within scope."""
+    scope_data = get_report_scope_data(report_id)
+    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    try:
+        updated = update_report_status(report_id, update.status, update.admin_notes, verified_by=user.user_id)
+    except ReportValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not updated:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+
+    return updated
+
+
+@app.get("/reports/{report_id}/events")
+async def get_report_events(
+    report_id: str,
+    user: UserContext = Depends(require_staff_view),
+) -> Dict[str, Any]:
+    """Return the append-only audit trail for a citizen report (staff only, within scope)."""
+    scope_data = get_report_scope_data(report_id)
+    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    events = list_report_events(report_id)
+    if not events:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    return {"report_id": report_id, "events": events, "count": len(events)}
+
+
+# ── Non-authoritative operational hotspot candidates (Phase 7F.1 / Phase 7G) ──
+def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict[str, Any]:
+    """Load a candidate and fail closed when its canonical source is unavailable or out of scope."""
+    try:
+        candidate = get_candidate(candidate_id)
+    except CandidateNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
+    current_source_status = source_report_status(candidate["source_report_id"])
+    if current_source_status is None:
+        # Do not expose an orphaned candidate to a caller who cannot resolve the
+        # canonical report boundary. A normal candidate can become stale (for
+        # example, dismissed), but its source row must still exist.
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
+    source_zone = source_report_zone(candidate["source_report_id"])
+    if not user.is_in_scope(source_zone):
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
+    candidate["current_source_report_status"] = current_source_status
+    return candidate
+
+
+@app.post("/hotspot-candidates", status_code=201)
+async def create_hotspot_candidate(
+    request: HotspotCandidateCreate,
+    user: UserContext = Depends(require_candidate_create),
+) -> Dict[str, Any]:
+    """Manually propose operational review for a currently verified citizen report within scope."""
+    source_zone = source_report_zone(request.source_report_id)
+    source_status = source_report_status(request.source_report_id)
+    if source_status is not None and not user.is_in_scope(source_zone):
+        raise HTTPException(status_code=404, detail="Source report not found.")
+    try:
+        candidate = create_candidate(
+            request.source_report_id,
+            request.creation_reason,
+            created_by=user.user_id,
+        )
+    except CandidateSourceIneligibleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except CandidateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    candidate["current_source_report_status"] = "verified"
+    return candidate
+
+
+@app.get("/hotspot-candidates")
+async def get_hotspot_candidates(
+    limit: int = Query(50, ge=1, le=100),
+    user: UserContext = Depends(require_candidate_view),
+) -> Dict[str, Any]:
+    """List candidate metadata for staff permitted to access operational data within scope."""
+    candidates = []
+    for candidate in list_candidates(limit=limit):
+        current_source_status = source_report_status(candidate["source_report_id"])
+        if current_source_status is not None:
+            source_zone = source_report_zone(candidate["source_report_id"])
+            if user.is_in_scope(source_zone):
+                candidate["current_source_report_status"] = current_source_status
+                candidates.append(candidate)
+    return {"candidates": candidates, "count": len(candidates)}
+
+
+@app.get("/hotspot-candidates/{candidate_id}")
+async def get_hotspot_candidate(
+    candidate_id: str,
+    user: UserContext = Depends(require_candidate_view),
+) -> Dict[str, Any]:
+    """Return one operational candidate, never its photo/location/AI snapshot."""
+    return _candidate_for_authorized_user(candidate_id, user)
+
+
+@app.post("/hotspot-candidates/{candidate_id}/decision")
+async def decide_hotspot_candidate(
+    candidate_id: str,
+    request: HotspotCandidateDecision,
+    user: UserContext = Depends(require_candidate_review),
+) -> Dict[str, Any]:
+    """Apply an admin-authorized candidate transition after source revalidation and scope check."""
+    # Resolve first so a missing or out-of-scope source cannot be treated as an operable object.
+    _candidate_for_authorized_user(candidate_id, user)
+    try:
+        candidate = decide_candidate(
+            candidate_id,
+            request.status,
+            request.review_reason,
+            reviewed_by=user.user_id,
+        )
+    except CandidateNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
+    except CandidateSourceIneligibleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    candidate["current_source_report_status"] = "verified"
+    return candidate
+
+
+@app.get("/hotspot-candidates/{candidate_id}/events")
+async def get_hotspot_candidate_events(
+    candidate_id: str,
+    user: UserContext = Depends(require_candidate_view),
+) -> Dict[str, Any]:
+    """Return an authorized candidate's append-only operational audit trail."""
+    candidate = _candidate_for_authorized_user(candidate_id, user)
+    events = list_candidate_events(candidate_id)
+    return {
+        "candidate_id": candidate["candidate_id"],
+        "events": events,
+        "count": len(events),
+    }
+
+
+@app.get("/operational/hotspot-candidates/gis")
+async def get_operational_hotspot_candidates_gis(
+    status: Optional[Literal["pending_operational_review", "accepted", "rejected", "closed"]] = Query(
+        None, description="Filter by operational candidate status"
+    ),
+    zone: Optional[str] = Query(None, description="Filter by detected zone"),
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of candidate records to return"),
+    user: UserContext = Depends(require_operational_gis),
+) -> Dict[str, Any]:
+    """
+    Staff-only operational GIS endpoint returning hotspot candidates joined dynamically with source coordinates.
+
+    Authorization:
+        - Authenticated staff with VIEW_OPERATIONAL_GIS permission and OPERATIONAL data classification access.
+        - Server-side jurisdiction scope enforcement (user.scope_zones).
+
+    Data Boundary:
+        - Candidates in operations.db are dynamically resolved against citizen_reports in reports.db.
+        - Coordinates are never duplicated into operations.db.
+        - Zero writes or reads to synthetic demo hotspots.db.
+        - Citizen PII, user query text, image URLs, and credentials are never exposed.
+    """
+    raw_candidates = list_candidates_gis(limit=limit, status_filter=status)
+    candidates = []
+    for c in raw_candidates:
+        detected_zone = c.get("detected_zone")
+        if not user.is_in_scope(detected_zone):
+            continue
+        if zone is not None and detected_zone != zone:
+            continue
+        candidates.append(c)
+
+    mapped_count = sum(1 for c in candidates if c.get("has_coordinates"))
+    unmapped_count = len(candidates) - mapped_count
+
+    return {
+        "candidates": candidates,
+        "count": len(candidates),
+        "mapped_count": mapped_count,
+        "unmapped_count": unmapped_count,
+        "source": "operational_candidate_store",
+        "disclaimer": "Internal Operational Data — NOT Official NMC Surveillance",
+    }
+
+
+# ── Structured Hotspots Map Data Endpoint (Phase 5.1) — synthetic/demo source ──
+@app.get("/api/hotspots", response_model=OfficialHotspotsResponse)
+@app.get("/hotspots", response_model=OfficialHotspotsResponse)
+async def get_official_hotspots(
+    zone: Optional[str] = Query(None, description="Filter by municipal administrative zone"),
+    risk_level: Optional[Literal["High", "Medium", "Low", "high", "medium", "low"]] = Query(
+        None, description="Filter by risk classification"
+    ),
+    ward_id: Optional[int] = Query(None, ge=1, le=100, description="Filter by ward ID"),
+    latest_only: bool = Query(True, description="Return only the latest surveillance survey per ward"),
+    limit: int = Query(100, ge=1, le=1000, description="Maximum number of records to return"),
+) -> Dict[str, Any]:
+    """
+    Read-only endpoint returning structured hotspot records from hotspots.db.
+
+    Provenance:
+        - hotspots.db is SYNTHETIC/DEMO data generated by src/seed_db.py (random.seed(42)).
+          It is NOT authoritative Nashik Municipal Corporation surveillance data, and the
+          response `source` field reports it as such.
+
+    Data Boundary Enforcement:
+        - Reads exclusively from the structured records in hotspots.db.
+        - Never queries reports.db or unverified citizen inputs.
+        - Exposes only epidemiological surveillance data, not internal RAG/system diagnostics.
+    """
+    return await run_in_threadpool(
+        get_official_hotspots_data,
+        zone=zone,
+        risk_level=risk_level,
+        ward_id=ward_id,
+        latest_only=latest_only,
+        limit=limit,
+    )

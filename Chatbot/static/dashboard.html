@@ -1,0 +1,1514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Verification Dashboard — Mosquito RAG Nashik</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .dashboard-container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    .auth-banner {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 16px 20px;
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .auth-input-group {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .auth-input {
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      color: var(--text-primary);
+      padding: 8px 12px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      min-width: 260px;
+    }
+    .btn-auth {
+      background: var(--route-rag);
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.82rem;
+    }
+    .filter-bar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .filter-btn {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--route-rag);
+      color: white;
+      border-color: var(--route-rag);
+      font-weight: 600;
+    }
+    .report-card-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .report-admin-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .report-admin-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .report-meta-text {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+    .review-evidence, .report-provenance {
+      margin-top: 10px;
+      padding: 10px;
+      border-left: 3px solid var(--route-rag);
+      background: var(--bg-main);
+      border-radius: 4px;
+      font-size: 0.85rem;
+    }
+    .review-evidence ul {
+      margin: 6px 0 0 18px;
+      padding: 0;
+    }
+    .report-content-body {
+      display: grid;
+      grid-template-columns: 1fr 200px;
+      gap: 16px;
+    }
+    @media (max-width: 700px) {
+      .report-content-body { grid-template-columns: 1fr; }
+    }
+    .report-notes-input {
+      width: 100%;
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      color: var(--text-primary);
+      border-radius: 4px;
+      padding: 8px;
+      font-size: 0.82rem;
+      resize: vertical;
+      min-height: 48px;
+      box-sizing: border-box;
+    }
+    .events-drawer {
+      font-size: 0.76rem;
+      background: var(--bg-main);
+      border-radius: 4px;
+      padding: 8px 12px;
+      margin-top: 8px;
+      color: var(--text-secondary);
+    }
+    .event-line {
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <div class="header-logo-badge" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+          <path d="M2 12h20"/>
+        </svg>
+      </div>
+      <div class="header-titles">
+        <h1 class="app-title">Staff Verification & Governance Dashboard</h1>
+        <p class="app-subtitle">Mosquito RAG Nashik — Municipal Vector Control Review Portal</p>
+      </div>
+    </div>
+    <div class="header-controls">
+      <a href="/ui" class="header-link-btn" title="Back to Citizen Chatbot">💬 Chatbot</a>
+      <a href="/static/map.html" class="header-link-btn" title="GIS Surveillance Map">🗺️ GIS Map</a>
+    </div>
+  </header>
+
+  <main class="dashboard-container">
+    <section class="auth-banner" id="authSection">
+      <div>
+        <strong>Staff Authentication</strong>
+        <div id="authStatusText" class="report-meta-text">Not authenticated. Enter Field Worker or Admin token below.</div>
+      </div>
+      <div class="auth-input-group">
+        <input type="password" id="staffTokenInput" class="auth-input" placeholder="Bearer Token / Staff Secret">
+        <button id="authBtn" class="btn-auth">Login</button>
+        <button id="logoutBtn" class="admin-btn-dismiss" style="display:none;">Logout</button>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <!-- Navigation Tabs -->
+    <div class="dashboard-tabs" role="tablist">
+      <button id="tabReportsBtn" class="dashboard-tab-btn active" role="tab" aria-selected="true" data-tab="reports">📋 Citizen Reports</button>
+      <button id="tabCandidatesBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="candidates">🎯 Hotspot Candidates</button>
+      <button id="tabGisBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="gis">🗺️ Operational Map</button>
+    </div>
+
+    <!-- Panel 1: Citizen Reports -->
+    <section id="reportsSection" class="dashboard-panel">
+      <div class="admin-disclaimer" style="margin-bottom: 20px;">
+        <strong>⚠️ Public Health Boundary Invariant:</strong>
+        Citizen reports and AI vision assessments are unverified observational inputs stored separately in <code>reports.db</code>.
+        Verification records a human review (<code>human_verified</code>) and never automatically creates official municipal surveillance data in <code>hotspots.db</code>.
+      </div>
+
+      <section class="filter-bar">
+        <span>Filter:</span>
+        <button class="filter-btn active" data-status="">All Reports</button>
+        <button class="filter-btn" data-status="pending_verification">Pending Verification</button>
+        <button class="filter-btn" data-status="verified">Verified</button>
+        <button class="filter-btn" data-status="dismissed">Dismissed</button>
+        <button id="refreshBtn" class="filter-btn" style="margin-left: auto;">🔄 Refresh Reports</button>
+      </section>
+
+      <div id="reportsLoading" style="text-align:center; padding: 24px; color:var(--text-secondary); display:none;">
+        Loading citizen reports...
+      </div>
+
+      <div id="reportsList" class="report-card-grid">
+        <!-- Dynamically populated via JS -->
+      </div>
+    </section>
+
+    <!-- Panel 2: Hotspot Candidates (Operational) -->
+    <section id="candidatesSection" class="dashboard-panel" style="display:none;">
+      <div class="admin-disclaimer candidate-operational-disclaimer" style="margin-bottom: 20px;">
+        <strong>⚠️ Public Health &amp; Operational Boundary:</strong>
+        Hotspot candidates are internal operational triage objects stored separately in <code>operations.db</code>.
+        Candidates link only to human-verified citizen reports and are <strong>NOT official NMC hotspots or municipal surveillance data</strong> in <code>hotspots.db</code>.
+        Candidate acceptance is an operational workflow step and never writes to official surveillance or public GIS.
+      </div>
+
+      <section class="filter-bar candidate-filter-bar">
+        <span>Candidate Filter:</span>
+        <button class="candidate-filter-btn active" data-candidate-status="">All Candidates</button>
+        <button class="candidate-filter-btn" data-candidate-status="pending_operational_review">Pending Review</button>
+        <button class="candidate-filter-btn" data-candidate-status="accepted">Accepted</button>
+        <button class="candidate-filter-btn" data-candidate-status="rejected">Rejected</button>
+        <button class="candidate-filter-btn" data-candidate-status="closed">Closed</button>
+        <button id="refreshCandidatesBtn" class="candidate-filter-btn" style="margin-left: auto;">🔄 Refresh Candidates</button>
+      </section>
+
+      <div id="candidatesLoading" style="text-align:center; padding: 24px; color:var(--text-secondary); display:none;">
+        Loading hotspot candidates...
+      </div>
+
+      <div id="candidatesList" class="report-card-grid">
+        <!-- Dynamically populated via JS -->
+      </div>
+    </section>
+
+    <!-- Panel 3: Operational Map (Staff Only) -->
+    <section id="gisSection" class="dashboard-panel" style="display:none;">
+      <div class="admin-disclaimer candidate-operational-disclaimer" style="margin-bottom: 20px;">
+        <strong>⚠️ Public Health &amp; Operational GIS Boundary:</strong>
+        This operational map displays internal hotspot candidates dynamically resolved from human-verified citizen reports in <code>reports.db</code>.
+        It is <strong>NOT official NMC municipal surveillance</strong> (which resides in synthetic <code>hotspots.db</code> / public GIS).
+        Coordinates are dynamically joined and never stored in <code>operations.db</code>.
+      </div>
+
+      <section class="filter-bar gis-filter-bar">
+        <span>Map Filter:</span>
+        <button class="gis-filter-btn active" data-gis-status="">All Candidates</button>
+        <button class="gis-filter-btn" data-gis-status="pending_operational_review">Pending Review</button>
+        <button class="gis-filter-btn" data-gis-status="accepted">Accepted</button>
+        <button class="gis-filter-btn" data-gis-status="rejected">Rejected</button>
+        <button class="gis-filter-btn" data-gis-status="closed">Closed</button>
+        <button id="refreshGisBtn" class="gis-filter-btn" style="margin-left: auto;">🔄 Refresh Map</button>
+      </section>
+
+      <div id="gisSummaryStats" class="gis-summary-stats">
+        <span class="gis-stat-pill">Total: <strong id="gisTotalCount">0</strong></span>
+        <span class="gis-stat-pill">Mapped (GPS): <strong id="gisMappedCount">0</strong></span>
+        <span class="gis-stat-pill">Unmapped: <strong id="gisUnmappedCount">0</strong></span>
+      </div>
+
+      <div id="gisLoading" style="text-align:center; padding: 24px; color:var(--text-secondary); display:none;">
+        Loading operational GIS data...
+      </div>
+
+      <div class="operational-gis-layout" id="gisLayout">
+        <div class="gis-map-card">
+          <div class="gis-map-header">
+            <strong>Operational Spatial Projection (WGS84)</strong>
+            <span class="report-meta-text">Nashik Vector Control Grid</span>
+          </div>
+          <div class="gis-svg-wrapper">
+            <svg id="operationalMapSvg" class="operational-map-svg" viewBox="0 0 800 600" role="img" aria-label="Operational Hotspot Candidates Map">
+              <rect width="800" height="600" fill="#0d1524" rx="8"/>
+              <!-- Grid lines & ticks -->
+              <g id="mapGrid" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4"></g>
+              <!-- Disclaimers on SVG -->
+              <rect x="0" y="0" width="800" height="28" fill="#7c2d12" rx="4"/>
+              <text x="400" y="19" text-anchor="middle" font-size="13" font-weight="700" fill="#ffedd5" font-family="system-ui, sans-serif">
+                INTERNAL OPERATIONAL DATA — NOT OFFICIAL NMC SURVEILLANCE
+              </text>
+              <text x="400" y="588" text-anchor="middle" font-size="11" fill="#93a4bf" font-family="system-ui, sans-serif">
+                Dynamic WGS84 GPS projection · Source coordinates resolved on-the-fly from citizen reports
+              </text>
+              <!-- Layer for Accuracy circles -->
+              <g id="gisAccuracyLayer"></g>
+              <!-- Layer for candidate pins -->
+              <g id="gisMarkersLayer"></g>
+            </svg>
+          </div>
+          <div class="gis-legend">
+            <span class="key"><i class="swatch" style="background:#f59e0b"></i>Pending Review</span>
+            <span class="key"><i class="swatch" style="background:#10b981"></i>Accepted</span>
+            <span class="key"><i class="swatch" style="background:#ef4444"></i>Rejected</span>
+            <span class="key"><i class="swatch" style="background:#64748b"></i>Closed</span>
+            <span class="key"><i class="swatch" style="border:2px dashed #f43f5e; background:transparent"></i>Stale Source Warning</span>
+          </div>
+        </div>
+
+        <div class="gis-sidebar">
+          <div class="gis-inspector-card" id="gisInspectorCard">
+            <h3>Candidate Inspector</h3>
+            <div id="gisInspectorContent" class="report-meta-text">
+              Select a marker on the map or an unmapped candidate to inspect operational details.
+            </div>
+          </div>
+
+          <div class="gis-unmapped-card">
+            <h3>Unmapped Candidates (<span id="unmappedCountBadge">0</span>)</h3>
+            <div class="report-meta-text" style="margin-bottom: 8px;">
+              Candidates without GPS coordinates. Kept visible for operational integrity without false spatial plotting.
+            </div>
+            <div id="unmappedList" class="unmapped-candidates-list">
+              <!-- Dynamically populated via JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const API_BASE = window.location.origin;
+    let currentFilter = "";
+    let currentCandidateFilter = "";
+    let activeTab = "reports";
+    // Demo credentials intentionally live only for the current dashboard page.
+    // They are never persisted in web storage or embedded in resource URLs.
+    let activeToken = "";
+    const imageObjectUrls = new Set();
+
+    const tokenInput = document.getElementById("staffTokenInput");
+    const authBtn = document.getElementById("authBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const authStatusText = document.getElementById("authStatusText");
+
+    const tabReportsBtn = document.getElementById("tabReportsBtn");
+    const tabCandidatesBtn = document.getElementById("tabCandidatesBtn");
+    const reportsSection = document.getElementById("reportsSection");
+    const candidatesSection = document.getElementById("candidatesSection");
+
+    const reportsList = document.getElementById("reportsList");
+    const reportsLoading = document.getElementById("reportsLoading");
+    const refreshBtn = document.getElementById("refreshBtn");
+
+    const candidatesList = document.getElementById("candidatesList");
+    const candidatesLoading = document.getElementById("candidatesLoading");
+    const refreshCandidatesBtn = document.getElementById("refreshCandidatesBtn");
+
+    let currentGisFilter = "";
+    let gisCandidatesCache = [];
+    let selectedCandidateId = null;
+
+    const tabGisBtn = document.getElementById("tabGisBtn");
+    const gisSection = document.getElementById("gisSection");
+    const gisLoading = document.getElementById("gisLoading");
+    const refreshGisBtn = document.getElementById("refreshGisBtn");
+    const operationalMapSvg = document.getElementById("operationalMapSvg");
+    const gisMarkersLayer = document.getElementById("gisMarkersLayer");
+    const gisAccuracyLayer = document.getElementById("gisAccuracyLayer");
+    const mapGrid = document.getElementById("mapGrid");
+    const gisInspectorContent = document.getElementById("gisInspectorContent");
+    const unmappedList = document.getElementById("unmappedList");
+    const gisTotalCount = document.getElementById("gisTotalCount");
+    const gisMappedCount = document.getElementById("gisMappedCount");
+    const gisUnmappedCount = document.getElementById("gisUnmappedCount");
+    const unmappedCountBadge = document.getElementById("unmappedCountBadge");
+
+    function getAuthHeaders() {
+      if (!activeToken) return {};
+      return { "Authorization": `Bearer ${activeToken}` };
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function formatTimestamp(value) {
+      if (!value) return "";
+      const parsed = new Date(value);
+      return escapeHtml(Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString());
+    }
+
+    function formatElapsed(startValue, endValue = Date.now()) {
+      const start = new Date(startValue);
+      const end = new Date(endValue);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+        return "Unavailable";
+      }
+      const totalMinutes = Math.floor((end.getTime() - start.getTime()) / 60000);
+      const days = Math.floor(totalMinutes / (24 * 60));
+      const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+      const minutes = totalMinutes % 60;
+      if (days > 0) return `${days}d ${hours}h`;
+      if (hours > 0) return `${hours}h ${minutes}m`;
+      return `${minutes}m`;
+    }
+
+    function reviewTiming(report, now = Date.now()) {
+      if (report.status === "pending_verification") {
+        return { label: "Pending", value: formatElapsed(report.created_at, now) };
+      }
+      if (report.status === "verified" && report.verified_at) {
+        return { label: "Verified after review", value: formatElapsed(report.created_at, report.verified_at) };
+      }
+      if (report.status === "dismissed" && report.updated_at) {
+        return { label: "Dismissed after review", value: formatElapsed(report.created_at, report.updated_at) };
+      }
+      return { label: "Review timing", value: "Unavailable" };
+    }
+
+    function parseAssessmentSnapshot(snapshot) {
+      if (!snapshot) return null;
+      if (typeof snapshot === "object" && !Array.isArray(snapshot)) return snapshot;
+      if (typeof snapshot !== "string") return null;
+      try {
+        const parsed = JSON.parse(snapshot);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    function renderSnapshotList(values, fallback) {
+      if (!Array.isArray(values) || values.length === 0) {
+        return `<div>${escapeHtml(fallback)}</div>`;
+      }
+      return `<ul>${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul>`;
+    }
+
+    function renderReviewEvidence(report) {
+      const snapshot = parseAssessmentSnapshot(report.ai_assessment_snapshot);
+      if (!snapshot) {
+        return `<section class="review-evidence"><strong>AI Assessment — Advisory</strong><div>AI assessment unavailable for this historical report.</div><div class="report-meta-text">No assessment has been inferred or backfilled.</div></section>`;
+      }
+      return `<section class="review-evidence">
+        <strong>AI Assessment — Advisory</strong>
+        <div class="report-meta-text">AI-generated screening supports human review; it is not verification or official surveillance.</div>
+        <div><strong>Evidence:</strong>${renderSnapshotList(snapshot.evidence, "No structured evidence reported.")}</div>
+        <div><strong>Confidence:</strong> ${escapeHtml(snapshot.confidence || "Not reported")}</div>
+        <div><strong>Limitations:</strong>${renderSnapshotList(snapshot.limitations, "No limitations reported.")}</div>
+      </section>`;
+    }
+
+    function renderProvenance(report) {
+      const sourceType = report.source_type || "citizen_report";
+      const verificationStatus = report.verification_status || "unverified";
+      const dataClassification = report.data_classification || "Not assigned in this prototype";
+      return `<section class="report-provenance">
+        <strong>Provenance</strong>
+        <div>Source type: <code>${escapeHtml(sourceType)}</code></div>
+        <div>Verification status: <code>${escapeHtml(verificationStatus)}</code></div>
+        <div>Data classification: ${escapeHtml(dataClassification)}</div>
+        <div class="report-meta-text">A citizen report, including one verified by a human, is not authoritative NMC surveillance.</div>
+      </section>`;
+    }
+
+    function releaseProtectedImages() {
+      imageObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+      imageObjectUrls.clear();
+    }
+
+    function setReportsMessage(message, color = "var(--text-secondary)") {
+      reportsList.replaceChildren();
+      const notice = document.createElement("div");
+      notice.style.cssText = `text-align:center; padding: 32px; color:${color};`;
+      notice.textContent = message;
+      reportsList.appendChild(notice);
+    }
+
+    function setCandidatesMessage(message, color = "var(--text-secondary)") {
+      candidatesList.replaceChildren();
+      const notice = document.createElement("div");
+      notice.style.cssText = `text-align:center; padding: 32px; color:${color};`;
+      notice.textContent = message;
+      candidatesList.appendChild(notice);
+    }
+
+    function reportImageEndpoint(imageUrl) {
+      if (typeof imageUrl !== "string" || !/^\/reports\/rpt_[0-9a-f]{12}\/image$/.test(imageUrl)) {
+        return null;
+      }
+      return `${API_BASE}${imageUrl}`;
+    }
+
+    async function loadProtectedImage(reportId, imageUrl) {
+      const endpoint = reportImageEndpoint(imageUrl);
+      const image = document.getElementById(`report-image-${reportId}`);
+      if (!endpoint || !image) return;
+
+      try {
+        const response = await fetch(endpoint, {
+          headers: getAuthHeaders(),
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const imageUrlObject = URL.createObjectURL(await response.blob());
+        if (!document.body.contains(image)) {
+          URL.revokeObjectURL(imageUrlObject);
+          return;
+        }
+        imageObjectUrls.add(imageUrlObject);
+        image.src = imageUrlObject;
+        image.hidden = false;
+      } catch (_error) {
+        image.closest(".protected-image-container")?.remove();
+      }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      tabReportsBtn.classList.toggle("active", tab === "reports");
+      tabReportsBtn.setAttribute("aria-selected", tab === "reports" ? "true" : "false");
+      tabCandidatesBtn.classList.toggle("active", tab === "candidates");
+      tabCandidatesBtn.setAttribute("aria-selected", tab === "candidates" ? "true" : "false");
+      if (tabGisBtn) {
+        tabGisBtn.classList.toggle("active", tab === "gis");
+        tabGisBtn.setAttribute("aria-selected", tab === "gis" ? "true" : "false");
+      }
+
+      reportsSection.style.display = tab === "reports" ? "block" : "none";
+      candidatesSection.style.display = tab === "candidates" ? "block" : "none";
+      if (gisSection) {
+        gisSection.style.display = tab === "gis" ? "block" : "none";
+      }
+
+      if (activeToken) {
+        if (tab === "reports") loadReports();
+        else if (tab === "candidates") loadCandidates();
+        else if (tab === "gis") loadGisData();
+      }
+    }
+
+    function updateAuthUI() {
+      if (activeToken) {
+        authStatusText.textContent = "Authenticated. Active staff session.";
+        authStatusText.style.color = "#10b981";
+        tokenInput.style.display = "none";
+        authBtn.style.display = "none";
+        logoutBtn.style.display = "inline-block";
+        if (activeTab === "reports") {
+          loadReports();
+        } else if (activeTab === "candidates") {
+          loadCandidates();
+        } else if (activeTab === "gis") {
+          loadGisData();
+        }
+      } else {
+        authStatusText.textContent = "Not authenticated. Enter Field Worker or Admin token.";
+        authStatusText.style.color = "var(--text-secondary)";
+        tokenInput.style.display = "inline-block";
+        authBtn.style.display = "inline-block";
+        logoutBtn.style.display = "none";
+        setReportsMessage("Please authenticate to inspect and verify citizen reports.");
+        setCandidatesMessage("Please authenticate to inspect and review hotspot candidates.");
+        if (gisInspectorContent) {
+          gisInspectorContent.innerHTML = `<div class="report-meta-text">Please authenticate to inspect operational GIS map.</div>`;
+        }
+      }
+    }
+
+    authBtn.addEventListener("click", () => {
+      const val = tokenInput.value.trim();
+      if (!val) return;
+      activeToken = val;
+      updateAuthUI();
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      activeToken = "";
+      releaseProtectedImages();
+      tokenInput.value = "";
+      updateAuthUI();
+    });
+
+    tabReportsBtn.addEventListener("click", () => switchTab("reports"));
+    tabCandidatesBtn.addEventListener("click", () => switchTab("candidates"));
+
+    document.querySelectorAll(".filter-btn[data-status]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn[data-status]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.getAttribute("data-status");
+        loadReports();
+      });
+    });
+
+    refreshBtn.addEventListener("click", loadReports);
+
+    document.querySelectorAll(".candidate-filter-btn[data-candidate-status]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".candidate-filter-btn[data-candidate-status]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentCandidateFilter = btn.getAttribute("data-candidate-status");
+        loadCandidates();
+      });
+    });
+
+    refreshCandidatesBtn.addEventListener("click", loadCandidates);
+
+    // ──────────────────────────────────────────────────────────
+    // Citizen Reports Logic
+    // ──────────────────────────────────────────────────────────
+
+    async function loadReports() {
+      if (!activeToken) return;
+      reportsLoading.style.display = "block";
+      reportsList.replaceChildren();
+
+      let url = `${API_BASE}/reports?limit=100`;
+      if (currentFilter) url += `&status=${encodeURIComponent(currentFilter)}`;
+
+      try {
+        const resp = await fetch(url, { headers: getAuthHeaders() });
+        if (resp.status === 401 || resp.status === 403) {
+          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
+          authStatusText.style.color = "#ef4444";
+          setReportsMessage(`Authorization rejected (${resp.status}).`, "#ef4444");
+          return;
+        }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        renderReports(data.reports || []);
+      } catch (err) {
+        setReportsMessage(`Error loading reports: ${err.message}`, "#ef4444");
+      } finally {
+        reportsLoading.style.display = "none";
+      }
+    }
+
+    function renderReports(reports) {
+      releaseProtectedImages();
+      if (reports.length === 0) {
+        setReportsMessage("No reports found matching current filter.");
+        return;
+      }
+
+      reportsList.innerHTML = reports.map(renderReportCard).join("");
+      reports.forEach((report) => loadProtectedImage(report.report_id, report.image_url));
+    }
+
+    function renderReportCard(r) {
+      const isPending = r.status === "pending_verification";
+      const isVerified = r.status === "verified";
+      const isDismissed = r.status === "dismissed";
+      const reportId = escapeHtml(r.report_id);
+      const badgeClass = isVerified ? "verified" : (isDismissed ? "dismissed" : "pending");
+      const statusLabel = isVerified ? "HUMAN VERIFIED" : (isDismissed ? "DISMISSED" : "PENDING VERIFICATION");
+      const hasGps = r.latitude != null && r.longitude != null;
+      const gpsHtml = hasGps
+        ? `<div>📍 <strong>Location:</strong> ${escapeHtml(r.latitude)}°, ${escapeHtml(r.longitude)}° (±${escapeHtml(r.location_accuracy || 0)}m)</div>`
+        : "";
+      const imageHtml = reportImageEndpoint(r.image_url)
+        ? `<div class="protected-image-container"><img id="report-image-${reportId}" alt="Report Photo" hidden style="width:100%; border-radius:4px; max-height:160px; object-fit:cover; border:1px solid var(--border-color);"></div>`
+        : `<div style="font-size:0.75rem; color:var(--text-secondary); text-align:center; padding: 20px; background:var(--bg-main); border-radius:4px;">No photo attached</div>`;
+      const description = r.user_query ? escapeHtml(r.user_query) : "<em>(No text query)</em>";
+      const verifiedHtml = r.verified_by
+        ? `<div class="report-meta-text" style="margin-top:6px;">Verified by: <code>${escapeHtml(r.verified_by)}</code> at ${formatTimestamp(r.verified_at)}</div>`
+        : "";
+      const timing = reviewTiming(r);
+
+      const proposalHtml = isVerified ? `
+        <div class="candidate-proposal-box">
+          <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 4px; color: var(--route-rag);">🎯 Propose Hotspot Candidate (Operational)</div>
+          <div class="report-meta-text" style="margin-bottom: 6px;">Propose this verified report for operational field review. (Does not create official hotspot).</div>
+          <textarea id="cand-reason-${reportId}" class="report-notes-input" placeholder="Enter justification for operational review (required)..."></textarea>
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
+            <button class="admin-btn-verify" data-action="propose-candidate" data-report-id="${reportId}">➕ Propose Candidate</button>
+            <span id="cand-feedback-${reportId}" class="report-meta-text"></span>
+          </div>
+        </div>
+      ` : "";
+
+      return `
+          <div class="report-admin-card" id="card-${reportId}">
+            <div class="report-admin-header">
+              <div>
+                <strong>${reportId}</strong>
+                <span class="report-meta-text" style="margin-left: 8px;">Submitted: ${formatTimestamp(r.created_at)}</span>
+                <span class="report-meta-text" style="margin-left: 8px;">${escapeHtml(timing.label)}: ${escapeHtml(timing.value)}</span>
+              </div>
+              <span class="report-badge ${badgeClass}">${statusLabel}</span>
+            </div>
+            <div class="report-content-body">
+              <div>
+                <div style="margin-bottom:8px;"><strong>Citizen Description:</strong> ${description}</div>
+                ${gpsHtml}
+                <div style="margin-top:8px;" class="report-disclaimer">
+                  <strong>AI Assessment:</strong> ${escapeHtml(r.ai_visual_assessment || "Indeterminate")}
+                  <div><strong>Assessed Risk:</strong> ${escapeHtml(r.ai_risk_score || "Indeterminate")}</div>
+                </div>
+                ${renderReviewEvidence(r)}
+                ${renderProvenance(r)}
+                ${verifiedHtml}
+                ${proposalHtml}
+              </div>
+              <div>${imageHtml}</div>
+            </div>
+
+            <div>
+              <label for="notes-${reportId}" class="report-meta-text">Officer Inspection Notes:</label>
+              <textarea id="notes-${reportId}" class="report-notes-input" placeholder="Enter field verification findings...">${escapeHtml(r.admin_notes || "")}</textarea>
+            </div>
+
+            <div class="admin-actions-row">
+              ${isPending ? `
+                <button class="admin-btn-verify" data-action="update-status" data-report-id="${reportId}" data-status="verified">✅ Verify (Human Verified)</button>
+                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="dismissed">❌ Dismiss</button>
+              ` : ''}
+              ${isVerified ? `
+                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="pending_verification">🔄 Re-open (Pending)</button>
+                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="dismissed">❌ Dismiss</button>
+              ` : ''}
+              ${isDismissed ? `
+                <button class="admin-btn-verify" data-action="update-status" data-report-id="${reportId}" data-status="pending_verification">🔄 Re-open (Pending)</button>
+              ` : ''}
+              <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-events" data-report-id="${reportId}">📜 Audit History</button>
+            </div>
+
+            <div id="events-${reportId}" class="events-drawer" style="display:none;"></div>
+          </div>
+        `;
+    }
+
+    function renderAuditEvents(events) {
+      return `<strong>Audit Trail (${escapeHtml(events.length)} events):</strong>` + events.map(e => `
+        <div class="event-line">
+          • <strong>${escapeHtml(e.event_type)}</strong> | ${formatTimestamp(e.timestamp)} | Actor: <code>${escapeHtml(e.actor_id)}</code> (${escapeHtml(e.actor_type)})
+          ${e.previous_status ? ` | <em>${escapeHtml(e.previous_status)} ➔ ${escapeHtml(e.new_status)}</em>` : ''}
+          ${e.reason ? ` | Notes: "${escapeHtml(e.reason)}"` : ''}
+        </div>
+      `).join("");
+    }
+
+    reportsList.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const reportId = button.dataset.reportId;
+      if (button.dataset.action === "update-status") {
+        updateStatus(reportId, button.dataset.status);
+      } else if (button.dataset.action === "toggle-events") {
+        toggleEvents(reportId);
+      } else if (button.dataset.action === "propose-candidate") {
+        proposeCandidate(reportId);
+      }
+    });
+
+    async function updateStatus(reportId, newStatus) {
+      const notesEl = document.getElementById(`notes-${reportId}`);
+      const notes = notesEl ? notesEl.value.trim() : "";
+
+      try {
+        const resp = await fetch(`${API_BASE}/reports/${reportId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify({ status: newStatus, admin_notes: notes || undefined })
+        });
+
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          alert(`Update failed: ${err.detail || resp.statusText}`);
+          return;
+        }
+        loadReports();
+      } catch (err) {
+        alert(`Error updating report: ${err.message}`);
+      }
+    }
+
+    async function proposeCandidate(reportId) {
+      const reasonEl = document.getElementById(`cand-reason-${reportId}`);
+      const feedbackEl = document.getElementById(`cand-feedback-${reportId}`);
+      const reason = reasonEl ? reasonEl.value.trim() : "";
+      if (!reason) {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Creation reason is required.";
+          feedbackEl.style.color = "#ef4444";
+        }
+        return;
+      }
+      if (feedbackEl) {
+        feedbackEl.textContent = "Submitting proposal...";
+        feedbackEl.style.color = "var(--text-secondary)";
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE}/hotspot-candidates`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify({
+            source_report_id: reportId,
+            creation_reason: reason
+          })
+        });
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          const msg = data.detail || `Proposal failed (${resp.status})`;
+          if (feedbackEl) {
+            feedbackEl.textContent = msg;
+            feedbackEl.style.color = "#ef4444";
+          }
+          return;
+        }
+
+        if (feedbackEl) {
+          feedbackEl.textContent = `Candidate proposed (${escapeHtml(data.candidate_id)}). View in Hotspot Candidates tab.`;
+          feedbackEl.style.color = "#10b981";
+        }
+        if (reasonEl) reasonEl.value = "";
+      } catch (err) {
+        if (feedbackEl) {
+          feedbackEl.textContent = `Error: ${err.message}`;
+          feedbackEl.style.color = "#ef4444";
+        }
+      }
+    }
+
+    async function toggleEvents(reportId) {
+      const el = document.getElementById(`events-${reportId}`);
+      if (!el) return;
+      if (el.style.display === "block") {
+        el.style.display = "none";
+        return;
+      }
+
+      el.style.display = "block";
+      el.innerHTML = "Loading audit events...";
+
+      try {
+        const resp = await fetch(`${API_BASE}/reports/${reportId}/events`, {
+          headers: getAuthHeaders()
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        el.innerHTML = renderAuditEvents(data.events || []);
+      } catch (err) {
+        el.innerHTML = `Failed to load audit events: ${escapeHtml(err.message)}`;
+      }
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // Hotspot Candidates Logic (Operational)
+    // ──────────────────────────────────────────────────────────
+
+    async function loadCandidates() {
+      if (!activeToken) return;
+      candidatesLoading.style.display = "block";
+      candidatesList.replaceChildren();
+
+      const url = `${API_BASE}/hotspot-candidates?limit=100`;
+
+      try {
+        const resp = await fetch(url, { headers: getAuthHeaders() });
+        if (resp.status === 401 || resp.status === 403) {
+          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
+          authStatusText.style.color = "#ef4444";
+          setCandidatesMessage(`Authorization rejected (${resp.status}).`, "#ef4444");
+          return;
+        }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        let candidates = data.candidates || [];
+        if (currentCandidateFilter) {
+          candidates = candidates.filter(c => c.status === currentCandidateFilter);
+        }
+        renderCandidates(candidates);
+      } catch (err) {
+        setCandidatesMessage(`Error loading candidates: ${err.message}`, "#ef4444");
+      } finally {
+        candidatesLoading.style.display = "none";
+      }
+    }
+
+    function renderCandidates(candidates) {
+      if (candidates.length === 0) {
+        setCandidatesMessage("No hotspot candidates found matching current filter.");
+        return;
+      }
+      candidatesList.innerHTML = candidates.map(renderCandidateCard).join("");
+    }
+
+    function renderCandidateCard(c) {
+      const candidateId = escapeHtml(c.candidate_id);
+      const sourceReportId = escapeHtml(c.source_report_id);
+      const status = c.status;
+      const isPending = status === "pending_operational_review";
+      const isAccepted = status === "accepted";
+      const isRejected = status === "rejected";
+      const isClosed = status === "closed";
+
+      let badgeClass = "pending";
+      let statusLabel = "PENDING OPERATIONAL REVIEW";
+      if (isAccepted) {
+        badgeClass = "verified";
+        statusLabel = "ACCEPTED (OPERATIONAL)";
+      } else if (isRejected) {
+        badgeClass = "dismissed";
+        statusLabel = "REJECTED";
+      } else if (isClosed) {
+        badgeClass = "dismissed";
+        statusLabel = "CLOSED";
+      }
+
+      const sourceStatus = c.current_source_report_status || "unknown";
+      const isSourceVerified = sourceStatus === "verified";
+      const sourceBadgeClass = isSourceVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
+      const sourceStatusLabel = isSourceVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : "PENDING VERIFICATION");
+
+      const sourceWarningHtml = !isSourceVerified ? `
+        <div class="report-disclaimer" style="margin-top: 8px;">
+          ⚠️ <strong>Source Ineligible:</strong> Source report is currently <code>${escapeHtml(sourceStatus)}</code>. Operational candidate review decisions require human-verified source reports.
+        </div>
+      ` : "";
+
+      const reviewerHtml = c.reviewed_by ? `
+        <div class="report-meta-text" style="margin-top: 6px;">
+          Reviewed by: <code>${escapeHtml(c.reviewed_by)}</code> on ${formatTimestamp(c.reviewed_at)}
+        </div>
+        <div style="font-size: 0.82rem; margin-top: 4px;">
+          <strong>Review Reason:</strong> ${escapeHtml(c.review_reason || "None recorded")}
+        </div>
+      ` : "";
+
+      const sourceType = escapeHtml(c.source_type || "citizen_report");
+      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "human_verified");
+      const dataClassification = escapeHtml(c.data_classification || "operational");
+
+      return `
+        <div class="report-admin-card" id="candidate-card-${candidateId}">
+          <div class="report-admin-header">
+            <div>
+              <strong>${candidateId}</strong>
+              <span class="report-meta-text" style="margin-left: 8px;">Source: <code>${sourceReportId}</code></span>
+              <span class="report-meta-text" style="margin-left: 8px;">Submitted: ${formatTimestamp(c.created_at)}</span>
+            </div>
+            <span class="report-badge ${badgeClass}">${statusLabel}</span>
+          </div>
+
+          <div class="candidate-nonauth-warning">
+            ⚠️ Internal Operational Candidate (Non-Authoritative) — Not in hotspots.db or public GIS
+          </div>
+
+          <div class="report-content-body" style="grid-template-columns: 1fr;">
+            <div>
+              <div><strong>Proposer Justification:</strong> ${escapeHtml(c.creation_reason)}</div>
+              <div class="report-meta-text" style="margin-top: 4px;">
+                Proposed by: <code>${escapeHtml(c.created_by)}</code> on ${formatTimestamp(c.created_at)}
+              </div>
+
+              <div style="margin-top: 10px; padding: 10px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.82rem;">
+                <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
+                <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Origin: <code>${sourceVerificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
+              </div>
+
+              ${sourceWarningHtml}
+              ${reviewerHtml}
+            </div>
+          </div>
+
+          <div>
+            <label for="candidate-decision-reason-${candidateId}" class="report-meta-text">Operational Review Reason (Required for decision):</label>
+            <textarea id="candidate-decision-reason-${candidateId}" class="report-notes-input" placeholder="Enter review justification for this candidate decision..."></textarea>
+          </div>
+
+          <div class="admin-actions-row">
+            ${isPending ? `
+              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted">✅ Accept Candidate</button>
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected">❌ Reject Candidate</button>
+            ` : ''}
+            ${isAccepted ? `
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed">🔒 Close Candidate</button>
+            ` : ''}
+            ${isRejected ? `
+              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review">🔄 Re-open Review</button>
+            ` : ''}
+            ${isClosed ? `
+              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review">🔄 Re-open Review</button>
+            ` : ''}
+            <span id="candidate-decision-msg-${candidateId}" class="report-meta-text" style="margin-left: 8px; align-self: center;"></span>
+            <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-candidate-events" data-candidate-id="${candidateId}">📜 Audit History</button>
+          </div>
+
+          <div id="candidate-events-${candidateId}" class="events-drawer" style="display:none;"></div>
+        </div>
+      `;
+    }
+
+    function renderCandidateAuditEvents(events) {
+      return `<strong>Candidate Audit Trail (${escapeHtml(events.length)} events):</strong>` + events.map(e => `
+        <div class="event-line">
+          • <strong>${escapeHtml(e.event_type)}</strong> | ${formatTimestamp(e.timestamp)} | Actor: <code>${escapeHtml(e.actor_id)}</code>
+          ${e.previous_status ? ` | <em>${escapeHtml(e.previous_status)} ➔ ${escapeHtml(e.new_status)}</em>` : ''}
+          ${e.reason ? ` | Reason: "${escapeHtml(e.reason)}"` : ''}
+        </div>
+      `).join("");
+    }
+
+    candidatesList.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const candidateId = button.dataset.candidateId;
+      if (button.dataset.action === "decide-candidate") {
+        decideCandidate(candidateId, button.dataset.targetStatus);
+      } else if (button.dataset.action === "toggle-candidate-events") {
+        toggleCandidateEvents(candidateId);
+      }
+    });
+
+    async function decideCandidate(candidateId, targetStatus) {
+      const reasonEl = document.getElementById(`candidate-decision-reason-${candidateId}`);
+      const msgEl = document.getElementById(`candidate-decision-msg-${candidateId}`);
+      const reason = reasonEl ? reasonEl.value.trim() : "";
+      if (!reason) {
+        if (msgEl) {
+          msgEl.textContent = "Review reason is required.";
+          msgEl.style.color = "#ef4444";
+        } else {
+          alert("Operational review reason is required.");
+        }
+        return;
+      }
+
+      if (msgEl) {
+        msgEl.textContent = "Submitting decision...";
+        msgEl.style.color = "var(--text-secondary)";
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/decision`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify({
+            status: targetStatus,
+            review_reason: reason
+          })
+        });
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          let errorMsg = data.detail || `Decision failed (${resp.status})`;
+          if (resp.status === 403) {
+            errorMsg = `Authorization error: ${data.detail || 'Admin permissions required'}`;
+          }
+          if (msgEl) {
+            msgEl.textContent = errorMsg;
+            msgEl.style.color = "#ef4444";
+          } else {
+            alert(`Decision failed: ${errorMsg}`);
+          }
+          return;
+        }
+
+        loadCandidates();
+      } catch (err) {
+        if (msgEl) {
+          msgEl.textContent = `Error: ${err.message}`;
+          msgEl.style.color = "#ef4444";
+        } else {
+          alert(`Error: ${err.message}`);
+        }
+      }
+    }
+
+    async function toggleCandidateEvents(candidateId) {
+      const el = document.getElementById(`candidate-events-${candidateId}`);
+      if (!el) return;
+      if (el.style.display === "block") {
+        el.style.display = "none";
+        return;
+      }
+
+      el.style.display = "block";
+      el.innerHTML = "Loading candidate audit events...";
+
+      try {
+        const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/events`, {
+          headers: getAuthHeaders()
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${resp.status}`);
+        }
+        const data = await resp.json();
+        el.innerHTML = renderCandidateAuditEvents(data.events || []);
+      } catch (err) {
+        el.innerHTML = `Failed to load candidate audit events: ${escapeHtml(err.message)}`;
+      }
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // Operational GIS Map Logic (Staff Only — Phase 7I)
+    // ──────────────────────────────────────────────────────────
+
+    function renderCandidateInspector(c) {
+      if (!c) {
+        return `<div class="report-meta-text">Select a marker on the map or an unmapped candidate to inspect operational details.</div>`;
+      }
+      const candidateId = escapeHtml(c.candidate_id);
+      const sourceReportId = escapeHtml(c.source_report_id);
+      const status = c.status;
+      const isAccepted = status === "accepted";
+      const isRejected = status === "rejected";
+      const isClosed = status === "closed";
+
+      let badgeClass = "pending";
+      let statusLabel = "PENDING OPERATIONAL REVIEW";
+      if (isAccepted) {
+        badgeClass = "verified";
+        statusLabel = "ACCEPTED (OPERATIONAL)";
+      } else if (isRejected) {
+        badgeClass = "dismissed";
+        statusLabel = "REJECTED";
+      } else if (isClosed) {
+        badgeClass = "dismissed";
+        statusLabel = "CLOSED";
+      }
+
+      const sourceStatus = c.current_source_report_status || "unknown";
+      const isSourceVerified = sourceStatus === "verified";
+      const sourceBadgeClass = isSourceVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
+      const sourceStatusLabel = isSourceVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : "PENDING VERIFICATION");
+
+      const sourceWarningHtml = !isSourceVerified ? `
+        <div class="report-disclaimer" style="margin-top: 8px;">
+          ⚠️ <strong>Stale Source Warning:</strong> Source report is currently <code>${escapeHtml(sourceStatus)}</code>. Operational candidate review decisions require human-verified source reports.
+        </div>
+      ` : "";
+
+      const locationHtml = c.has_coordinates
+        ? `<div>📍 <strong>Coordinates (WGS84):</strong> ${escapeHtml(c.latitude)}°, ${escapeHtml(c.longitude)}° (±${escapeHtml(c.location_accuracy ?? "Unknown")}m)</div>`
+        : `<div>📍 <strong>Coordinates:</strong> <em>Unmapped (No GPS attached to source report)</em></div>`;
+
+      const reviewerHtml = c.reviewed_by ? `
+        <div class="report-meta-text" style="margin-top: 6px;">
+          Reviewed by: <code>${escapeHtml(c.reviewed_by)}</code> on ${formatTimestamp(c.reviewed_at)}
+        </div>
+        <div style="font-size: 0.82rem; margin-top: 4px;">
+          <strong>Review Reason:</strong> ${escapeHtml(c.review_reason || "None recorded")}
+        </div>
+      ` : "";
+
+      const sourceType = escapeHtml(c.source_type || "citizen_report");
+      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "human_verified");
+      const dataClassification = escapeHtml(c.data_classification || "operational");
+      const zoneStr = escapeHtml(c.detected_zone || "Unassigned");
+
+      return `
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong>${candidateId}</strong>
+            <span class="report-badge ${badgeClass}">${statusLabel}</span>
+          </div>
+          <div class="candidate-nonauth-warning">
+            ⚠️ Internal Operational Data — NOT Official NMC Surveillance
+          </div>
+          <div style="margin-top:8px; font-size:0.85rem; display:flex; flex-direction:column; gap:6px;">
+            <div><strong>Source Report:</strong> <code>${sourceReportId}</code></div>
+            <div><strong>Zone:</strong> ${zoneStr}</div>
+            ${locationHtml}
+            <div><strong>Proposer Justification:</strong> ${escapeHtml(c.creation_reason)}</div>
+            <div class="report-meta-text">Proposed by: <code>${escapeHtml(c.created_by)}</code> on ${formatTimestamp(c.created_at)}</div>
+            <div style="margin-top: 6px; padding: 8px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.8rem;">
+              <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
+              <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Origin: <code>${sourceVerificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
+            </div>
+            ${sourceWarningHtml}
+            ${reviewerHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderUnmappedItem(c) {
+      const candidateId = escapeHtml(c.candidate_id);
+      const sourceReportId = escapeHtml(c.source_report_id);
+      const isSelected = selectedCandidateId === c.candidate_id;
+      const selectedClass = isSelected ? " selected" : "";
+      const sourceStatus = c.current_source_report_status || "unknown";
+      const isVerified = sourceStatus === "verified";
+      const sourceBadgeClass = isVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
+      const sourceStatusLabel = isVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : (sourceStatus === "pending_verification" ? "PENDING VERIFICATION" : escapeHtml(sourceStatus)));
+
+      return `
+        <div class="unmapped-candidate-item${selectedClass}" data-action="select-candidate" data-candidate-id="${candidateId}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${candidateId}</strong>
+            <span class="report-badge ${sourceBadgeClass}" style="font-size:0.7rem;">${sourceStatusLabel}</span>
+          </div>
+          <div class="report-meta-text" style="margin-top:3px;">Source: <code>${sourceReportId}</code> | Zone: ${escapeHtml(c.detected_zone || "Unassigned")}</div>
+          <div style="margin-top:4px; font-size:0.78rem; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+            ${escapeHtml(c.creation_reason)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOperationalMap(candidates) {
+      if (!gisMarkersLayer || !gisAccuracyLayer || !mapGrid) return;
+      gisMarkersLayer.replaceChildren();
+      gisAccuracyLayer.replaceChildren();
+      mapGrid.replaceChildren();
+
+      const mapped = candidates.filter(c => c.has_coordinates && c.latitude != null && c.longitude != null);
+      if (mapped.length === 0) {
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", "400");
+        text.setAttribute("y", "300");
+        text.setAttribute("text-anchor", "middle");
+        text.setAttribute("fill", "#64748b");
+        text.setAttribute("font-size", "14");
+        text.textContent = "No mapped candidates with GPS coordinates in current scope.";
+        gisMarkersLayer.appendChild(text);
+        return;
+      }
+
+      let minLon = Math.min(...mapped.map(c => c.longitude));
+      let maxLon = Math.max(...mapped.map(c => c.longitude));
+      let minLat = Math.min(...mapped.map(c => c.latitude));
+      let maxLat = Math.max(...mapped.map(c => c.latitude));
+
+      const lonPadding = Math.max(0.015, (maxLon - minLon) * 0.15 || 0.02);
+      const latPadding = Math.max(0.015, (maxLat - minLat) * 0.15 || 0.02);
+      minLon -= lonPadding;
+      maxLon += lonPadding;
+      minLat -= latPadding;
+      maxLat += latPadding;
+
+      const plotLeft = 60;
+      const plotRight = 740;
+      const plotTop = 50;
+      const plotBottom = 550;
+      const plotWidth = plotRight - plotLeft;
+      const plotHeight = plotBottom - plotTop;
+
+      for (let i = 0; i <= 4; i++) {
+        const gx = plotLeft + (plotWidth * i) / 4;
+        const gy = plotTop + (plotHeight * i) / 4;
+
+        const vLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        vLine.setAttribute("x1", gx);
+        vLine.setAttribute("y1", plotTop);
+        vLine.setAttribute("x2", gx);
+        vLine.setAttribute("y2", plotBottom);
+        vLine.setAttribute("stroke", "#1e293b");
+        mapGrid.appendChild(vLine);
+
+        const hLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        hLine.setAttribute("x1", plotLeft);
+        hLine.setAttribute("y1", gy);
+        hLine.setAttribute("x2", plotRight);
+        hLine.setAttribute("y2", gy);
+        hLine.setAttribute("stroke", "#1e293b");
+        mapGrid.appendChild(hLine);
+
+        const lonLabel = (minLon + ((maxLon - minLon) * i) / 4).toFixed(3);
+        const latLabel = (maxLat - ((maxLat - minLat) * i) / 4).toFixed(3);
+
+        const xText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        xText.setAttribute("x", gx);
+        xText.setAttribute("y", plotBottom + 16);
+        xText.setAttribute("text-anchor", "middle");
+        xText.setAttribute("fill", "#64748b");
+        xText.setAttribute("font-size", "10");
+        xText.textContent = `${lonLabel}°E`;
+        mapGrid.appendChild(xText);
+
+        const yText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        yText.setAttribute("x", plotLeft - 8);
+        yText.setAttribute("y", gy + 4);
+        yText.setAttribute("text-anchor", "end");
+        yText.setAttribute("fill", "#64748b");
+        yText.setAttribute("font-size", "10");
+        yText.textContent = `${latLabel}°N`;
+        mapGrid.appendChild(yText);
+      }
+
+      mapped.forEach(c => {
+        const x = plotLeft + ((c.longitude - minLon) / (maxLon - minLon)) * plotWidth;
+        const y = plotTop + ((maxLat - c.latitude) / (maxLat - minLat)) * plotHeight;
+
+        let fillColor = "#f59e0b";
+        if (c.status === "accepted") fillColor = "#10b981";
+        else if (c.status === "rejected") fillColor = "#ef4444";
+        else if (c.status === "closed") fillColor = "#64748b";
+
+        const isStale = c.current_source_report_status !== "verified";
+        const isSelected = selectedCandidateId === c.candidate_id;
+
+        if (c.location_accuracy && c.location_accuracy > 0) {
+          const metersPerLonDeg = 104300;
+          const pxPerMeter = plotWidth / ((maxLon - minLon) * metersPerLonDeg);
+          const rad = Math.max(8, Math.min(60, c.location_accuracy * pxPerMeter));
+
+          const accCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          accCircle.setAttribute("cx", x);
+          accCircle.setAttribute("cy", y);
+          accCircle.setAttribute("r", rad);
+          accCircle.setAttribute("fill", fillColor);
+          accCircle.setAttribute("fill-opacity", "0.12");
+          accCircle.setAttribute("stroke", fillColor);
+          accCircle.setAttribute("stroke-opacity", "0.35");
+          accCircle.setAttribute("stroke-dasharray", "3,3");
+          accCircle.setAttribute("pointer-events", "none");
+          gisAccuracyLayer.appendChild(accCircle);
+        }
+
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("class", "gis-pin" + (isSelected ? " selected" : ""));
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
+        g.setAttribute("data-candidate-id", c.candidate_id);
+        g.setAttribute("aria-label", `Candidate ${c.candidate_id}, Status: ${c.status}, Zone: ${c.detected_zone || "Unassigned"}`);
+
+        if (isStale) {
+          const warnRing = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          warnRing.setAttribute("cx", x);
+          warnRing.setAttribute("cy", y);
+          warnRing.setAttribute("r", "12");
+          warnRing.setAttribute("fill", "none");
+          warnRing.setAttribute("stroke", "#f43f5e");
+          warnRing.setAttribute("stroke-width", "2");
+          warnRing.setAttribute("stroke-dasharray", "3,3");
+          g.appendChild(warnRing);
+        }
+
+        const pin = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        pin.setAttribute("class", "pin-body");
+        pin.setAttribute("cx", x);
+        pin.setAttribute("cy", y);
+        pin.setAttribute("r", isSelected ? "9" : "7");
+        pin.setAttribute("fill", fillColor);
+        pin.setAttribute("stroke", isSelected ? "#ffffff" : "#0d1524");
+        pin.setAttribute("stroke-width", isSelected ? "2.5" : "1.5");
+        g.appendChild(pin);
+
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("cx", x);
+        dot.setAttribute("cy", y);
+        dot.setAttribute("r", "2.5");
+        dot.setAttribute("fill", "#0d1524");
+        dot.setAttribute("pointer-events", "none");
+        g.appendChild(dot);
+
+        const selectPin = () => {
+          selectGisCandidate(c.candidate_id);
+        };
+        g.addEventListener("click", selectPin);
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectPin();
+          }
+        });
+
+        gisMarkersLayer.appendChild(g);
+      });
+    }
+
+    function selectGisCandidate(candidateId) {
+      selectedCandidateId = candidateId;
+      const candidate = gisCandidatesCache.find(c => c.candidate_id === candidateId);
+      if (!candidate) return;
+
+      if (gisInspectorContent) {
+        gisInspectorContent.innerHTML = renderCandidateInspector(candidate);
+      }
+
+      document.querySelectorAll(".gis-pin").forEach(pin => {
+        if (pin.getAttribute("data-candidate-id") === candidateId) {
+          pin.classList.add("selected");
+          const circle = pin.querySelector("circle.pin-body");
+          if (circle) {
+            circle.setAttribute("r", "9");
+            circle.setAttribute("stroke", "#ffffff");
+            circle.setAttribute("stroke-width", "2.5");
+          }
+        } else {
+          pin.classList.remove("selected");
+          const circle = pin.querySelector("circle.pin-body");
+          if (circle) {
+            circle.setAttribute("r", "7");
+            circle.setAttribute("stroke", "#0d1524");
+            circle.setAttribute("stroke-width", "1.5");
+          }
+        }
+      });
+
+      document.querySelectorAll(".unmapped-candidate-item").forEach(item => {
+        if (item.dataset.candidateId === candidateId) {
+          item.classList.add("selected");
+        } else {
+          item.classList.remove("selected");
+        }
+      });
+    }
+
+    async function loadGisData() {
+      if (!activeToken) return;
+      if (gisLoading) gisLoading.style.display = "block";
+
+      let url = `${API_BASE}/operational/hotspot-candidates/gis?limit=200`;
+      if (currentGisFilter) {
+        url += `&status=${encodeURIComponent(currentGisFilter)}`;
+      }
+
+      try {
+        const resp = await fetch(url, { headers: getAuthHeaders() });
+        if (resp.status === 401 || resp.status === 403) {
+          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
+          authStatusText.style.color = "#ef4444";
+          if (gisInspectorContent) {
+            gisInspectorContent.innerHTML = `<div style="color:#ef4444;">Authorization rejected (${resp.status}). Operational GIS access requires staff authorization.</div>`;
+          }
+          return;
+        }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        gisCandidatesCache = data.candidates || [];
+
+        if (gisTotalCount) gisTotalCount.textContent = escapeHtml(data.count ?? gisCandidatesCache.length);
+        if (gisMappedCount) gisMappedCount.textContent = escapeHtml(data.mapped_count ?? 0);
+        if (gisUnmappedCount) gisUnmappedCount.textContent = escapeHtml(data.unmapped_count ?? 0);
+        if (unmappedCountBadge) unmappedCountBadge.textContent = escapeHtml(data.unmapped_count ?? 0);
+
+        renderOperationalMap(gisCandidatesCache);
+
+        const unmapped = gisCandidatesCache.filter(c => !c.has_coordinates);
+        if (unmappedList) {
+          if (unmapped.length === 0) {
+            unmappedList.innerHTML = `<div class="report-meta-text" style="padding:10px; text-align:center;">No unmapped candidates in current filter.</div>`;
+          } else {
+            unmappedList.innerHTML = unmapped.map(renderUnmappedItem).join("");
+          }
+        }
+
+        if (selectedCandidateId) {
+          const stillExists = gisCandidatesCache.find(c => c.candidate_id === selectedCandidateId);
+          if (stillExists) {
+            selectGisCandidate(selectedCandidateId);
+          } else if (gisCandidatesCache.length > 0) {
+            selectGisCandidate(gisCandidatesCache[0].candidate_id);
+          } else {
+            selectedCandidateId = null;
+            if (gisInspectorContent) {
+              gisInspectorContent.innerHTML = renderCandidateInspector(null);
+            }
+          }
+        } else if (gisCandidatesCache.length > 0) {
+          selectGisCandidate(gisCandidatesCache[0].candidate_id);
+        } else {
+          if (gisInspectorContent) {
+            gisInspectorContent.innerHTML = renderCandidateInspector(null);
+          }
+        }
+      } catch (err) {
+        if (gisInspectorContent) {
+          gisInspectorContent.innerHTML = `<div style="color:#ef4444;">Error loading operational GIS: ${escapeHtml(err.message)}</div>`;
+        }
+      } finally {
+        if (gisLoading) gisLoading.style.display = "none";
+      }
+    }
+
+    if (tabGisBtn) {
+      tabGisBtn.addEventListener("click", () => switchTab("gis"));
+    }
+
+    document.querySelectorAll(".gis-filter-btn[data-gis-status]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".gis-filter-btn[data-gis-status]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentGisFilter = btn.getAttribute("data-gis-status");
+        loadGisData();
+      });
+    });
+
+    if (refreshGisBtn) {
+      refreshGisBtn.addEventListener("click", loadGisData);
+    }
+
+    if (unmappedList) {
+      unmappedList.addEventListener("click", (e) => {
+        const item = e.target.closest(".unmapped-candidate-item[data-candidate-id]");
+        if (!item) return;
+        const candId = item.dataset.candidateId;
+        selectGisCandidate(candId);
+      });
+    }
+
+    // Initialize UI on page load
+    updateAuthUI();
+  </script>
+</body>
+</html>

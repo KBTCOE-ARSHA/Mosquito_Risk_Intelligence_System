@@ -1,0 +1,44 @@
+# National Centre for Vector Borne Diseases Control (NCVBDC) Guidelines
+## Vector Surveillance, Mosquito Species Biology, and Larval Control Measures for Urban Maharashtra (Nashik Region)
+
+### 1. Key Vector Mosquito Species and Biology
+- **Aedes aegypti**: Primary vector for Dengue, Chikungunya, and Zika viruses. 
+  - **Breeding Habitats**: Domestic and peri-domestic artificial containers holding clean, stagnant rainwater or stored water (e.g., discarded tires, overhead tanks, flower pots, coolers, cement tubs).
+  - **Biting Behavior**: Day biter, peak activity early morning and late afternoon before dusk.
+  - **Flight Range**: Short range, usually within 100 to 200 meters of breeding sites.
+
+- **Anopheles stephensi**: Primary urban vector for Malaria in Indian cities.
+  - **Breeding Habitats**: Overhead water storage tanks, cisterns, wells, construction sites, and clean water collections.
+  - **Biting Behavior**: Night biter, active between dusk and dawn.
+
+- **Culex quinquefasciatus**: Vector for Lymphatic Filariasis and Japanese Encephalitis.
+  - **Breeding Habitats**: Organic-rich polluted water, choked storm drains, open sewers, cesspools, and septic tanks.
+  - **Biting Behavior**: Nocturnal, indoor biter.
+
+### 2. Larval Surveillance Indices and Thresholds
+Municipal field officers must conduct weekly routine larval surveys using standard entomological indices:
+- **House Index (HI)**: Percentage of houses positive for larvae.
+  - Formula: `(Number of houses with larvae / Total houses inspected) * 100`
+  - Critical Threshold: HI > 5% indicates high dengue transmission risk.
+- **Container Index (CI)**: Percentage of water-holding containers positive for larvae.
+  - Formula: `(Number of positive containers / Total containers inspected) * 100`
+  - Critical Threshold: CI > 10% requires immediate anti-larval treatment.
+- **Breteau Index (BI)**: Number of positive containers per 100 houses inspected.
+  - Formula: `(Number of positive containers / Total houses inspected) * 100`
+  - Critical Threshold: BI > 20 indicates imminent epidemic risk requiring emergency vector intervention.
+
+### 3. Vector Control Interventions and Chemical SOPs
+- **Biological and Chemical Larvicides**:
+  - **Temephos 50% EC**: Apply at a dosage of 1 ppm (1 ml per 1,000 liters of water) in non-potable water containers. Re-apply every 14 days.
+  - **Bacillus thuringiensis israelensis (BTI)**: Apply 1-2 g/sq.m for organic polluted waters or storm drains. Safe for environment and non-target organisms.
+  - **Larvicidal Oil / MLO**: Apply on stagnant water bodies to form an air-blocking surface film.
+
+- **Adulticide and Fogging SOPs**:
+  - **Pyrethrum 2% Extract**: Use for space spraying / cold fogging in high-transmission wards or outbreak clusters.
+  - **Thermal Fogging (Malathion 5%)**: Conducted during early morning (6:00 AM - 8:00 AM) or dusk when inversion layer holds fog near ground level.
+  - **Indoor Residual Spraying (IRS)**: Apply Synthetic Pyrethroid (Deltamethrin 2.5% WP at 20 mg/sq.m) on indoor walls in endemic sectors.
+
+### 4. Nashik Municipal Corporation (NMC) Health Department Standard Operating Protocol
+- **Weekly Anti-Larval Drive**: Conducted across all 6 NMC Administrative Zones (Panchavati, Nashik East, Nashik West, Cidco, Satpur, Nashik Road).
+- **Dry Day Observation**: Citizens instructed to empty, scrub, and dry all water storage containers once every 7 days to break the Aedes 8-10 day egg-to-adult lifecycle.
+- **Construction Site Compliance**: MANDATORY treatment of curing water tanks with BTI or Temephos every week by site supervisors.

@@ -1,0 +1,26 @@
+# NCVBDC Standard Operating Procedures for Surveillance & Disease Outbreak Response
+
+## 1. Vector Surveillance Techniques & Equipment
+- **Adult Mosquito Trapping**:
+  - **CDC Miniature Light Trap**: Deployed indoors/outdoors 1 meter above ground overnight to monitor nocturnal *Anopheles* and *Culex* densities.
+  - **BG-Sentinel Trap**: Uses artificial human skin odor lures (lactic acid, ammonia, caproic acid) and CO2 to capture diurnal *Aedes aegypti* and *Aedes albopictus*.
+  - **Gravid Traps**: Uses hay-infusion water to collect pregnant female *Culex quinquefasciatus* for viral testing (Japanese Encephalitis & Filariasis).
+- **Hand Collection / Pyrethrum Spray Collection (PSC)**:
+  - Standardized indoor resting density measurements expressed as Man-Hour Density (MHD = Total female mosquitoes collected / Total hours spent collecting).
+
+## 2. Epidemiology & Vector-Borne Disease Profiles
+- **Dengue & Chikungunya**: Caused by Flavivirus and Alphavirus respectively; transmitted by *Aedes aegypti*. Incubation period 4-10 days. Primary symptoms: high fever, retro-orbital pain, severe arthralgia, thrombocytopenia.
+- **Malaria**: Caused by *Plasmodium falciparum* and *Plasmodium vivax*; transmitted by *Anopheles stephensi* (urban) and *Anopheles culicifacies* (rural). Symptoms: cyclical chills, fever, sweating, anemia.
+- **Lymphatic Filariasis**: Caused by *Wuchereria bancrofti*; transmitted by *Culex quinquefasciatus*. Causes nocturnal microfilaremia and irreversible lymphedema (elephantiasis).
+- **Japanese Encephalitis (JE)**: Flavivirus transmitted by *Culex tritaeniorhynchus* from ardeid birds and pigs to humans. Causes severe encephalitis in pediatric populations.
+
+## 3. Emergency Outbreak Response SOP
+- **Trigger Conditions**:
+  - Clustering of 3 or more laboratory-confirmed Dengue/Malaria cases in a single municipal ward within 14 days.
+  - Entomological indices crossing threshold: Breteau Index > 20, House Index > 5%, or MHD > 10.
+- **Immediate Response Actions**:
+  - **Micro-Containment Zone**: Establish a 200-meter radius containment buffer around index patient households.
+  - **Emergency Space Spraying**: Conduct outdoor cold fogging (Pyrethrum 2% EC) daily for 3 consecutive days at dawn/dusk.
+  - **Focal IRS Operations**: Perform Indoor Residual Spraying (Deltamethrin 2.5% WP at 20 mg/m²) covering 100% of structures within the containment zone.
+  - **Intensive Larviciding**: Apply Temephos 50% EC or BTI to all water bodies in the affected ward every 7 days.
+  - **Fever Survey & Rapid Diagnostic Testing (RDT)**: Field workers conduct door-to-door active fever surveillance and collect blood smears / RDT kits.

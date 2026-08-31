@@ -1,0 +1,75 @@
+"""
+Parent-Child Context Windowing Module (Priority 2)
+For Mosquito RAG Nashik (Phase 1.5 Audit)
+
+Enhances retrieved chunks by fetching adjacent sibling chunks or full parent section context,
+preventing isolated text snippet loss.
+"""
+
+import sys
+from typing import Iterable, List
+from pathlib import Path
+from langchain_core.documents import Document
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+class ParentChildRetriever:
+    def __init__(self, vectorstore, documents: Iterable[Document] | None = None):
+        self.vectorstore = vectorstore
+        self._all_docs_by_id = {}
+        self._load_all_chunks(documents)
+
+    def _load_all_chunks(self, documents: Iterable[Document] | None = None):
+        """Index chunks by ID, reusing an existing retrieval corpus when supplied."""
+        all_docs = documents if documents is not None else self.vectorstore.list_all_documents()
+
+        for doc in all_docs:
+            meta = doc.metadata
+            if meta and "chunk_id" in meta:
+                cid = meta["chunk_id"]
+                self._all_docs_by_id[cid] = doc
+
+    def expand_context(self, retrieved_docs: List[Document], window_size: int = 1) -> List[Document]:
+        """
+        Given a list of retrieved documents, attaches adjacent sibling chunks [chunk_id-1, chunk_id, chunk_id+1]
+        if they belong to the same document.
+        """
+        expanded = []
+        seen_chunk_ids = set()
+
+        for doc in retrieved_docs:
+            cid = doc.metadata.get("chunk_id")
+            doc_name = doc.metadata.get("doc_name")
+
+            if cid is None or cid in seen_chunk_ids:
+                if doc.page_content not in [d.page_content for d in expanded]:
+                    expanded.append(doc)
+                continue
+
+            # Fetch surrounding window
+            window_chunks = []
+            for delta in range(-window_size, window_size + 1):
+                target_cid = cid + delta
+                if target_cid in self._all_docs_by_id:
+                    cand = self._all_docs_by_id[target_cid]
+                    if cand.metadata.get("doc_name") == doc_name:
+                        window_chunks.append(cand)
+
+            # Sort window chunks by chunk_id
+            window_chunks.sort(key=lambda x: x.metadata.get("chunk_id", 0))
+
+            # Merge text content for RAG context window
+            merged_content = "\n---\n".join([c.page_content for c in window_chunks])
+            merged_meta = doc.metadata.copy()
+            merged_meta["is_expanded"] = True
+            merged_meta["window_chunk_ids"] = [c.metadata.get("chunk_id") for c in window_chunks]
+
+            expanded_doc = Document(page_content=merged_content, metadata=merged_meta)
+            expanded.append(expanded_doc)
+            for c in window_chunks:
+                seen_chunk_ids.add(c.metadata.get("chunk_id"))
+
+        return expanded

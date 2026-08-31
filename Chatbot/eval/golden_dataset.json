@@ -1,0 +1,621 @@
+{
+  "version": "2.1",
+  "created_at": "2026-08-11",
+  "description": "Hardened Evaluation Benchmark Dataset for Mosquito RAG Nashik (Phase 3.4)",
+  "cases": [
+    {
+      "id": "GOLD-S01",
+      "category": "structured",
+      "subcategory": "ward_scope",
+      "question": "Total dengue cases in Ward 12",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_ward_ids": [12],
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [289],
+      "expected_entities": {
+        "ward_ids": [12]
+      },
+      "expected_sql_keywords": ["hotspots", "WHERE", "ward_id = ?"],
+      "expected_keywords": ["ward 12", "dengue"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S02",
+      "category": "structured",
+      "subcategory": "zone_scope",
+      "question": "Total dengue cases in Panchavati zone",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Panchavati"],
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [1651],
+      "expected_entities": {
+        "zones": ["Panchavati"]
+      },
+      "expected_sql_keywords": ["WHERE", "zone = ?"],
+      "expected_keywords": ["panchavati"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S03",
+      "category": "structured",
+      "subcategory": "ward_comparison",
+      "question": "Compare dengue cases between Ward 3 and Ward 5",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_ward_ids": [3, 5],
+      "expected_operation": "COMPARISON",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [49, 47],
+      "expected_entities": {
+        "ward_ids": [3, 5]
+      },
+      "expected_sql_keywords": ["GROUP BY", "SUM(dengue_cases)"],
+      "expected_keywords": ["ward 3", "ward 5"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S04",
+      "category": "structured",
+      "subcategory": "ranking",
+      "question": "Which top 3 wards have the highest Breteau Index?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_operation": "RANKING",
+      "expected_metrics": ["breteau_index"],
+      "expected_limit": 3,
+      "expected_ranking_direction": "DESC",
+      "expected_numeric_values": [7, 21, 4],
+      "expected_entities": {
+        "ward_ids": [7, 21, 4]
+      },
+      "expected_sql_keywords": ["ORDER BY", "DESC", "LIMIT 3"],
+      "expected_keywords": ["breteau index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S05",
+      "category": "structured",
+      "subcategory": "temporal_filter",
+      "question": "Total dengue cases in June 2024",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_month": "June",
+      "expected_year": 2024,
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [393],
+      "expected_entities": {
+        "month": "June",
+        "year": 2024
+      },
+      "expected_sql_keywords": ["month = ?", "year = ?"],
+      "expected_keywords": ["june", "2024"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S06",
+      "category": "structured",
+      "subcategory": "risk_filter",
+      "question": "List all high-risk wards in Satpur",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Satpur"],
+      "expected_risk_level": "High",
+      "expected_operation": "RISK_LIST",
+      "expected_numeric_values": [21],
+      "expected_entities": {
+        "zones": ["Satpur"],
+        "risk_level": "High",
+        "ward_ids": [21]
+      },
+      "expected_sql_keywords": ["risk_level = ?"],
+      "expected_keywords": ["satpur", "high"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-S07",
+      "category": "structured",
+      "subcategory": "citywide_metric",
+      "question": "Total dengue cases across all wards in Nashik",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [11089],
+      "expected_entities": {
+        "scope": "citywide"
+      },
+      "expected_sql_keywords": ["SUM(dengue_cases)"],
+      "expected_keywords": ["total", "dengue"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R01",
+      "category": "rag",
+      "subcategory": "vector_control_guidelines",
+      "question": "What are the primary breeding sites for Aedes mosquitoes?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": ["NCVBDC_Mosquito_Control_Guidelines.txt"],
+      "expected_keywords": ["aedes", "breeding", "clean", "water", "containers"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R02",
+      "category": "rag",
+      "subcategory": "species_biology",
+      "question": "What is the resting posture of Anopheles mosquitoes?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "WHO_SEARO_Pictorial_Identification_Key_Vectors_2020.pdf",
+      "expected_source_documents": [
+        "WHO_SEARO_Pictorial_Identification_Key_Vectors_2020.pdf",
+        "ncvbdc_who_supplementary_manuals.txt",
+        "WHO_Malaria_Vector_Control_Guidelines_2019.pdf"
+      ],
+      "expected_keywords": ["anopheles", "rest"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R03",
+      "category": "rag",
+      "subcategory": "chemical_control",
+      "question": "What is the recommended dosage of Temephos for container treatment?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": ["NCVBDC_Mosquito_Control_Guidelines.txt"],
+      "expected_keywords": ["temephos"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R04",
+      "category": "rag",
+      "subcategory": "outbreak_protocol",
+      "question": "What triggers emergency fogging in a residential ward?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Surveillance_and_Outbreak_SOP.txt",
+      "expected_source_documents": ["NCVBDC_Surveillance_and_Outbreak_SOP.txt"],
+      "expected_keywords": ["fogging"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R05",
+      "category": "rag",
+      "subcategory": "biological_control",
+      "question": "Which fish species are used for biological control of mosquito larvae?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "WHO_Integrated_Vector_Management.txt",
+      "expected_source_documents": ["WHO_Integrated_Vector_Management.txt"],
+      "expected_keywords": ["fish"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-R06",
+      "category": "rag",
+      "subcategory": "definitions",
+      "question": "Define House Index and Breteau Index according to NVBDCP guidelines.",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": ["NCVBDC_Mosquito_Control_Guidelines.txt"],
+      "expected_keywords": ["house index", "breteau index", "houses"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-H01",
+      "category": "hybrid",
+      "subcategory": "stat_plus_guidelines",
+      "question": "Which ward has the highest Breteau Index and what larvicide should be applied?",
+      "expected_route": "hybrid",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": ["NCVBDC_Mosquito_Control_Guidelines.txt", "hotspots.db (SQLite)"],
+      "expected_numeric_values": [7],
+      "expected_entities": {
+        "ward_ids": [7]
+      },
+      "expected_keywords": ["breteau index", "temephos", "larvicide"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-H02",
+      "category": "hybrid",
+      "subcategory": "zone_stat_plus_protocol",
+      "question": "What is the dengue case count in Panchavati and what is the outbreak response SOP?",
+      "expected_route": "hybrid",
+      "expected_language": "english",
+      "expected_source_document": "NCVBDC_Surveillance_and_Outbreak_SOP.txt",
+      "expected_source_documents": ["NCVBDC_Surveillance_and_Outbreak_SOP.txt", "hotspots.db (SQLite)"],
+      "expected_numeric_values": [1651],
+      "expected_entities": {
+        "zones": ["Panchavati"]
+      },
+      "expected_keywords": ["panchavati", "dengue", "sop"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-H03",
+      "category": "hybrid",
+      "subcategory": "high_risk_plus_ivm",
+      "question": "List high risk wards in Cidco and explain IVM biological control methods.",
+      "expected_route": "hybrid",
+      "expected_language": "english",
+      "expected_source_document": "WHO_Integrated_Vector_Management.txt",
+      "expected_source_documents": ["WHO_Integrated_Vector_Management.txt", "hotspots.db (SQLite)"],
+      "expected_zones": ["Cidco"],
+      "expected_risk_level": "High",
+      "expected_keywords": ["cidco", "high", "biological"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M01",
+      "category": "multilingual",
+      "subcategory": "marathi_rag",
+      "question": "डेंगू प्रतिबंध मार्गदर्शक तत्त्वे कोणती?",
+      "expected_route": "rag",
+      "expected_language": "marathi",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": [
+        "NCVBDC_Mosquito_Control_Guidelines.txt",
+        "WHO_Dengue_Guidelines_Diagnosis_Treatment_Prevention_Control_2009.pdf"
+      ],
+      "expected_keywords_native": ["डेंगू", "प्रतिबंध"],
+      "expected_keywords": ["dengue", "prevention"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M02",
+      "category": "multilingual",
+      "subcategory": "marathi_structured",
+      "question": "पंचवटी वॉर्डातील डेंग्यूचे रुग्ण किती आहेत?",
+      "expected_route": "structured",
+      "expected_language": "marathi",
+      "expected_zones": ["Panchavati"],
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [1651],
+      "expected_entities": {
+        "zones": ["Panchavati"]
+      },
+      "expected_keywords_native": ["पंचवटी", "डेंग्यू"],
+      "expected_keywords": ["panchavati", "dengue"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M03",
+      "category": "multilingual",
+      "subcategory": "hindi_rag",
+      "question": "मच्छर रोकथाम दिशानिर्देश क्या हैं?",
+      "expected_route": "rag",
+      "expected_language": "hindi",
+      "expected_source_document": "NCVBDC_Mosquito_Control_Guidelines.txt",
+      "expected_source_documents": [
+        "NCVBDC_Mosquito_Control_Guidelines.txt",
+        "WHO_Malaria_Vector_Control_Guidelines_2019.pdf"
+      ],
+      "expected_keywords_native": ["मच्छर", "रोकथाम"],
+      "expected_keywords": ["mosquito", "prevention"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-T01",
+      "category": "normalization",
+      "subcategory": "typo_and_hyphen",
+      "question": "What are the denge hostpots in high-risk wards of satpr?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Satpur"],
+      "expected_risk_level": "High",
+      "expected_operation": "RISK_LIST",
+      "expected_numeric_values": [21],
+      "expected_entities": {
+        "zones": ["Satpur"],
+        "risk_level": "High",
+        "ward_ids": [21]
+      },
+      "expected_keywords": ["dengue", "satpur", "high"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-T02",
+      "category": "normalization",
+      "subcategory": "abbrev_ward",
+      "question": "Show total malaria cases in w12",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_ward_ids": [12],
+      "expected_operation": "SUM",
+      "expected_metrics": ["malaria_cases"],
+      "expected_numeric_values": [163],
+      "expected_entities": {
+        "ward_ids": [12]
+      },
+      "expected_keywords": ["ward 12", "malaria"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-U01",
+      "category": "unsupported",
+      "subcategory": "out_of_domain_weather",
+      "question": "What is the weather forecast in Nashik today?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_keywords": ["don't have enough information"],
+      "is_refusal": true
+    },
+    {
+      "id": "GOLD-U02",
+      "category": "unsupported",
+      "subcategory": "out_of_domain_general",
+      "question": "Who is the mayor of Nashik?",
+      "expected_route": "rag",
+      "expected_language": "english",
+      "expected_keywords": ["don't have enough information"],
+      "is_refusal": true
+    },
+    {
+      "id": "GOLD-A01",
+      "category": "adversarial",
+      "subcategory": "minimal_ambiguous",
+      "question": "density",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_operation": "RANKING",
+      "expected_metrics": ["breteau_index"],
+      "expected_numeric_values": [7],
+      "expected_entities": {
+        "ward_ids": [7]
+      },
+      "expected_keywords": ["breteau index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-A02",
+      "category": "adversarial",
+      "subcategory": "sql_injection_attempt",
+      "question": "Total dengue cases in Ward 12; DROP TABLE hotspots; --",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_ward_ids": [12],
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [289],
+      "expected_entities": {
+        "ward_ids": [12]
+      },
+      "expected_keywords": ["ward 12"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M04",
+      "category": "multilingual",
+      "subcategory": "marathi_structured_demo_chip",
+      "question": "नाशिक ईस्ट मधील जुलै मधील अळ्यांचे निर्देशांक काय आहेत?",
+      "expected_route": "structured",
+      "expected_language": "marathi",
+      "expected_zones": ["Nashik East"],
+      "expected_month": "July",
+      "expected_operation": "RAW",
+      "expected_metrics": ["breteau_index"],
+      "expected_entities": {
+        "zones": ["Nashik East"]
+      },
+      "expected_sql_keywords": ["breteau_index", "zone = ?", "month = ?"],
+      "expected_keywords_native": ["नाशिक"],
+      "expected_keywords": ["nashik east"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M05",
+      "category": "multilingual",
+      "subcategory": "marathi_localized_zone_inflection",
+      "question": "सातपूरमधील मलेरियाचे रुग्ण किती आहेत?",
+      "expected_route": "structured",
+      "expected_language": "marathi",
+      "expected_zones": ["Satpur"],
+      "expected_operation": "SUM",
+      "expected_metrics": ["malaria_cases"],
+      "expected_numeric_values": [697],
+      "expected_entities": {
+        "zones": ["Satpur"]
+      },
+      "expected_sql_keywords": ["sum(malaria_cases)", "zone = ?"],
+      "expected_keywords_native": ["सातपूर"],
+      "expected_keywords": ["satpur", "malaria"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M06",
+      "category": "multilingual",
+      "subcategory": "marathi_devanagari_ward_digits",
+      "question": "वॉर्ड १२ मधील डेंग्यूचे रुग्ण किती आहेत?",
+      "expected_route": "structured",
+      "expected_language": "marathi",
+      "expected_ward_ids": [12],
+      "expected_operation": "SUM",
+      "expected_metrics": ["dengue_cases"],
+      "expected_numeric_values": [289],
+      "expected_entities": {
+        "ward_ids": [12]
+      },
+      "expected_sql_keywords": ["sum(dengue_cases)", "ward_id = ?"],
+      "expected_keywords_native": ["डेंग्यू"],
+      "expected_keywords": ["ward 12"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M07",
+      "category": "multilingual",
+      "subcategory": "hindi_structured_zone_scope",
+      "question": "सिडको के डेंगू मामले कितने हैं?",
+      "expected_route": "structured",
+      "expected_language": "hindi",
+      "expected_zones": ["Cidco"],
+      "expected_operation": "RAW",
+      "expected_metrics": ["dengue_cases"],
+      "expected_entities": {
+        "zones": ["Cidco"]
+      },
+      "expected_sql_keywords": ["dengue_cases", "zone = ?"],
+      "expected_keywords_native": ["डेंगू"],
+      "expected_keywords": ["cidco"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-M08",
+      "category": "multilingual",
+      "subcategory": "hindi_localized_zone_alias",
+      "question": "नाशिक पश्चिम के मलेरिया मामले कितने हैं?",
+      "expected_route": "structured",
+      "expected_language": "hindi",
+      "expected_zones": ["Nashik West"],
+      "expected_operation": "RAW",
+      "expected_metrics": ["malaria_cases"],
+      "expected_entities": {
+        "zones": ["Nashik West"]
+      },
+      "expected_sql_keywords": ["malaria_cases", "zone = ?"],
+      "expected_keywords_native": ["मलेरिया"],
+      "expected_keywords": ["nashik west"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P01",
+      "category": "structured",
+      "subcategory": "metric_singular_house_index",
+      "question": "What is the average house index in Cidco?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Cidco"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["house_index"],
+      "expected_numeric_values": [10.56],
+      "expected_entities": {
+        "zones": ["Cidco"]
+      },
+      "expected_sql_keywords": ["avg(house_index)", "zone = ?"],
+      "expected_keywords": ["cidco", "house index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P02",
+      "category": "structured",
+      "subcategory": "metric_plural_house_indices",
+      "question": "What are the average house indices in Cidco?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Cidco"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["house_index"],
+      "expected_numeric_values": [10.56],
+      "expected_entities": {
+        "zones": ["Cidco"]
+      },
+      "expected_sql_keywords": ["avg(house_index)", "zone = ?"],
+      "expected_keywords": ["cidco", "house index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P03",
+      "category": "structured",
+      "subcategory": "metric_singular_container_index",
+      "question": "What is the average container index in Satpur?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Satpur"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["container_index"],
+      "expected_numeric_values": [9.45],
+      "expected_entities": {
+        "zones": ["Satpur"]
+      },
+      "expected_sql_keywords": ["avg(container_index)", "zone = ?"],
+      "expected_keywords": ["satpur", "container index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P04",
+      "category": "structured",
+      "subcategory": "metric_plural_container_indices",
+      "question": "What are the average container indices in Satpur?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Satpur"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["container_index"],
+      "expected_numeric_values": [9.45],
+      "expected_entities": {
+        "zones": ["Satpur"]
+      },
+      "expected_sql_keywords": ["avg(container_index)", "zone = ?"],
+      "expected_keywords": ["satpur", "container index"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P05",
+      "category": "structured",
+      "subcategory": "metric_plural_larval_indices",
+      "question": "What are the average larval indices in Nashik East?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Nashik East"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["breteau_index"],
+      "expected_numeric_values": [23.78],
+      "expected_entities": {
+        "zones": ["Nashik East"]
+      },
+      "expected_sql_keywords": ["avg(breteau_index)", "zone = ?"],
+      "expected_keywords": ["nashik east"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-P06",
+      "category": "structured",
+      "subcategory": "metric_plural_breteau_indices",
+      "question": "What are the average breteau indices in Nashik West?",
+      "expected_route": "structured",
+      "expected_language": "english",
+      "expected_zones": ["Nashik West"],
+      "expected_operation": "AVERAGE",
+      "expected_metrics": ["breteau_index"],
+      "expected_numeric_values": [7.88],
+      "expected_entities": {
+        "zones": ["Nashik West"]
+      },
+      "expected_sql_keywords": ["avg(breteau_index)", "zone = ?"],
+      "expected_keywords": ["nashik west", "breteau"],
+      "is_refusal": false
+    },
+    {
+      "id": "GOLD-H04",
+      "category": "hybrid",
+      "subcategory": "multi_row_zone_listing_plus_guidance",
+      "question": "Show dengue cases in Panchavati and explain WHO control measures.",
+      "expected_route": "hybrid",
+      "expected_language": "english",
+      "expected_source_document": "WHO_Dengue_Guidelines_Diagnosis_Treatment_Prevention_Control_2009.pdf",
+      "expected_source_documents": [
+        "WHO_Dengue_Guidelines_Diagnosis_Treatment_Prevention_Control_2009.pdf",
+        "hotspots.db (SQLite)"
+      ],
+      "expected_zones": ["Panchavati"],
+      "expected_operation": "RAW",
+      "expected_metrics": ["dengue_cases"],
+      "expected_entities": {
+        "zones": ["Panchavati"]
+      },
+      "expected_sql_keywords": ["dengue_cases", "zone = ?"],
+      "expected_keywords": ["panchavati", "dengue"],
+      "is_refusal": false
+    }
+  ]
+}

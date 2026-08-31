@@ -1,0 +1,17 @@
+chromadb
+pinecone>=5.0.0
+sentence-transformers
+langchain
+langchain-community
+pypdf
+unstructured
+pandas
+python-dotenv
+requests
+rank-bm25
+numpy
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+pydantic>=2.0.0
+Pillow>=10.0.0
