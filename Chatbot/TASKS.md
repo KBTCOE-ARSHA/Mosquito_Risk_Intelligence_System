@@ -42,3 +42,69 @@ DONE
 - Hybrid dense + sparse BM25 retriever (`src/hybrid_retriever.py`)
 - Cross-Encoder reranker (`src/reranker.py`) & Parent-Child retriever (`src/parent_child_retriever.py`)
 - Local LLM grounding chain & faithfulness evaluation (`src/evaluate_faithfulness.py`)
+
+---
+
+TASK:
+CHUNK 1 — Chatbot Feature Boundary & Integration Contract
+
+Status:
+COMPLETED / VERIFIED
+
+Date:
+2026-09-03
+
+Objective:
+Prepare the existing Chatbot implementation so that it can function as a chatbot feature inside a larger college application, without breaking the verified baseline. Document the integration boundary.
+
+What was inspected:
+- Parent repository structure (Backend, Dashboard, Aerial_Intelligence, Ground_Intelligence - all empty stubs).
+- src/api.py, src/query_router.py, src/main.py
+- Existing FastAPI endpoints, RAG pipeline orchestration, structured data engine logic, and auth scoping.
+
+What was changed:
+- Created the Chatbot Feature Boundary & Integration Contract document.
+- Verified that the current FastAPI implementation natively supports a clean feature boundary without requiring code refactoring or over-engineered abstractions.
+
+Files changed:
+- [NEW] docs/CHATBOT_INTEGRATION_CONTRACT.md
+- [MODIFY] TASKS.md
+
+Files intentionally not changed:
+- src/api.py (Current POST /ask is a perfectly clean boundary).
+- src/query_router.py (Routing is already decoupled from LLM execution).
+- src/main.py (No orchestration changes needed yet).
+
+Integration contract:
+See docs/CHATBOT_INTEGRATION_CONTRACT.md.
+The parent application should integrate by calling the existing POST /ask endpoint or by mounting the Chatbot/ routes. The UI should eventually become an embedded component rather than a standalone app.
+
+Current architecture:
+- Presentation (Standalone UI, to be replaced/embedded)
+- API Boundary (src/api.py)
+- Orchestration (src/main.py)
+- Capabilities (RAG, Structured DB, Vision, Citizen Reports, Hotspot Candidates, Operational GIS)
+- Models (Llama 3.2, all-MiniLM, Qwen2.5-VL)
+
+Tests executed:
+- tests/test_api_reliability.py
+- tests/test_ui_smoke.py
+
+Test results:
+- 14 passed in 2.56s. No regressions in API or UI capabilities.
+
+Security verification:
+- Establishing the feature boundary conceptually did not weaken any existing authorization boundaries. The backend continues to use strict UserContext and RBAC for all operational routes.
+
+Architecture impact:
+- Formalized the transition from "standalone chatbot app" to "encapsulated chatbot feature".
+
+Known limitations:
+- Authorization-aware retrieval (governed corpus) is not yet implemented.
+- The parent app integration is pending the parent app's actual backend/frontend implementation (currently empty).
+
+Parent-app dependency:
+- The parent application currently has no backend or frontend code. The Chatbot module is ready to be consumed when the parent app is built.
+
+Next task:
+Implement Governed Corpus Foundation (Authorization-Aware Retrieval).
