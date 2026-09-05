@@ -108,3 +108,111 @@ Parent-app dependency:
 
 Next task:
 Implement Governed Corpus Foundation (Authorization-Aware Retrieval).
+
+---
+
+TASK:
+TASK 2 — Governed Corpus Foundation
+
+Status:
+COMPLETED / VERIFIED
+
+Date:
+2026-09-03
+
+Objective:
+Implement the foundation for a governed knowledge corpus to prepare for authorization-aware retrieval.
+
+What was inspected:
+- Document ingestion pipelines (src/ingest.py, src/fast_ingest.py, src/enhanced_ingest.py)
+- Vectorstore implementations (Pinecone, ChromaDB)
+- Existing metadata representations in document chunks (doc_name, organization, doc_type, section)
+- Provenance definitions in src/provenance.py
+- Authorization capabilities in src/auth.py
+
+What was implemented:
+- A new Governed Corpus Metadata specification (docs/GOVERNED_CORPUS_SPEC.md).
+- A robust Pydantic data model (src/corpus_metadata.py) with Identity, Provenance, Classification, Access Policy, Lifecycle, and Indexing modules.
+- Safe legacy document mapping functionality to preserve backward compatibility without falsely elevating legacy data (legacy docs default to PUBLIC reference_document).
+- Test suite additions covering corpus validation, object instantiation, legacy mapping, and serialization.
+
+Files changed:
+- [NEW] src/corpus_metadata.py
+- [NEW] docs/GOVERNED_CORPUS_SPEC.md
+- [NEW] tests/test_corpus_metadata.py
+- [MODIFY] TASKS.md
+
+Tests executed:
+- tests/test_corpus_metadata.py
+- Full pytest suite (python -m pytest tests/)
+
+Test results:
+- 510 passed, 2 skipped.
+- 100% of existing RAG logic, API, routing, and UI smoke tests passed alongside the 5 new unit tests. 
+
+Security verification:
+- Public user access remains unchanged.
+- Synthetic demo data explicitly retains a separate provenance identifier (synthetic_demo) distinct from official authoritative documents.
+- Classification operates strictly as an attached metadata field, preserving the rule that LLM is not an authorization boundary.
+- Legacy documents correctly default to PUBLIC Reference Documents avoiding accidental escalation to sensitive classifications.
+
+Performance observations:
+- Pure metadata augmentation; no performance degradation induced. Flat dictionary representation guarantees safe serialization against current vector index providers (Pinecone/Chroma).
+
+Known limitations:
+- Authorization filtering is defined in metadata but not yet enforced on active pinecone retrievals (as per Task 2 constraints).
+
+Task 3 readiness:
+- Fully ready. The corpus provides a stable document ID, DataClassification enum, AccessPolicy (Role mapping), and SourceType serialization for Task 3 to begin filtering.
+
+---
+
+TASK:
+TASK 3 - Authorization-Aware Retrieval
+
+Status:
+COMPLETED / VERIFIED
+
+Date:
+2026-09-04
+
+Objective:
+Make the retrieval layer enforce corpus access policy before retrieved documents/chunks are provided to the LLM.
+
+What was inspected:
+- src/auth.py, src/corpus_metadata.py
+- src/hybrid_retriever.py, src/main.py, src/api.py
+
+What was implemented:
+- A server-side, deterministic access policy evaluator (src/access_policy.py).
+- In-memory authorization filtering applied after RRF but before the cross-encoder reranker in HybridRetriever.
+- Safe legacy document handling (explicitly mapping legacy vectors to PUBLIC/community via from_legacy_metadata).
+- Optional authorization headers in the /ask endpoint, falling back to ANONYMOUS_USER (community) when absent.
+- Strict fail-closed error handling for explicitly invalid tokens.
+
+Files changed:
+- [NEW] src/access_policy.py
+- [NEW] tests/test_access_policy.py
+- [NEW] tests/test_authorized_retrieval.py
+- [NEW] docs/AUTHORIZATION_AWARE_RETRIEVAL.md
+- [MODIFY] src/hybrid_retriever.py
+- [MODIFY] src/main.py
+- [MODIFY] src/api.py
+- [MODIFY] TASKS.md
+
+Tests executed:
+- tests/test_access_policy.py
+- tests/test_authorized_retrieval.py
+- Full regression suite
+
+Test results:
+- All tests passed. The unit tests verify the RBAC rules matrix, and the integration tests verify that unauthorized documents never reach the LLM and the /ask endpoint works with/without auth correctly.
+
+Security verification:
+- Prompt injection cannot bypass policy (enforcement is before LLM).
+- Invalid tokens fail closed (401) rather than falling back to anonymous.
+- Anonymous requests hit public data only.
+- Operational scope (scope_zones) is not improperly applied to the global knowledge corpus.
+
+Architecture impact:
+- Complete transition to governed knowledge retrieval without breaking legacy vectors.

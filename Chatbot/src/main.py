@@ -38,6 +38,7 @@ from src.query_normalizer import NormalizedQuery, normalize_query
 from src.system_intent import SystemIntentClassifier
 from src.system_responses import SystemResponseGenerator
 from src.hybrid_retriever import HybridRetriever, RetrievalUnavailableError
+from src.auth import ANONYMOUS_USER
 from src.retrieval_diagnostics import append_structured_source, document_identity, stage_entry
 from src.reranker import CrossEncoderReranker
 from src.parent_child_retriever import ParentChildRetriever
@@ -1284,9 +1285,19 @@ class RAGPipeline:
         language: str = "auto",
         request_id: Optional[str] = None,
         _retrieval_diagnostics: Optional[dict] = None,
+        user_context: Optional[object] = None,
     ) -> dict:
         """
         Execute the integrated pipeline according to query router decision.
+
+        Parameters
+        ----------
+        user_context : UserContext, optional
+            Server-derived user identity for authorization-aware retrieval.
+            When provided, corpus access policy is enforced: only documents
+            the user is authorized to access will be retrieved.  When ``None``,
+            ``ANONYMOUS_USER`` (community role) is used as the default,
+            preserving existing public behavior.
         """
         total_start = time.time()
         req_id = request_id or str(uuid.uuid4())
@@ -1300,6 +1311,12 @@ class RAGPipeline:
         search_q = translate_query_to_english(question, lang, llm=self.llm)
         norm_obj = normalize_query(search_q)
         normalized_q = norm_obj.normalized or search_q
+
+        # ── Authorization Context ──
+        # Resolve effective user for corpus access policy.  Default to
+        # ANONYMOUS_USER (community role) when no context is provided,
+        # preserving existing public behavior.
+        effective_user = user_context if user_context is not None else ANONYMOUS_USER
 
         # ── Step 0: System Intent Layer Interception ──
         intent, intent_ms = self.system_intent_classifier.classify(normalized_q)
@@ -1461,6 +1478,7 @@ class RAGPipeline:
                     query=search_q,
                     top_k=15,
                     fetch_k=20,
+                    user_context=effective_user,
                 )
             else:
                 hybrid_results = self.hybrid_retriever.search(
@@ -1468,6 +1486,7 @@ class RAGPipeline:
                     top_k=15,
                     fetch_k=20,
                     diagnostics=_retrieval_diagnostics,
+                    user_context=effective_user,
                 )
         except RetrievalUnavailableError:
             response = UnifiedResponse.create_error(
@@ -1506,6 +1525,7 @@ class RAGPipeline:
                     query=rag_clause_used,
                     top_k=15,
                     fetch_k=20,
+                    user_context=effective_user,
                 )
                 candidate_docs = _union_candidates(
                     candidate_docs, [doc for doc, _, _ in clause_results]
@@ -1670,6 +1690,7 @@ class RAGPipeline:
         question: str,
         language: str = "auto",
         request_id: Optional[str] = None,
+        user_context: Optional[object] = None,
     ) -> tuple[dict, Optional[dict]]:
         """Evaluation-only entry point; diagnostics never enter the response schema."""
         diagnostics: dict = {}
@@ -1678,6 +1699,7 @@ class RAGPipeline:
             language=language,
             request_id=request_id,
             _retrieval_diagnostics=diagnostics,
+            user_context=user_context,
         )
         return response, diagnostics or None
 

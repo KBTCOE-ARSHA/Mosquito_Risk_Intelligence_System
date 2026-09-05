@@ -71,6 +71,7 @@ from src.operations import (
 )
 
 from src.auth import (
+    ANONYMOUS_USER,
     DataClassification,
     LEGACY_STAFF_HEADER,
     Permission,
@@ -179,9 +180,16 @@ def _get_pipeline() -> Any:
     return _pipeline
 
 
-def _answer_with_pipeline(question: str, language: str = "auto", request_id: Optional[str] = None) -> Dict[str, Any]:
+def _answer_with_pipeline(
+    question: str,
+    language: str = "auto",
+    request_id: Optional[str] = None,
+    user_context: Optional["UserContext"] = None,
+) -> Dict[str, Any]:
     """Run the synchronous pipeline outside the ASGI event-loop thread."""
-    return _get_pipeline().answer(question, language=language, request_id=request_id)
+    return _get_pipeline().answer(
+        question, language=language, request_id=request_id, user_context=user_context
+    )
 
 
 def _canonical_api_error(
@@ -528,16 +536,36 @@ async def health(response: Response) -> Dict[str, Any]:
 
 
 @app.post("/ask", response_model=AskResponse)
-async def ask(request: AskRequest, response: Response) -> Dict[str, Any]:
+async def ask(
+    request: AskRequest,
+    response: Response,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=LEGACY_STAFF_HEADER),
+) -> Dict[str, Any]:
     """Run a user question through the RAG pipeline."""
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    # Derive effective user from headers. If no token is supplied, it falls back
+    # to ANONYMOUS_USER (community role), preserving the public nature of the
+    # endpoint while enabling staff access to restricted knowledge.
+    user_context, token_supplied = resolve_user_from_headers(
+        authorization=authorization, legacy_token=legacy_token
+    )
+    if token_supplied and user_context == ANONYMOUS_USER:
+        # Invalid token explicitly provided. Fail closed rather than silently
+        # falling back to anonymous, to prevent accidental information hiding.
+        raise HTTPException(status_code=401, detail="Invalid authorization token.")
 
     started_at = time.time()
     req_id = request.request_id
     try:
         return await run_in_threadpool(
-            _answer_with_pipeline, request.question, request.language or "auto", req_id
+            _answer_with_pipeline,
+            request.question,
+            request.language or "auto",
+            req_id,
+            user_context,
         )
     except HTTPException:
         raise
