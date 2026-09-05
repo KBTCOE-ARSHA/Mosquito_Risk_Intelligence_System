@@ -8,13 +8,17 @@ Reciprocal Rank Fusion (RRF):
 
 Solves technical acronym and keyword mismatch issues:
 BI, HI, CI, IRS, BTI, WHO, NCVBDC, ICMR, Temephos, Abate.
+
+Phase 8B: Authorization-aware retrieval — when a ``UserContext`` is supplied,
+the fused result set is filtered through ``access_policy.filter_authorized_documents``
+*before* being returned.  Unauthorized documents never reach the reranker or LLM.
 """
 
 import logging
 import os
 import sys
 import re
-from typing import List, Tuple, Dict, Any
+from typing import List, Optional, Tuple, Dict, Any
 from pathlib import Path
 import numpy as np
 
@@ -77,10 +81,17 @@ class HybridRetriever:
         top_k: int = 5,
         fetch_k: int = 20,
         diagnostics: Dict[str, Any] | None = None,
+        user_context: Optional[object] = None,
     ) -> List[Tuple[Document, float]]:
         """
         Executes dense vector search and sparse BM25 search, then fuses rankings via RRF.
         Returns list of (Document, rrf_score).
+
+        When *user_context* (a ``UserContext`` instance) is provided, the fused
+        result set is filtered through the corpus access policy before being
+        returned.  Unauthorized documents are removed before they can reach the
+        reranker or LLM.  This is the primary authorization enforcement point
+        for hybrid retrieval.
         """
         # 1. Dense Vector Search. A transient Pinecone failure must not discard
         # a locally constructed BM25 index, but fallback results need a lexical
@@ -182,4 +193,31 @@ class HybridRetriever:
                 stage_entry(doc, rank, score=rrf_score)
                 for rank, (doc, rrf_score, _) in enumerate(fused_results[:top_k], 1)
             ]
+
+        # ── Phase 8B: Authorization filtering ──────────────────────────
+        # When a UserContext is provided, remove unauthorized documents from
+        # the fused result set.  This is the primary security enforcement
+        # point: unauthorized content never reaches the reranker or LLM.
+        if user_context is not None:
+            from src.access_policy import filter_authorized_documents
+            pre_filter_count = len(fused_results)
+            authorized_docs = filter_authorized_documents(
+                user_context, [doc for doc, _, _ in fused_results]
+            )
+            authorized_contents = {doc.page_content.strip() for doc in authorized_docs}
+            fused_results = [
+                (doc, score, dist)
+                for doc, score, dist in fused_results
+                if doc.page_content.strip() in authorized_contents
+            ]
+            filtered_count = pre_filter_count - len(fused_results)
+            if filtered_count > 0:
+                logger.info(
+                    "Authorization filter: %d/%d documents removed for user=%s role=%s",
+                    filtered_count,
+                    pre_filter_count,
+                    getattr(user_context, "user_id", "unknown"),
+                    getattr(getattr(user_context, "role", None), "value", "unknown"),
+                )
+
         return fused_results[:top_k]
