@@ -108,6 +108,7 @@ class DataClassification(Enum):
     OPERATIONAL = "operational"
     SENSITIVE = "sensitive"
     AUTHORITATIVE = "authoritative"
+    UNKNOWN = "unknown"
 
 
 # ── Role -> Permissions mapping ───────────────────────────────────────────────

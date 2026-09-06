@@ -1564,6 +1564,13 @@ class RAGPipeline:
         expanded_docs = self.parent_child.expand_context(
             retrieved_docs=reranked_docs, window_size=1
         )
+        
+        # ── Phase 8B: Re-apply Authorization Filter ──
+        # ParentChildRetriever may pull in adjacent chunks that were not in the
+        # initial authorized pool. While they usually share the same document-level
+        # policy, we must strictly verify them before they enter the LLM context.
+        from src.access_policy import filter_authorized_documents
+        expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
 
         db_ms = 0.0
         deterministic_db_answer = None

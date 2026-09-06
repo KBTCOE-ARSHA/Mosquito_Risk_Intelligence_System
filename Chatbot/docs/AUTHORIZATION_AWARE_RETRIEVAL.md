@@ -67,3 +67,37 @@ The `/ask` endpoint optionally accepts an `Authorization` header.
 - **No Client Trust**: The API completely ignores any role or classification fields provided by the client in the request body. Identity is strictly derived server-side from the bearer token.
 - **No Information Leakage**: The API returns a generic RAG response when authorized documents are missing. The `DenyReason` is logged server-side but never exposed to the client, preventing discovery of restricted document titles or existence.
 - **Independence from Operational Scope**: The `scope_zones` property of `UserContext` (used for citizen reports and GIS data) is **not** applied to the knowledge corpus. Knowledge is universally accessible based on role/classification, regardless of geographic jurisdiction.
+
+## 6. Phase 3.1 Hardening & Final Audit Report
+
+Following the initial implementation, a rigorous security audit was conducted. The following hardening measures and verifications were applied:
+
+### A. Legacy Document Handling
+**Finding**: Legacy documents were implicitly trusted as `PUBLIC`.
+**Hardening**: Enforced the `UNKNOWN ≠ PUBLIC` rule. `GovernedDocument.from_legacy_metadata()` was updated to default to `DataClassification.UNKNOWN` and an empty `allowed_roles` list. Unclassified documents now fail closed (DENY).
+
+### B. Retrieval Filter Placement
+**Audit Result**: The authorization filter is applied post-RRF. Pre-RRF filtering was evaluated but deemed too disruptive due to the difficulty of marrying BM25 internal indices with Pinecone metadata prior to fusion.
+**Proof of Safety**: Post-RRF is completely airtight. It acts as a hard gate immediately before the reranker. Furthermore, an additional re-filter was implemented in `src/main.py` immediately after `ParentChildRetriever` to guarantee that expanded adjacent sibling chunks cannot bypass authorization.
+
+### C. Authentication Edge Cases
+**Audit Result**: Explicitly invalid/expired tokens fail closed with a `401 Unauthorized` response rather than silently falling back to `ANONYMOUS_USER`. Valid tokens successfully resolve to their authorized scope.
+
+### D. LLM Context Leak Test
+**Proof**: A dedicated test (`test_llm_context_leak_prevention`) was added to `tests/test_00_authorized_retrieval.py`. It injects a `SECRET_RESTRICTED_MARKER_123` into a sensitive document. The test intercepts the actual prompt passed to the LLM's `generate()` method and asserts that the marker is entirely absent when an anonymous user issues a query.
+
+### E. Cache Leak Audit
+**Audit Result**: No query, document, or retrieval caching exists in the `src/` directory. Caching leaks across users are currently structurally impossible.
+
+### F. Logging and Observability
+**Audit Result**: Denied documents log their rejection at the `DEBUG` level. The log entries only contain `document_id` and the `user_id`/`role`. Document titles and snippets are never logged during access denial, preventing PII/secret leakage into SIEMs.
+
+### G. Error-Based Information Leakage
+**Audit Result**: When retrieval yields zero documents due to authorization denial, the system gracefully falls back to a standard LLM response or deterministic structured answer. It does not return "Access Denied to X" to the user, preventing existence-discovery attacks.
+
+### H. Direct Function Bypass
+**Finding**: The `ParentChildRetriever.expand_context()` method was pulling adjacent document chunks without re-validating them.
+**Hardening**: The pipeline in `src/main.py` was updated to explicitly run `filter_authorized_documents` on the `expanded_docs` list *after* context expansion, closing the bypass vulnerability.
+
+### I. Structured Data Compatibility
+**Audit Result**: The SQLite structured data routes continue to rely on the same `UserContext` and API token logic. The RAG pipeline changes did not break or interfere with SQL query routing.
