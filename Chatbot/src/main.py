@@ -1318,21 +1318,34 @@ class RAGPipeline:
         # preserving existing public behavior.
         effective_user = user_context if user_context is not None else ANONYMOUS_USER
 
-        # ── Step 0: System Intent Layer Interception ──
-        intent, intent_ms = self.system_intent_classifier.classify(normalized_q)
-        if intent == "SYSTEM_INFO":
+        # ── Capability & Intent Routing ──
+        # Execute deterministic routing boundary
+        from src.capability_routing import CapabilityRouter
+        from src.capability_registry import Capability
+        
+        # Instantiate locally or use a cached one (for now instantiate locally is fine since it's cheap)
+        cap_router = getattr(self, "capability_router", None)
+        if cap_router is None:
+            self.capability_router = CapabilityRouter()
+            cap_router = self.capability_router
+            
+        routing_decision = cap_router.authorize_and_route(norm_obj, execution_boundary="citizen_ask")
+        
+        if routing_decision.capability == Capability.SYSTEM_INFO:
             elapsed_ms = (time.time() - total_start) * 1000.0
             formatted = self.system_response_generator.get_formatted_response(question, elapsed_ms=elapsed_ms)
             formatted["metadata"]["request_id"] = req_id
-            formatted["metadata"]["intent_ms"] = round(intent_ms, 3)
+            # Keep intent_ms placeholder for compatibility
+            formatted["metadata"]["intent_ms"] = 0.0
             formatted["metadata"]["language"] = lang
+            formatted["metadata"]["capability"] = routing_decision.capability.value
 
             write_log({
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "request_id": req_id,
                 "question": question,
                 "normalized_question": normalized_q,
-                "intent": "SYSTEM_INFO",
+                "intent": routing_decision.intent.value,
                 "route": "system",
                 "handler": "SystemResponseGenerator",
                 "retrieval_performed": False,
@@ -1341,7 +1354,29 @@ class RAGPipeline:
             })
             return formatted
 
-        route = self.router(norm_obj)
+        if routing_decision.capability == Capability.UNSUPPORTED:
+            # Safe fallback for unsupported capabilities (like Vision or Operational from /ask)
+            response = UnifiedResponse.create_error(
+                error_type="unsupported_capability",
+                query=question,
+                metadata=ResponseMetadata(
+                    request_id=req_id,
+                    route="unsupported",
+                    total_ms=round((time.time() - total_start) * 1000, 2),
+                    language=lang,
+                ),
+            )
+            formatted = response.to_dict()
+            # Generic safe answer
+            formatted["answer"] = "I cannot perform that action or access that capability from this interface."
+            formatted["metadata"]["capability"] = routing_decision.capability.value
+            return formatted
+
+        route = "rag"
+        if routing_decision.capability == Capability.STRUCTURED_SQL:
+            route = "structured"
+        elif routing_decision.capability == Capability.HYBRID_RAG_SQL:
+            route = "hybrid"
 
         sql = None
         params = ()

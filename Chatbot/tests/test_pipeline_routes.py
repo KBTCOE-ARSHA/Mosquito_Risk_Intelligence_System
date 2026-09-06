@@ -221,13 +221,22 @@ def test_hyphenated_high_risk_and_typo_hotspots_handling():
 def test_pipeline_uses_normalized_intent_and_raw_rag_context():
     """Normalization guides routing without changing RAG retrieval, prompts, or logs."""
     p = build_fake_pipeline()
-    p.router = MagicMock(return_value="rag")
+    from src.capability_registry import Capability, Intent, RoutingDecision
+    from src.capability_routing import CapabilityRouter
+    
+    p.capability_router = MagicMock(spec=CapabilityRouter)
+    p.capability_router.authorize_and_route.return_value = RoutingDecision(
+        capability=Capability.RAG,
+        intent=Intent.KNOWLEDGE_QUESTION,
+        confidence=1.0,
+        reason="Mocked"
+    )
     raw_question = "  Tell me about hostpots in Nashik!  "
 
     with patch.object(main_mod, "write_log") as write_log:
         p.answer(raw_question)
 
-    normalized_query = p.router.call_args.args[0]
+    normalized_query = p.capability_router.authorize_and_route.call_args.args[0]
     assert normalized_query.raw == raw_question
     assert normalized_query.normalized == "tell me about hotspots in nashik"
     from src.auth import ANONYMOUS_USER

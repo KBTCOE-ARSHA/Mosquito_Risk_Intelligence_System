@@ -268,3 +268,55 @@ Security verification:
 - Hardened legacy documents to fail-closed (UNKNOWN != PUBLIC).
 - Context expansion bypass fixed.
 - LLM context leak test actively proves invariant.
+
+---
+
+TASK:
+TASK 4 - Deterministic Capability & Intent Routing
+
+Status:
+COMPLETED / VERIFIED
+
+Date:
+2026-09-06
+
+Objective:
+Formalize deterministic routing rules that map Intents to Capabilities, separate the LLM from boundary decisions, and ensure ambiguous or unauthorized capabilities are rejected gracefully.
+
+What was inspected:
+- src/query_router.py (Regex-based legacy routing)
+- src/system_intent.py (System questions and meta queries)
+- src/main.py (Pipeline invocation and error handling)
+- src/response_schema.py (Adding unsupported errors)
+
+What was implemented:
+- **Capability Registry**: Created src/capability_registry.py containing explicitly typed enums (Capability, Intent) and the CAPABILITY_REGISTRY mappings that define valid execution boundaries and RBAC requirements.
+- **Deterministic Routing Engine**: Created src/capability_routing.py containing CapabilityRouter to reliably extract Intent (what user wants) and map it to Capability (what allowed feature executes it) without LLM intervention.
+- **Fail Closed Mechanism**: Explicitly handles UNSUPPORTED and boundary restriction failures by trapping execution prior to retrieving data or hitting the LLM.
+- **Pipeline Integration**: Replaced raw query routing in main.py RAGPipeline with authorize_and_route() and graceful safe responses.
+- **Security Hardening Tests**: Covered execution boundary restrictions, prompt injection probes (e.g. "ignore rules"), and intent ambiguity gracefully mapping to safe modes in tests/test_capability_routing.py.
+
+Files changed:
+- [NEW] src/capability_registry.py
+- [NEW] src/capability_routing.py
+- [NEW] tests/test_capability_registry.py
+- [NEW] tests/test_capability_routing.py
+- [NEW] docs/CAPABILITY_ROUTING.md
+- [MODIFY] src/main.py
+- [MODIFY] src/response_schema.py
+- [MODIFY] tests/test_pipeline_routes.py
+- [MODIFY] tests/test_00_authorized_retrieval.py (Isolated and fixed related to pipeline route changes and legacy metadata defaults).
+
+Tests executed:
+- tests/test_capability_routing.py
+- tests/test_capability_registry.py
+- tests/test_pipeline_routes.py
+- tests/test_00_authorized_retrieval.py
+- Full regression suite
+
+Test results:
+- All unit, integration, and security tests pass. Safe fallbacks are rigorously validated.
+
+Security verification:
+- LLM is entirely stripped of any routing decision authority.
+- Boundary overrides or execution escalation (e.g., citizen boundary attempting to launch a VISION_ASSESSMENT) are correctly blocked with safe fallback answers.

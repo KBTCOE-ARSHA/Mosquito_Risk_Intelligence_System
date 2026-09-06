@@ -174,6 +174,9 @@ ERROR_TEMPLATES = {
         "An unexpected error occurred while processing your request. "
         "Please try again."
     ),
+    "unsupported_capability": (
+        "I cannot perform that action or access that capability from this interface."
+    ),
 }
 
 
