@@ -44,7 +44,9 @@ for m_name in [
 sys.modules["langchain_community.vectorstores"].Chroma = type("Chroma", (), {"__init__": lambda *a, **kw: None})
 sys.modules["langchain_community.embeddings"].HuggingFaceEmbeddings = type("HFEmb", (), {"__init__": lambda *a, **kw: None})
 sys.modules["rank_bm25"].BM25Okapi = type("BM25", (), {"__init__": lambda *a, **kw: None})
-sys.modules["sentence_transformers"].CrossEncoder = type("CE", (), {"__init__": lambda *a, **kw: None})
+sys.modules["sentence_transformers"].CrossEncoder = type(
+    "CE", (), {"__init__": lambda *a, **kw: None, "predict": lambda self, pairs: [1.0] * len(pairs)}
+)
 
 from src.response_schema import (
     UnifiedResponse, SourceEntry, ResponseMetadata,

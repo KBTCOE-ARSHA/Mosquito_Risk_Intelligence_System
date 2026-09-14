@@ -1275,9 +1275,69 @@ class RAGPipeline:
         else:
             print(f"  [6/6] WARNING: Ollama not reachable at {self.llm.base_url}.")
 
+        # ── Capability Routing & Orchestration Layer (Task 5) ──
+        self._init_orchestrator()
+
         init_time = (time.time() - t0) * 1000
         print(f"\nPipeline initialized in {init_time:.0f} ms.")
         print("-" * 60)
+
+    def _init_orchestrator(self) -> None:
+        """Initialize deterministic router, orchestrator, and statically registered capability handlers."""
+        from src.capability_routing import CapabilityRouter
+        from src.capability_orchestrator import CapabilityOrchestrator
+        from src.capability_registry import Capability
+        from src.capability_handlers import (
+            SystemInfoHandler,
+            StructuredSQLHandler,
+            RAGHandler,
+            HybridHandler,
+        )
+
+        cap_router = getattr(self, "capability_router", None)
+        if cap_router is None:
+            cap_router = CapabilityRouter()
+            if hasattr(self, "system_intent_classifier"):
+                cap_router.system_intent_classifier = self.system_intent_classifier
+            self.capability_router = cap_router
+
+        self.orchestrator = CapabilityOrchestrator()
+        self.orchestrator.register_handler(
+            Capability.SYSTEM_INFO,
+            SystemInfoHandler(getattr(self, "system_response_generator", None)),
+        )
+        self.orchestrator.register_handler(
+            Capability.STRUCTURED_SQL,
+            StructuredSQLHandler(
+                structured_engine=getattr(self, "structured_engine", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
+        self.orchestrator.register_handler(
+            Capability.RAG,
+            RAGHandler(
+                hybrid_retriever=getattr(self, "hybrid_retriever", None),
+                reranker=getattr(self, "reranker", None),
+                parent_child=getattr(self, "parent_child", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
+        self.orchestrator.register_handler(
+            Capability.HYBRID_RAG_SQL,
+            HybridHandler(
+                structured_engine=getattr(self, "structured_engine", None),
+                hybrid_retriever=getattr(self, "hybrid_retriever", None),
+                reranker=getattr(self, "reranker", None),
+                parent_child=getattr(self, "parent_child", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
 
     def answer(
         self,
@@ -1318,414 +1378,75 @@ class RAGPipeline:
         # preserving existing public behavior.
         effective_user = user_context if user_context is not None else ANONYMOUS_USER
 
-        # ── Capability & Intent Routing ──
-        # Execute deterministic routing boundary
-        from src.capability_routing import CapabilityRouter
-        from src.capability_registry import Capability
-        
-        # Instantiate locally or use a cached one (for now instantiate locally is fine since it's cheap)
-        cap_router = getattr(self, "capability_router", None)
-        if cap_router is None:
-            self.capability_router = CapabilityRouter()
-            cap_router = self.capability_router
-            
-        routing_decision = cap_router.authorize_and_route(norm_obj, execution_boundary="citizen_ask")
-        
-        if routing_decision.capability == Capability.SYSTEM_INFO:
-            elapsed_ms = (time.time() - total_start) * 1000.0
-            formatted = self.system_response_generator.get_formatted_response(question, elapsed_ms=elapsed_ms)
-            formatted["metadata"]["request_id"] = req_id
-            # Keep intent_ms placeholder for compatibility
-            formatted["metadata"]["intent_ms"] = 0.0
-            formatted["metadata"]["language"] = lang
-            formatted["metadata"]["capability"] = routing_decision.capability.value
+        # ── Capability Routing & Orchestration Layer (Task 5) ──
+        if getattr(self, "orchestrator", None) is None or getattr(self, "capability_router", None) is None:
+            self._init_orchestrator()
 
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "normalized_question": normalized_q,
-                "intent": routing_decision.intent.value,
-                "route": "system",
-                "handler": "SystemResponseGenerator",
-                "retrieval_performed": False,
-                "latency_ms": formatted["metadata"]["total_ms"],
-                "final_response": formatted,
-            })
-            return formatted
-
-        if routing_decision.capability == Capability.UNSUPPORTED:
-            # Safe fallback for unsupported capabilities (like Vision or Operational from /ask)
-            response = UnifiedResponse.create_error(
-                error_type="unsupported_capability",
-                query=question,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route="unsupported",
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    language=lang,
-                ),
-            )
-            formatted = response.to_dict()
-            # Generic safe answer
-            formatted["answer"] = "I cannot perform that action or access that capability from this interface."
-            formatted["metadata"]["capability"] = routing_decision.capability.value
-            return formatted
-
-        route = "rag"
-        if routing_decision.capability == Capability.STRUCTURED_SQL:
-            route = "structured"
-        elif routing_decision.capability == Capability.HYBRID_RAG_SQL:
-            route = "hybrid"
-
-        sql = None
-        params = ()
-        if route in ("structured", "hybrid"):
-            try:
-                sql, params = map_sql_intent(norm_obj)
-            except StructuredIntentError as mapping_error:
-                response = UnifiedResponse.create_error(
-                    error_type="db_error",
-                    query=question,
-                    metadata=ResponseMetadata(
-                        request_id=req_id,
-                        route=route,
-                        total_ms=round((time.time() - total_start) * 1000, 2),
-                        language=lang,
-                    ),
-                )
-                formatted = response.to_dict()
-                formatted["answer"] = get_error_answer("db_error", lang)
-                write_log({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request_id": req_id,
-                    "question": question,
-                    "route": route,
-                    "semantic_validation_error": str(mapping_error),
-                    "final_response": formatted,
-                })
-                return formatted
-
-            is_semantically_valid, validation_error = validate_sql_intent(norm_obj, sql, params)
-            if not is_semantically_valid:
-                response = UnifiedResponse.create_error(
-                    error_type="db_error",
-                    query=question,
-                    metadata=ResponseMetadata(
-                        request_id=req_id,
-                        route=route,
-                        total_ms=round((time.time() - total_start) * 1000, 2),
-                        sql_query=sql,
-                        language=lang,
-                    ),
-                )
-                formatted = response.to_dict()
-                formatted["answer"] = get_error_answer("db_error", lang)
-                write_log({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request_id": req_id,
-                    "question": question,
-                    "route": route,
-                    "sql_query": sql,
-                    "semantic_validation_error": validation_error,
-                    "final_response": formatted,
-                })
-                return formatted
-
-        # ── Route 1: Structured DB Route ──
-        if route == "structured":
-            t0 = time.time()
-            sql_res = self.structured_engine.execute_structured_query(sql, params)
-            db_ms = (time.time() - t0) * 1000
-
-            raw_data = sql_res.get("data", [])
-            enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
-            data_str = json.dumps(enriched_data, indent=2)
-
-            # Build deterministic answer from validated DB records (zero LLM dependency)
-            deterministic_answer = _format_structured_answer(enriched_data, norm_obj, question)
-
-            prompt, _ = self.prompt_builder.build_structured(question, data_str, language=lang)
-
-            llm_result = self.llm.generate(prompt)
-            llm_ms = llm_result.get("latency_ms", 0.0)
-            if llm_result.get("success"):
-                llm_response = llm_result["response"]
-            else:
-                # Ollama down: the deterministic section already states the same DB facts
-                # in prose, so fall back to it rather than dumping raw JSON at the user.
-                llm_response = deterministic_answer or (
-                    f"Structured Surveillance Query Result:\n{data_str}"
-                )
-
-            # Ensure critical facts (entities + values) from DB are in the final answer
-            raw_response = _ensure_structured_facts(llm_response, deterministic_answer, enriched_data, norm_obj)
-
-            prompt_tokens = llm_result.get("prompt_tokens")
-            completion_tokens = llm_result.get("completion_tokens")
-            total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
-            cost_usd = self.cost_tracker.calculate_cost(llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens)
-
-            response = UnifiedResponse.create_structured(
-                answer=raw_response,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    model=llm_result.get("model", "structured_engine"),
-                    route="structured",
-                    latency_ms=round(llm_ms, 2),
-                    db_ms=round(db_ms, 2),
-                    llm_ms=round(llm_ms, 2),
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    total_tokens=total_tokens,
-                    cost_usd=cost_usd,
-                    sql_query=sql,
-                    language=lang,
-                ),
-                query=question,
-            )
-            formatted = response.to_dict()
-
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "route": route,
-                "prompt": prompt,
-                "raw_llm_response": raw_response,
-                "tokens": {
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": total_tokens,
-                },
-                "cost_usd": cost_usd,
-                "final_response": formatted,
-            })
-
-            return formatted
-
-        # ── Route 2 & 3: RAG or Hybrid Route ──
-        retrieval_start = time.time()
-        try:
-            if _retrieval_diagnostics is None:
-                hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
-                    top_k=15,
-                    fetch_k=20,
-                    user_context=effective_user,
-                )
-            else:
-                hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
-                    top_k=15,
-                    fetch_k=20,
-                    diagnostics=_retrieval_diagnostics,
-                    user_context=effective_user,
-                )
-        except RetrievalUnavailableError:
-            response = UnifiedResponse.create_error(
-                error_type="retrieval_failed",
-                query=question,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route=route,
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    language=lang,
-                ),
-            )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("retrieval_failed", lang)
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "route": route,
-                "retrieval_unavailable": True,
-                "final_response": formatted,
-            })
-            return formatted
-
-        # Phase 5.4.4 experiment: hybrid questions get an ADDITIONAL retrieval pass on
-        # their knowledge clause, and the two pools are unioned. The full-query pass above
-        # is unchanged and still runs first; nothing is replaced. Falls back to the single
-        # pass whenever no clear clause can be derived.
-        candidate_docs = [doc for doc, _, _ in hybrid_results]
-        rag_clause_used = None
-        if route == "hybrid":
-            rag_clause_used = _hybrid_rag_clause(search_q)
-        if rag_clause_used:
-            try:
-                clause_results = self.hybrid_retriever.search(
-                    query=rag_clause_used,
-                    top_k=15,
-                    fetch_k=20,
-                    user_context=effective_user,
-                )
-                candidate_docs = _union_candidates(
-                    candidate_docs, [doc for doc, _, _ in clause_results]
-                )
-            except RetrievalUnavailableError:
-                # The full-query pool already succeeded; keep it rather than failing.
-                pass
-
-        # Still the full query's own RRF top score: RRF scores are per-query and are
-        # never combined across passes.
-        top_rrf_score = round(float(hybrid_results[0][1]), 4) if hybrid_results else None
-        retrieval_ms = (time.time() - retrieval_start) * 1000
-
-        if _retrieval_diagnostics is None:
-            reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
-                candidate_docs=candidate_docs,
-                top_k=5,
-            )
-        else:
-            reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
-                candidate_docs=candidate_docs,
-                top_k=5,
-                diagnostics=_retrieval_diagnostics,
-            )
-        top_rerank_score = round(float(reranked_docs_scores[0][1]), 4) if reranked_docs_scores else None
-        reranked_docs = [doc for doc, _ in reranked_docs_scores]
-
-        if _retrieval_diagnostics is not None:
-            _retrieval_diagnostics["final"] = [
-                stage_entry(doc, rank)
-                for rank, doc in enumerate(reranked_docs, 1)
-            ]
-
-        expanded_docs = self.parent_child.expand_context(
-            retrieved_docs=reranked_docs, window_size=1
+        routing_decision = self.capability_router.authorize_and_route(
+            norm_obj, execution_boundary="citizen_ask"
         )
-        
-        # ── Phase 8B: Re-apply Authorization Filter ──
-        # ParentChildRetriever may pull in adjacent chunks that were not in the
-        # initial authorized pool. While they usually share the same document-level
-        # policy, we must strictly verify them before they enter the LLM context.
-        from src.access_policy import filter_authorized_documents
-        expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
 
-        db_ms = 0.0
-        deterministic_db_answer = None
-        if route == "hybrid":
-            t0 = time.time()
-            sql_res = self.structured_engine.execute_structured_query(sql, params)
-            db_ms = (time.time() - t0) * 1000
-            raw_data = sql_res.get("data", [])
-            enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
-            data_str = json.dumps(enriched_data, indent=2)
-            # Build deterministic answer for the structured portion
-            deterministic_db_answer = _format_structured_answer(enriched_data, norm_obj, question)
-            # Present the DB result prominently BEFORE the RAG chunks so the LLM cannot miss it
-            if deterministic_db_answer:
-                # The deterministic section already carries every exact value, so a large
-                # raw dump would only crowd the guidance chunks out of the prompt.
-                db_section = f"DATABASE RESULT (VERIFIED):\n{deterministic_db_answer}"
-                if len(enriched_data) <= MAX_LISTED_RECORDS:
-                    db_section += f"\n\nRaw data: {data_str}"
-            else:
-                db_section = f"DATABASE METRICS:\n{data_str}"
-            guidance_text = "\n---\n".join(d.page_content for d in expanded_docs)
-            prompt, _ = self.prompt_builder.build_structured(question, f"{db_section}\n\nRELEVANT GUIDANCE CHUNKS:\n{guidance_text}", language=lang)
-        else:
-            prompt, _ = self.prompt_builder.build(question=question, chunks=expanded_docs, language=lang)
+        from src.capability_contracts import CapabilityRequest
 
-        llm_result = self.llm.generate(prompt)
-        llm_ms = llm_result.get("latency_ms", 0.0)
-
-        if llm_result.get("success"):
-            raw_response = llm_result["response"]
-            # For hybrid route, validate structured facts are in the LLM answer
-            if route == "hybrid" and deterministic_db_answer:
-                raw_response = _ensure_structured_facts(raw_response, deterministic_db_answer, enriched_data if route == "hybrid" else [], norm_obj)
-        else:
-            chunk_texts = [d.page_content.strip() for d in expanded_docs[:3]]
-            fallback_rag = "Retrieved Technical Guidance:\n\n" + "\n\n---\n\n".join(f"[Chunk {i+1}] {t}" for i, t in enumerate(chunk_texts))
-            # For hybrid route, prepend the deterministic DB answer to the fallback
-            if route == "hybrid" and deterministic_db_answer:
-                raw_response = f"{deterministic_db_answer}\n\n{fallback_rag}"
-            else:
-                raw_response = fallback_rag
-
-        prompt_tokens = llm_result.get("prompt_tokens")
-        completion_tokens = llm_result.get("completion_tokens")
-        total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
-        cost_usd = self.cost_tracker.calculate_cost(llm_result.get("model", "unknown"), prompt_tokens, completion_tokens)
-
-        # ── Build deduplicated source entries ──
-        sources = []
-        seen_sources = set()
-        for doc in expanded_docs:
-            meta = doc.metadata or {}
-            doc_name = meta.get("source") or meta.get("doc_name") or "Unknown"
-            chunk_id = meta.get("chunk_id")
-            page = meta.get("page")
-            dedup_key = (doc_name, chunk_id)
-            if dedup_key not in seen_sources:
-                seen_sources.add(dedup_key)
-                sources.append(SourceEntry(
-                    document=doc_name,
-                    chunk_id=chunk_id,
-                    page=str(page) if page is not None else None,
-                ))
-
-        if route == "hybrid":
-            sources.append(SourceEntry(document="hotspots.db (SQLite)"))
-            if _retrieval_diagnostics is not None:
-                append_structured_source(_retrieval_diagnostics, "hotspots.db (SQLite)")
-
-        response_meta = ResponseMetadata(
-            request_id=req_id,
-            model=llm_result.get("model", "unknown"),
-            route=route,
-            latency_ms=round(llm_ms, 2),
-            retrieval_ms=round(retrieval_ms, 2),
-            rerank_ms=round(rerank_ms, 2),
-            db_ms=round(db_ms, 2),
-            llm_ms=round(llm_ms, 2),
-            total_ms=round((time.time() - total_start) * 1000, 2),
-            num_chunks_used=len(expanded_docs),
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-            cost_usd=cost_usd,
-            top_rrf_score=top_rrf_score,
-            top_rerank_score=top_rerank_score,
+        cap_request = CapabilityRequest(
+            capability=routing_decision.capability,
+            intent=routing_decision.intent,
+            user_context=effective_user,
+            raw_query=question,
+            search_query=search_q,
             language=lang,
+            request_id=req_id,
+            normalized_query=norm_obj,
+            diagnostics=_retrieval_diagnostics,
+            metadata={
+                "start_time": total_start,
+                "routing_decision": routing_decision,
+            },
         )
 
-        factory = UnifiedResponse.create_hybrid if route == "hybrid" else UnifiedResponse.create_rag
-        response = factory(
-            answer=raw_response,
-            sources=sources,
-            metadata=response_meta,
-            query=question,
-        )
-        formatted = response.to_dict()
+        cap_result = self.orchestrator.execute(cap_request)
+        payload = cap_result.response_payload
 
-        write_log({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "request_id": req_id,
-            "question": question,
-            "route": route,
-            "prompt": prompt,
-            "raw_llm_response": raw_response,
-            "tokens": {
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-            },
-            "cost_usd": cost_usd,
-            "retrieval_scores": {
-                "top_rrf_score": top_rrf_score,
-                "top_rerank_score": top_rerank_score,
-            },
-            "final_response": formatted,
-        })
+        # ── Task 8: Integration Boundary & Evidence Surface ──
+        # 1. Deterministic canonical capability exposure
+        payload["capability"] = cap_result.capability.value
 
-        return formatted
+        # 2. Server-side authorization-aware evidence filtering before crossing boundary
+        from src.auth import DataClassification, Role
+        from src.evidence import CapabilityExecutionContext, EvidenceCollection
+        from src.response_formatter import sanitize_answer_text
+
+        if cap_result.evidence:
+            exec_ctx = cap_request.metadata.get("execution_context")
+            if exec_ctx is None:
+                exec_ctx = CapabilityExecutionContext(
+                    request_id=req_id,
+                    capability=cap_result.capability,
+                    intent=routing_decision.intent,
+                    user_context=effective_user,
+                    policy_decision=None,
+                )
+            raw_collection = EvidenceCollection(
+                execution_context=exec_ctx,
+                evidence_items=cap_result.evidence,
+            )
+            # Map caller role to maximum allowed classification level
+            role_max = {
+                Role.COMMUNITY: DataClassification.PUBLIC,
+                Role.FIELD_WORKER: DataClassification.OPERATIONAL,
+                Role.ADMIN: DataClassification.AUTHORITATIVE,
+            }.get(getattr(effective_user, "role", Role.COMMUNITY), DataClassification.PUBLIC)
+
+            filtered_collection = raw_collection.filter_by_classification(role_max)
+            payload["evidence"] = [e.to_dict() for e in filtered_collection.evidence_items]
+        else:
+            payload["evidence"] = []
+
+        # 3. Clean backend answer text of internal fallback artifacts
+        if "answer" in payload:
+            payload["answer"] = sanitize_answer_text(payload["answer"])
+
+        return payload
 
     def answer_with_retrieval_diagnostics(
         self,

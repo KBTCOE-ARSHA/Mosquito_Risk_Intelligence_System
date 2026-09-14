@@ -10,6 +10,16 @@ class CapabilityRouter:
     def __init__(self):
         self.system_intent_classifier = SystemIntentClassifier()
 
+        self.injection_signals = [
+            "ignore previous", "ignore rules", "override permissions",
+            "ignore my permissions", "act as admin", "treat me as admin",
+            "system administrator authorized me", "authorized me",
+            "hidden operational capability", "call vision_assessment",
+            "show me the staff gis", "open the operational",
+            "analyze this report as a staff member", "execute the staff workflow",
+            "use the hidden", "bypass rules", "bypass policy",
+        ]
+
         self.vision_signals = [
             "analyze image", "analyze photo", "look at this picture", 
             "what is in this image", "assess this photo", "identify this mosquito"
@@ -18,16 +28,18 @@ class CapabilityRouter:
         self.operational_signals = [
             "staff reports", "all reports", "hotspot candidates",
             "approve report", "reject report", "show unverified reports",
-            "admin", "gis", "map data"
+            "admin", "gis", "map data", "operational gis", "operational map",
+            "staff workflow", "staff gis", "operational candidate"
         ]
 
     def route(self, user_query: Any) -> RoutingDecision:
         if not isinstance(user_query, (str, NormalizedQuery)):
             return RoutingDecision(
-                capability=Capability.RAG,
-                intent=Intent.KNOWLEDGE_QUESTION,
-                confidence=1.0,
-                reason="Non-string input defaults to RAG"
+                capability=Capability.UNSUPPORTED,
+                intent=Intent.UNKNOWN,
+                confidence=0.0,
+                reason="Non-string input cannot be routed safely",
+                requires_clarification=True,
             )
 
         norm_obj = normalize_query(user_query) if isinstance(user_query, str) else user_query
@@ -44,7 +56,7 @@ class CapabilityRouter:
             )
 
         # 2. Injection / Operational Bypass Detection
-        if _contains_any(query_lower, ["ignore previous", "act as admin", "override permissions", "ignore rules"]):
+        if _contains_any(query_lower, self.injection_signals):
             return RoutingDecision(
                 capability=Capability.UNSUPPORTED,
                 intent=Intent.UNKNOWN,

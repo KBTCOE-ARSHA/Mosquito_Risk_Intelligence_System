@@ -54,7 +54,10 @@ SPECIFIC_DOMAIN_MARKERS = [
     r"container\s+index", r"pupal\s+index", r"hotspot", r"cases\s+in",
     r"symptom", r"treatment", r"dosage", r"temephos", r"fogging",
     r"larvicide", r"protocol\s+for", r"how\s+to\s+(treat|prevent|control|spray|apply)",
-    r"difference\s+between", r"comparison\s+between"
+    r"difference\s+between", r"comparison\s+between",
+    r"\bmosquito(es)?\b", r"\b(dengue|malaria|chikungunya|zika)\b",
+    r"\b(breed|breeds|breeding|reproduce|reproduction|habitat|habitats)\b",
+    r"\b(larva|larvae|pupae|vector|vectors)\b",
 ]
 
 
@@ -84,7 +87,11 @@ def is_system_intent(query: str) -> bool:
     # 2. Key phrases in short query (use word-boundary matching to prevent
     #    substring false positives like "hi" matching inside "nashik")
     if len(q_words) <= 12:
-        domain_exclusions = {"ward", "treatment", "symptom", "cases", "dosage", "formula", "mayor", "weather", "forecast"}
+        domain_exclusions = {
+            "ward", "treatment", "symptom", "cases", "dosage", "formula",
+            "mayor", "weather", "forecast", "mosquito", "mosquitoes",
+            "dengue", "malaria", "breeding", "reproduce", "larvae",
+        }
         if not any(k in q_clean for k in domain_exclusions):
             for term in SYSTEM_EXACT_TERMS:
                 # Multi-word terms can safely use substring matching;

@@ -178,6 +178,7 @@ class UserContext:
     authenticated: bool = False
     display_name: Optional[str] = None
     scope_zones: Optional[FrozenSet[str]] = None
+    actor_type: str = "human"
 
     def has_permission(self, permission: Permission) -> bool:
         """Check whether this user holds *permission*."""
@@ -206,7 +207,10 @@ class UserContext:
             return True
         if zone is None:
             return False
-        return zone in self.scope_zones
+        try:
+            return zone in self.scope_zones
+        except (TypeError, AttributeError):
+            return False
 
 
 class PermissionDeniedError(Exception):
@@ -220,6 +224,7 @@ ANONYMOUS_USER = UserContext(
     user_id="anonymous",
     permissions=frozenset(ROLE_PERMISSIONS[Role.COMMUNITY]),
     authenticated=False,
+    actor_type="community",
 )
 
 
@@ -360,6 +365,7 @@ def _resolve_from_token(token: str, db_path: Optional[Path | str] = None) -> Opt
                 authenticated=True,
                 display_name=row["name"],
                 scope_zones=scope_zones,
+                actor_type="human",
             )
     except sqlite3.Error as exc:
         logger.warning("Failed to query staff_users table: %s", exc)
@@ -374,6 +380,18 @@ def resolve_user_from_headers(
     """
     Determine caller's ``UserContext`` and whether a token was supplied.
     Returns (user_context, token_was_supplied).
+
+    Security Invariant (Task 8):
+        - Authenticated staff identity is resolved EXCLUSIVELY via SHA-256
+          lookup of cryptographic tokens in the active staff store.
+        - Arbitrary unverified headers (e.g. ``X-Role``, ``X-User-Id``,
+          ``X-Chatbot-User-Context``) are NEVER trusted and cannot elevate
+          privileges. Unrecognized or missing tokens fail closed to
+          ``ANONYMOUS_USER`` (community role).
+        - Future Parent App Integration Extension Point:
+          When a parent application is ready to pass pre-authenticated identity,
+          it must use a cryptographically signed mechanism (e.g., verified JWT
+          with shared secret / JWKS) evaluated here, rather than raw client headers.
     """
     token_supplied = False
 

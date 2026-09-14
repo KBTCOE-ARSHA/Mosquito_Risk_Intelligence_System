@@ -67,7 +67,7 @@ CAPABILITY_REGISTRY = {
     ),
     Capability.CITIZEN_REPORT: CapabilityDefinition(
         name=Capability.CITIZEN_REPORT,
-        description="Submission and management of citizen reports",
+        description="Submission of citizen field reports (report review/verification requires staff auth)",
         execution_boundary="report_workflow",
         is_public=True,
         requires_staff_auth=False 

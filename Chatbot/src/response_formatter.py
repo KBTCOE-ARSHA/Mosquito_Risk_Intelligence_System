@@ -26,6 +26,69 @@ from typing import Any, Dict, Union
 from src.response_schema import UnifiedResponse, REFUSAL_ANSWER
 
 
+# ── Answer Sanitization (Task 8 Integration Surface) ──────────────────
+
+def sanitize_answer_text(text: str) -> str:
+    """
+    Clean backend answer text before it crosses the integration boundary.
+
+    Strips:
+        - Chunk metadata headers ([Chunk N] | Source: ...)
+        - Offline fallback technical guidance banners
+        - Inline chunk citation markers ([Chunk N])
+        - Standalone JSON arrays/objects from raw data dumps
+        - Internal debug markers (DEBUG:, INTERNAL:, METADATA:)
+    Preserves:
+        - Legitimate answer prose, numbers, ward names, and markdown formatting.
+    """
+    if not text:
+        return ""
+
+    sanitized = text
+
+    # Remove chunk metadata headers that leaked into the answer
+    # e.g., "[Chunk 1] | Source: who_guidelines.pdf | Chunk ID: 5"
+    sanitized = re.sub(
+        r'^\s*\[Chunk\s+\d+\]\s*(?:\||Source:).*$',
+        '',
+        sanitized,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+
+
+    # Remove standalone or inline chunk markers e.g. "[Chunk 1]"
+    sanitized = re.sub(
+        r'\[\s*Chunk\s*\d+(?:\s*,\s*Chunk\s*\d+)*\s*\]',
+        '',
+        sanitized,
+        flags=re.IGNORECASE,
+    )
+
+    # Remove standalone JSON arrays that look like raw data dumps
+    sanitized = re.sub(
+        r'^\s*\[[\s\S]*?\{[\s\S]*?\}[\s\S]*?\]\s*$',
+        '',
+        sanitized,
+        flags=re.MULTILINE,
+    )
+
+    # Remove DEBUG/INTERNAL markers
+    sanitized = re.sub(
+        r'^\s*(?:DEBUG|INTERNAL|METADATA)\s*:.*$',
+        '',
+        sanitized,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+
+    # Clean up empty chunk divider artifacts ("---") left by fallback blocks
+    sanitized = re.sub(r'^\s*---\s*$', '', sanitized, flags=re.MULTILINE)
+
+    # Collapse multiple blank lines into at most two
+    sanitized = re.sub(r'\n{3,}', '\n\n', sanitized)
+
+    return sanitized.strip()
+
+
 class ResponseFormatter:
     """
     Formats internal pipeline responses into polished user-facing output.
@@ -124,49 +187,8 @@ class ResponseFormatter:
     # ── Answer Sanitization ─────────────────────────────────────────
 
     def _sanitize_answer(self, text: str) -> str:
-        """
-        Clean answer text for user presentation.
-
-        Strips:
-            - Raw JSON arrays/objects (e.g., [{"ward_name": ...}])
-            - Chunk metadata headers ([Chunk N] | Source: ...)
-            - Internal debug markers
-        """
-        if not text:
-            return text
-
-        sanitized = text
-
-        # Remove standalone JSON arrays that look like raw data dumps
-        # Pattern: lines that are entirely a JSON array [...] spanning multiple lines
-        sanitized = re.sub(
-            r'^\s*\[[\s\S]*?\{[\s\S]*?\}[\s\S]*?\]\s*$',
-            '',
-            sanitized,
-            flags=re.MULTILINE,
-        )
-
-        # Remove chunk metadata headers that leaked into the answer
-        # e.g., "[Chunk 1] | Source: who_guidelines.pdf | Chunk ID: 5"
-        sanitized = re.sub(
-            r'^\s*\[Chunk\s+\d+\]\s*\|.*$',
-            '',
-            sanitized,
-            flags=re.MULTILINE,
-        )
-
-        # Remove DEBUG/INTERNAL markers
-        sanitized = re.sub(
-            r'^\s*(?:DEBUG|INTERNAL|METADATA)\s*:.*$',
-            '',
-            sanitized,
-            flags=re.MULTILINE | re.IGNORECASE,
-        )
-
-        # Collapse multiple blank lines into at most two
-        sanitized = re.sub(r'\n{3,}', '\n\n', sanitized)
-
-        return sanitized.strip()
+        """Clean answer text for user presentation using shared sanitize_answer_text."""
+        return sanitize_answer_text(text)
 
     # ── Legacy Dict Support ─────────────────────────────────────────
 

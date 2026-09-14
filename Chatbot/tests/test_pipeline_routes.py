@@ -51,7 +51,9 @@ sys.modules["langchain_community.embeddings"].HuggingFaceEmbeddings = type("HFEm
 sys.modules["rank_bm25"].BM25Okapi = type("BM25", (), {"__init__": lambda *a, **kw: None})
 
 # CrossEncoder
-sys.modules["sentence_transformers"].CrossEncoder = type("CE", (), {"__init__": lambda *a, **kw: None})
+sys.modules["sentence_transformers"].CrossEncoder = type(
+    "CE", (), {"__init__": lambda *a, **kw: None, "predict": lambda self, pairs: [1.0] * len(pairs)}
+)
 
 # requests (for llm.py)
 if "requests" not in sys.modules:

@@ -26,48 +26,92 @@ The Mosquito RAG system is a self-contained feature module designed to be integr
 The primary entry point for chat is the `/ask` endpoint.
 
 ### 2.1 Chat Entry Point: `POST /ask`
-**CURRENT IMPLEMENTATION**
+**STABLE INTEGRATION CONTRACT (Task 8 Verified)**
 
 **Request Schema:**
 ```json
 {
-  "question": "str (required)",
-  "language": "str (optional, defaults to 'auto')",
-  "request_id": "str (optional, client-supplied UUID)"
+  "question": "str (required, non-empty)",
+  "language": "str (optional, 'auto', 'en', 'mr', 'hi', default: 'auto')",
+  "request_id": "str (optional, client-supplied UUID for end-to-end tracing)"
 }
 ```
-*PLANNED:* `session_id`, `context` (for authentication binding from parent).
 
 **Response Schema:**
 ```json
 {
-  "answer": "str",
+  "answer": "str (sanitized user-facing text answer)",
   "sources": [
     {
-      "source": "str",
-      "content": "str",
-      "score": "float"
+      "document": "str",
+      "chunk_id": "int (optional)",
+      "page": "str (optional)"
     }
   ],
   "metadata": {
     "request_id": "str",
-    "route": "str (e.g., 'rag', 'structured', 'hybrid')",
+    "route": "str ('rag', 'structured', 'hybrid', 'system')",
     "total_ms": "float",
     "language": "str",
-    "cost_usd": "float"
-  }
+    "cost_usd": "float (optional)",
+    "data_provenance": "str (top-level provenance label)"
+  },
+  "capability": "str (canonical capability: 'RAG', 'STRUCTURED_SQL', 'HYBRID_RAG_SQL', 'SYSTEM_INFO')",
+  "evidence": [
+    {
+      "evidence_type": "str ('document_chunk', 'structured_query_result', 'system_metadata', 'ai_assessment', etc.)",
+      "source_id": "str (unique source identifier: document ID, 'hotspots.db', etc.)",
+      "source_kind": "str ('reference_document', 'synthetic_demo', 'system_metadata', 'derived_ai_assessment', 'citizen_report')",
+      "verification_status": "str ('authoritative', 'synthetic', 'unverified', 'pending_verification', 'human_verified')",
+      "classification": "str ('public', 'operational', 'sensitive', 'authoritative')",
+      "is_model_generated": "bool (true for LLM synthesis, false for authoritative evidence)",
+      "confidence": "str (optional)",
+      "summary": "str (optional, human-readable summary)",
+      "metadata": "object (optional capability-specific details)"
+    }
+  ]
 }
 ```
-*PLANNED:* `capability`, `warnings`, `structured_data` flags.
 
-### 2.2 Capabilities Registry
-- **RAG [VERIFIED, CURRENT]**: General QA, entomological biology guidelines. Triggered automatically via `query_router.py`.
-- **Structured Data [VERIFIED, CURRENT]**: DB queries on ward numbers, hotspot statistics. Triggered automatically via data markers.
-- **Vision [VERIFIED, CURRENT]**: Analyzes citizen-uploaded photos at `POST /reports`.
-- **Citizen Reports [VERIFIED, CURRENT]**: `POST /reports` for citizen submissions.
-- **Human Verification [VERIFIED, CURRENT]**: `PATCH /reports/{report_id}` for authorized staff verification.
-- **Hotspot Candidates [VERIFIED, CURRENT]**: Propose and review hotspot candidates.
-- **Operational GIS [VERIFIED, CURRENT]**: Returns staff-only map candidates joined dynamically.
+### 2.2 Provenance Semantics & Distinctions
+The evidence contract preserves strict semantic boundaries:
+- **SYNTHETIC ≠ OFFICIAL**: Structured surveillance figures from `hotspots.db` are synthetic demo data, not NMC municipal surveillance.
+- **REFERENCE_DOCUMENT ≠ SYNTHETIC_DEMO**: Guideline literature (WHO, NVBDCP) is distinguished from numerical surveillance tables.
+- **AI_GENERATED ≠ HUMAN_VERIFIED**: Model-generated synthesis is always tagged `is_model_generated=True` and `DERIVED_AI_ASSESSMENT`. It cannot masquerade as authoritative evidence.
+- **CITIZEN_REPORT ≠ OFFICIAL_SURVEILLANCE**: Citizen field submissions are unverified inputs and strictly segregated from authoritative records.
+
+### 2.3 Evidence Security & Authorization-Aware Filtering
+Evidence is filtered on the server side **before** crossing the HTTP boundary:
+- **Community caller (unauthenticated / anonymous)**: Receives only `PUBLIC` evidence items. All `OPERATIONAL`, `SENSITIVE`, and `AUTHORITATIVE` items are stripped.
+- **Staff caller (authenticated)**: Receives evidence up to their verified role classification (`OPERATIONAL` for field workers, `AUTHORITATIVE` for administrators).
+- **UNKNOWN classification**: Always fails closed and is never emitted to any caller.
+
+### 2.4 Error Handling Contract
+- `400 Bad Request`: Empty or whitespace-only question.
+- `401 Unauthorized`: Explicitly provided invalid authorization token (fails closed; never falls back silently).
+- `404 Not Found`: Resource out-of-scope or non-existent (non-enumerating).
+- `422 Unprocessable Entity`: Input validation failure.
+- `503 Service Unavailable`: Upstream retrieval index unreachable (fail-closed, credential-safe error payload).
+
+### 2.5 Implementation Opacity Invariant
+External consumers and parent applications **MUST NOT** bind to or rely on internal implementation technologies:
+- Vector store engine (`Pinecone`, `Chroma`)
+- Sparse retrieval algorithms (`BM25Okapi`, `RRF`)
+- Cross-encoder rerankers (`ms-marco-MiniLM-L-6-v2`)
+- Local inference servers (`Ollama`)
+- Local database file paths and schema structures (`hotspots.db`, `reports.db`, `operations.db`)
+- Internal model names or checkpoint tags
+
+### 2.6 Capabilities Registry
+- **RAG [CONVERSATIONAL, VERIFIED]**: Guideline QA. Emits `document_chunk` evidence with `reference_document` source kind.
+- **Structured Data [CONVERSATIONAL, VERIFIED]**: Surveillance DB queries. Emits `structured_query_result` with `synthetic_demo` source kind.
+- **Hybrid RAG + SQL [CONVERSATIONAL, VERIFIED]**: Multi-source synthesis. Emits both RAG document chunks and structured query evidence distinctly.
+- **System Info [CONVERSATIONAL, VERIFIED]**: Capability identity metadata. Deterministic, `is_model_generated=False`.
+- **Citizen Reports [WORKFLOW ONLY]**: Field report submission via `POST /reports`.
+- **Vision Assessment [WORKFLOW ONLY]**: Visual screening via `POST /reports` (`pending_verification`).
+- **Human Verification [WORKFLOW ONLY]**: Staff verification via `PATCH /reports/{id}`.
+- **Hotspot Candidates [WORKFLOW ONLY]**: Operational candidate proposal via `POST /hotspot-candidates`.
+- **Operational GIS [WORKFLOW ONLY]**: Staff spatial mapping via `GET /operational/hotspot-candidates/gis`.
 
 ## 3. Authorization Boundary
 

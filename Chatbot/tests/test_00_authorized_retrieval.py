@@ -6,11 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import sys
+from unittest.mock import MagicMock
 for mod in list(sys.modules.keys()):
     if mod.startswith("src.") or mod in ["langchain", "langchain_community", "chromadb", "pinecone", "sentence_transformers", "rank_bm25"]:
-        # Only delete mocks to avoid breaking real loaded modules?
-        # Actually, let's just delete the mocks explicitly injected by other tests
-        if hasattr(sys.modules[mod], "MagicMock") or "mock" in str(type(sys.modules[mod])).lower():
+        if isinstance(sys.modules[mod], MagicMock):
             del sys.modules[mod]
 
 from src.api import app
@@ -23,8 +22,9 @@ client = TestClient(app)
 def setup_test_db(tmp_path, monkeypatch):
     import src.reports
     import src.vectorstore
-    from unittest.mock import MagicMock
+    import src.api
     monkeypatch.setattr(src.reports, "REPORTS_DB_PATH", tmp_path / "reports.db")
+    monkeypatch.setattr(src.api, "_pipeline", None)
     
     mock_embeddings = MagicMock()
     mock_embeddings.embed_query.return_value = [0.1] * 384
