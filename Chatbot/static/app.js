@@ -21,6 +21,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const conversationList = document.getElementById("conversationList");
   const clearHistoryBtn = document.getElementById("clearHistoryBtn");
 
+  // DOM Elements — Sovereignty Proof Panel
+  const sovereigntyPanel = document.getElementById("sovereigntyPanel");
+  const sovereigntyToggleBtn = document.getElementById("sovereigntyToggleBtn");
+  const sovereigntyCloseBtn = document.getElementById("sovereigntyCloseBtn");
+  const sovereigntyBackdrop = document.getElementById("sovereigntyBackdrop");
+
   // DOM Elements — Roles
   const currentRoleBadge = document.getElementById("currentRoleBadge");
   const roleSwitchBtn = document.getElementById("roleSwitchBtn");
@@ -187,6 +193,21 @@ document.addEventListener("DOMContentLoaded", () => {
   if (sidebarToggleBtn) sidebarToggleBtn.addEventListener("click", openSidebar);
   if (sidebarCloseBtn) sidebarCloseBtn.addEventListener("click", closeSidebar);
   if (sidebarBackdrop) sidebarBackdrop.addEventListener("click", closeSidebar);
+
+  // ── 2b. Sovereignty Panel Toggle ──
+  function openSovereigntyPanel() {
+    if (sovereigntyPanel) sovereigntyPanel.classList.add("open");
+    if (sovereigntyBackdrop) sovereigntyBackdrop.classList.remove("hidden");
+  }
+
+  function closeSovereigntyPanel() {
+    if (sovereigntyPanel) sovereigntyPanel.classList.remove("open");
+    if (sovereigntyBackdrop) sovereigntyBackdrop.classList.add("hidden");
+  }
+
+  if (sovereigntyToggleBtn) sovereigntyToggleBtn.addEventListener("click", openSovereigntyPanel);
+  if (sovereigntyCloseBtn) sovereigntyCloseBtn.addEventListener("click", closeSovereigntyPanel);
+  if (sovereigntyBackdrop) sovereigntyBackdrop.addEventListener("click", closeSovereigntyPanel);
 
   // ── 3. Role-Based Navigation & Management ──
   function updateRoleUI() {
@@ -1445,10 +1466,35 @@ document.addEventListener("DOMContentLoaded", () => {
       ? `<div class="demo-note"><span class="route-pill structured">Demo data</span><span>${escapeHtml(note)}</span></div>`
       : "";
 
+    let evidenceHTML = "";
+    if (data && Array.isArray(data.sources) && data.sources.length > 0) {
+      const cleanList = data.sources
+        .map((s) => {
+          if (typeof s === "string") return s.trim();
+          if (s && s.title) return String(s.title).trim();
+          if (s && s.source) return String(s.source).trim();
+          return "";
+        })
+        .filter((s) => s.length > 0 && !s.includes("\\") && !s.includes("/") && !s.toLowerCase().includes("chunk"));
+
+      if (cleanList.length > 0) {
+        const uniqueItems = Array.from(new Set(cleanList)).slice(0, 5);
+        evidenceHTML = `
+          <details class="evidence-details">
+            <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+            <ul class="evidence-list">
+              ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
+            </ul>
+          </details>
+        `;
+      }
+    }
+
     row.innerHTML = `
       <div class="msg-bubble">
         ${demoHTML}
         <div class="formatted-answer">${formattedAnswer}</div>
+        ${evidenceHTML}
       </div>
     `;
 

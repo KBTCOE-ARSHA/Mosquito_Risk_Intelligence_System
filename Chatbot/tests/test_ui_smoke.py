@@ -7,34 +7,19 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-mock_main = MagicMock()
+from fastapi.testclient import TestClient
+from src.api import app
+import src.api as api_mod
+
+# Provide a temporary dummy pipeline so that smoke checks don't spin up heavy models
+_orig_pipeline = api_mod._pipeline
 mock_pipeline = MagicMock()
 mock_pipeline.answer.return_value = {
     "answer": "Test answer",
     "sources": [],
     "metadata": {"route": "rag", "model": "test"},
 }
-mock_main.RAGPipeline.return_value = mock_pipeline
-sys.modules["src.main"] = mock_main
-
-for mod in [
-    "src.llm", "src.vectorstore",
-    "langchain", "langchain_community", "chromadb", "pinecone",
-    "sentence_transformers", "rank_bm25",
-]:
-    sys.modules.setdefault(mod, MagicMock())
-
-# Stub only a mock this module installed itself. Another test module may already
-# have imported the real src.vectorstore, and mutating that module would leak a
-# fake Pinecone key into every later test in the session.
-_vectorstore = sys.modules["src.vectorstore"]
-if isinstance(_vectorstore, MagicMock):
-    _vectorstore.PINECONE_API_KEY = "fake"
-    _vectorstore.PINECONE_INDEX_NAME = "fake-index"
-    _vectorstore.get_vectorstore = MagicMock()
-
-from fastapi.testclient import TestClient
-from src.api import app  # noqa: E402
+api_mod._pipeline = mock_pipeline
 
 client = TestClient(app, raise_server_exceptions=False)
 passed = 0
@@ -167,5 +152,6 @@ check("/ask rejects missing field (422)", r.status_code == 422, str(r.status_cod
 print()
 print(f"{'=' * 50}")
 print(f"Results: {passed} PASSED, {failed} FAILED")
+api_mod._pipeline = _orig_pipeline
 if failed > 0:
     sys.exit(1)

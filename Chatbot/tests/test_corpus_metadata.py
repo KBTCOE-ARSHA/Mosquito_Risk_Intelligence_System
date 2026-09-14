@@ -48,8 +48,8 @@ def test_governed_document_from_legacy_metadata():
     assert doc.title == "1.2 Pathogenesis"
     assert doc.source == "raw/docs/WHO_Dengue_Guidelines.pdf"
     assert doc.source_type == SourceType.REFERENCE_DOCUMENT
-    assert doc.classification == DataClassification.PUBLIC
-    assert "community" in doc.access_policy.allowed_roles
+    assert doc.classification == DataClassification.UNKNOWN
+    assert len(doc.access_policy.allowed_roles) == 0
     assert doc.lifecycle_status == DocumentLifecycleStatus.ACTIVE
     assert doc.indexing_status == IndexingStatus.INDEXED
 
@@ -84,7 +84,7 @@ def test_legacy_fallback_unknown_source():
     
     assert doc.source == "unknown_source"
     assert doc.title == "unknown_source"  # Because section and doc_name fallback to source
-    assert doc.classification == DataClassification.PUBLIC
+    assert doc.classification == DataClassification.UNKNOWN
     assert doc.source_type == SourceType.REFERENCE_DOCUMENT
 
 def test_governed_document_validation_failure():

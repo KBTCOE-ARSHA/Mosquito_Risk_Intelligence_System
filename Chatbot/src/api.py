@@ -81,6 +81,16 @@ from src.auth import (
     is_staff_configured,
     resolve_user_from_headers,
 )
+from src.policy_engine import (
+    GovernanceBoundary,
+    PolicyAction,
+    PolicyDenyReason,
+    PolicyEngine,
+    PolicyEnforcementError,
+    ResourceTarget,
+    ResourceType,
+    get_policy_engine,
+)
 from src.db import get_official_hotspots_data
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
 from src.llm import OllamaLLM
@@ -124,6 +134,8 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[dict[str, Any]]
     metadata: dict[str, Any]
+    capability: Optional[str] = Field(None, description="Deterministic canonical capability executed")
+    evidence: Optional[list[dict[str, Any]]] = Field(None, description="Authorization-filtered structured evidence items")
 
 
 class OfficialHotspotItem(BaseModel):
@@ -199,7 +211,7 @@ def _canonical_api_error(
     request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return the public, credential-safe error shape used by pipeline routes."""
-    return UnifiedResponse.create_error(
+    err = UnifiedResponse.create_error(
         error_type=error_type,
         query=question,
         metadata=ResponseMetadata(
@@ -208,6 +220,9 @@ def _canonical_api_error(
             total_ms=round((time.time() - started_at) * 1000, 2),
         ),
     ).to_dict()
+    err["capability"] = "UNSUPPORTED"
+    err["evidence"] = []
+    return err
 
 
 def _check_retrieval() -> Dict[str, Any]:
@@ -368,15 +383,22 @@ def _require_candidate_permission(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
-    """Enforce an explicit candidate action plus operational/source-report access."""
+    """Enforce an explicit candidate action plus operational/source-report access via PolicyEngine."""
     user = _require_staff_permission(permission, authorization, legacy_token)
-    if not user.can_access_classification(DataClassification.OPERATIONAL):
+    policy = get_policy_engine()
+    action_map = {
+        Permission.VIEW_HOTSPOT_CANDIDATES: PolicyAction.READ_HOTSPOT_CANDIDATE,
+        Permission.CREATE_HOTSPOT_CANDIDATE: PolicyAction.CREATE_HOTSPOT_CANDIDATE,
+        Permission.REVIEW_HOTSPOT_CANDIDATE: PolicyAction.REVIEW_HOTSPOT_CANDIDATE,
+    }
+    action = action_map.get(permission, PolicyAction.READ_HOTSPOT_CANDIDATE)
+    decision = policy.evaluate_resource(user, action)
+    if not decision.is_allowed:
+        if decision.deny_reason == PolicyDenyReason.INSUFFICIENT_CLASSIFICATION:
+            raise HTTPException(status_code=403, detail="Operational candidate access is not permitted.")
+        if decision.deny_reason == PolicyDenyReason.MISSING_PERMISSION:
+            raise HTTPException(status_code=403, detail="Source report access is not permitted.")
         raise HTTPException(status_code=403, detail="Operational candidate access is not permitted.")
-    # Current demo policy has no jurisdiction/object scope. Requiring report-view
-    # permission makes the source-report boundary explicit and is ready for a
-    # future source-object authorization predicate.
-    if not user.has_permission(Permission.VIEW_REPORTS):
-        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
     return user
 
 
@@ -406,10 +428,14 @@ def require_operational_gis(
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     user = _require_staff_permission(Permission.VIEW_OPERATIONAL_GIS, authorization, legacy_token)
-    if not user.can_access_classification(DataClassification.OPERATIONAL):
+    policy = get_policy_engine()
+    decision = policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS)
+    if not decision.is_allowed:
+        if decision.deny_reason == PolicyDenyReason.INSUFFICIENT_CLASSIFICATION:
+            raise HTTPException(status_code=403, detail="Operational GIS access is not permitted.")
+        if decision.deny_reason == PolicyDenyReason.MISSING_PERMISSION:
+            raise HTTPException(status_code=403, detail="Source report access is not permitted.")
         raise HTTPException(status_code=403, detail="Operational GIS access is not permitted.")
-    if not user.has_permission(Permission.VIEW_REPORTS):
-        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
     return user
 
 
@@ -535,7 +561,7 @@ async def health(response: Response) -> Dict[str, Any]:
     return await health_ready(response)
 
 
-@app.post("/ask", response_model=AskResponse)
+@app.post("/ask", response_model=AskResponse, response_model_exclude_none=True)
 async def ask(
     request: AskRequest,
     response: Response,
@@ -649,7 +675,16 @@ async def get_report_image(
 ) -> FileResponse:
     """Serve a report image only after staff authorization and scope check."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report image not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.REPORT_IMAGE,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT_IMAGE, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report image not found.")
     image_path = get_report_image_path(report_id)
     if image_path is None:
@@ -670,7 +705,16 @@ async def update_report(
 ) -> Dict[str, Any]:
     """Update a citizen report verification state as an authorized staff role within scope."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.VERIFY_REPORT, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report ID not found.")
     try:
         updated = update_report_status(report_id, update.status, update.admin_notes, verified_by=user.user_id)
@@ -690,7 +734,16 @@ async def get_report_events(
 ) -> Dict[str, Any]:
     """Return the append-only audit trail for a citizen report (staff only, within scope)."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.REPORT_EVENT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT_EVENTS, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report ID not found.")
     events = list_report_events(report_id)
     if not events:
@@ -712,7 +765,15 @@ def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict
         # example, dismissed), but its source row must still exist.
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     source_zone = source_report_zone(candidate["source_report_id"])
-    if not user.is_in_scope(source_zone):
+    target = ResourceTarget(
+        resource_type=ResourceType.HOTSPOT_CANDIDATE,
+        resource_id=candidate_id,
+        zone=source_zone,
+        classification=DataClassification.OPERATIONAL,
+        source_status=current_source_status,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     candidate["current_source_report_status"] = current_source_status
     return candidate
@@ -726,7 +787,17 @@ async def create_hotspot_candidate(
     """Manually propose operational review for a currently verified citizen report within scope."""
     source_zone = source_report_zone(request.source_report_id)
     source_status = source_report_status(request.source_report_id)
-    if source_status is not None and not user.is_in_scope(source_zone):
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=request.source_report_id,
+        zone=source_zone,
+        classification=DataClassification.OPERATIONAL,
+        source_status=source_status,
+    )
+    if source_status is None:
+        raise HTTPException(status_code=404, detail="Source report not found.")
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Source report not found.")
     try:
         candidate = create_candidate(
@@ -751,11 +822,19 @@ async def get_hotspot_candidates(
 ) -> Dict[str, Any]:
     """List candidate metadata for staff permitted to access operational data within scope."""
     candidates = []
+    policy = get_policy_engine()
     for candidate in list_candidates(limit=limit):
         current_source_status = source_report_status(candidate["source_report_id"])
         if current_source_status is not None:
             source_zone = source_report_zone(candidate["source_report_id"])
-            if user.is_in_scope(source_zone):
+            target = ResourceTarget(
+                resource_type=ResourceType.HOTSPOT_CANDIDATE,
+                resource_id=candidate["candidate_id"],
+                zone=source_zone,
+                classification=DataClassification.OPERATIONAL,
+                source_status=current_source_status,
+            )
+            if policy.evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target).is_allowed:
                 candidate["current_source_report_status"] = current_source_status
                 candidates.append(candidate)
     return {"candidates": candidates, "count": len(candidates)}
@@ -835,9 +914,16 @@ async def get_operational_hotspot_candidates_gis(
     """
     raw_candidates = list_candidates_gis(limit=limit, status_filter=status)
     candidates = []
+    policy = get_policy_engine()
     for c in raw_candidates:
         detected_zone = c.get("detected_zone")
-        if not user.is_in_scope(detected_zone):
+        target = ResourceTarget(
+            resource_type=ResourceType.OPERATIONAL_GIS,
+            resource_id=c.get("candidate_id"),
+            zone=detected_zone,
+            classification=DataClassification.OPERATIONAL,
+        )
+        if not policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS, target).is_allowed:
             continue
         if zone is not None and detected_zone != zone:
             continue

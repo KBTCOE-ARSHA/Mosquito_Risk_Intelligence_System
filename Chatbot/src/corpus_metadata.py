@@ -106,9 +106,23 @@ class GovernedDocument(BaseModel):
         doc_name = metadata.get("doc_name", source_val)
         stable_id = hashlib.sha256(doc_name.encode("utf-8")).hexdigest()[:16]
         
-        # Determine classification. Legacy documents are assumed PUBLIC reference guidelines
-        classification = DataClassification.PUBLIC
-        
+        # Determine classification. Legacy documents missing explicit metadata must not be implicitly trusted.
+        try:
+            classification = DataClassification(metadata.get("classification", DataClassification.UNKNOWN.value))
+        except ValueError:
+            classification = DataClassification.UNKNOWN
+            
+        allowed_roles_val = metadata.get("allowed_roles", [])
+        if isinstance(allowed_roles_val, str):
+            allowed_roles = [r.strip() for r in allowed_roles_val.split(",") if r.strip()]
+        else:
+            allowed_roles = list(allowed_roles_val)
+            
+        # For legacy data missing explicit roles, fail closed.
+        if "classification" not in metadata and not allowed_roles:
+            classification = DataClassification.UNKNOWN
+            allowed_roles = []
+            
         # Reconstruct source type based on legacy 'organization' or default
         source_type = SourceType.REFERENCE_DOCUMENT
         
@@ -118,7 +132,7 @@ class GovernedDocument(BaseModel):
             source=source_val,
             source_type=source_type,
             classification=classification,
-            access_policy=AccessPolicy(allowed_roles=["community"]),
+            access_policy=AccessPolicy(allowed_roles=allowed_roles),
             lifecycle_status=DocumentLifecycleStatus.ACTIVE,
             indexing_status=IndexingStatus.INDEXED
         )

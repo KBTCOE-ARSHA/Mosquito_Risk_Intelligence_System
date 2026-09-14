@@ -97,11 +97,11 @@ def test_missing_metadata_denied_by_default(field_worker):
         # Missing classification
         "allowed_roles": ["field_worker"],
     }
-    # But wait, GovernedDocument.from_legacy_metadata() will treat missing metadata
-    # as legacy! Let's check what from_legacy_metadata does with this.
-    # It will mark it as PUBLIC/community.
+    # GovernedDocument.from_legacy_metadata() will treat missing metadata
+    # as legacy, falling back to UNKNOWN which fails classification checks.
     decision, reason = evaluate_access(field_worker, doc_meta)
-    assert decision == CorpusAccessDecision.ALLOW
+    assert decision == CorpusAccessDecision.DENY
+    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
 
 
 def test_explicit_empty_roles_denied(admin_user):
@@ -128,18 +128,20 @@ def test_inactive_document_denied(admin_user):
     assert reason == DenyReason.INACTIVE_DOCUMENT
 
 
-def test_legacy_document_treated_as_public(admin_user):
+def test_legacy_document_treated_as_unknown_and_denied(admin_user):
     doc_meta = {
         "doc_name": "WHO_Guidelines.pdf",
         "source": "raw/docs/WHO_Guidelines.pdf",
         "chunk_id": "chunk_1",
     }
     decision, reason = evaluate_access(admin_user, doc_meta)
-    assert decision == CorpusAccessDecision.ALLOW
+    assert decision == CorpusAccessDecision.DENY
+    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
 
-    # Anonymous user should also be able to access legacy docs (public fallback)
+    # Anonymous user should also be denied
     decision, reason = evaluate_access(ANONYMOUS_USER, doc_meta)
-    assert decision == CorpusAccessDecision.ALLOW
+    assert decision == CorpusAccessDecision.DENY
+    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
 
 
 def test_filter_authorized_documents(field_worker):
@@ -154,10 +156,10 @@ def test_filter_authorized_documents(field_worker):
     ]
 
     filtered = filter_authorized_documents(field_worker, docs)
-    assert len(filtered) == 3
+    assert len(filtered) == 2
     contents = [d.page_content for d in filtered]
     assert "public doc" in contents
     assert "op doc" in contents
-    assert "legacy doc" in contents
+    assert "legacy doc" not in contents
     assert "admin doc" not in contents
     assert "deprecated" not in contents
