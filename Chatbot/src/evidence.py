@@ -21,12 +21,13 @@ Design principles:
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from src.auth import DataClassification, UserContext
+from src.auth import ROLE_MAX_CLASSIFICATION, DataClassification, UserContext
 from src.capability_registry import Capability, Intent
 from src.provenance import SourceType, VerificationStatus
 
@@ -47,6 +48,17 @@ _ROLE_MAX_CLASSIFICATION_ORDER: Dict[str, int] = {
     "field_worker": 1, # up to OPERATIONAL
     "admin": 3,        # up to AUTHORITATIVE
 }
+
+
+def max_classification_for_role(role: Any) -> DataClassification:
+    """Return the highest classification *role* may see.
+
+    Derived from ``src.auth.ROLE_MAX_CLASSIFICATION`` so there is a single source
+    of truth for this mapping. Fails closed to PUBLIC for an unknown, missing, or
+    empty role rather than granting a default level.
+    """
+    allowed = ROLE_MAX_CLASSIFICATION.get(role) or {DataClassification.PUBLIC}
+    return max(allowed, key=lambda c: _CLASSIFICATION_ORDER.get(c, -1))
 
 
 # ── Evidence Types ────────────────────────────────────────────────────────────
@@ -247,6 +259,40 @@ class Evidence:
         )
 
     @classmethod
+    def for_vision_assessment(
+        cls,
+        report_id: str,
+        snapshot: Dict[str, Any],
+    ) -> Evidence:
+        """Map a stored AI vision snapshot into the existing evidence vocabulary.
+
+        Always ``is_model_generated=True`` and never ``HUMAN_VERIFIED``: a later
+        human verification of the report is a separate decision recorded on the
+        report itself, and must never be back-propagated onto the AI assessment.
+        Classified OPERATIONAL because the structured assessment detail is a
+        staff-only surface — the public receipt exposes only the narrative.
+        """
+        snapshot = snapshot or {}
+        meta: Dict[str, Any] = {
+            "ai_ran": snapshot.get("ai_ran"),
+            "model": snapshot.get("model"),
+            "assessment": snapshot.get("assessment"),
+            "risk": snapshot.get("risk"),
+            "limitations": list(snapshot.get("limitations") or ()),
+        }
+        return cls(
+            evidence_type=EvidenceType.AI_ASSESSMENT,
+            source_id=f"vision:{report_id}",
+            source_kind=SourceType.DERIVED_AI_ASSESSMENT,
+            verification_status=VerificationStatus.UNVERIFIED,
+            confidence=snapshot.get("confidence"),
+            classification=DataClassification.OPERATIONAL,
+            summary="AI vision assessment (advisory, not human-verified)",
+            metadata=meta,
+            is_model_generated=True,
+        )
+
+    @classmethod
     def for_system_metadata(cls) -> Evidence:
         """Create evidence for deterministic system info responses."""
         return cls(
@@ -336,3 +382,45 @@ class EvidenceCollection:
     def has_model_generated_content(self) -> bool:
         """Return True if any evidence item is model-generated."""
         return any(item.is_model_generated for item in self.evidence_items)
+
+
+# ── Workflow evidence surface (Task 9B) ───────────────────────────────────────
+
+def build_workflow_evidence(
+    *,
+    capability: Capability,
+    intent: Intent,
+    user: UserContext,
+    evidence_items: Iterable[Optional[Evidence]],
+    policy_decision: Any = None,
+    request_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Assemble, authorization-filter, then serialize evidence for a workflow endpoint.
+
+    The order is the security property and is not optional:
+
+        internal evidence -> classification filter -> serialization
+
+    Evidence is DATA, never authorization. The caller MUST already have been
+    authorized by PolicyEngine before calling this; nothing here grants access,
+    and an item above the caller's classification is dropped rather than shown.
+
+    *policy_decision* carries the real ``PolicyDecision`` that authorized the
+    request where one exists. It is left ``None`` for genuinely unauthenticated
+    public surfaces rather than fabricating a decision that never happened.
+    """
+    context = CapabilityExecutionContext(
+        request_id=request_id or str(uuid.uuid4()),
+        capability=capability,
+        intent=intent,
+        user_context=user,
+        policy_decision=policy_decision,
+    )
+    collection = EvidenceCollection(
+        execution_context=context,
+        evidence_items=tuple(item for item in evidence_items if item is not None),
+    )
+    filtered = collection.filter_by_classification(
+        max_classification_for_role(getattr(user, "role", None))
+    )
+    return [item.to_dict() for item in filtered.evidence_items]

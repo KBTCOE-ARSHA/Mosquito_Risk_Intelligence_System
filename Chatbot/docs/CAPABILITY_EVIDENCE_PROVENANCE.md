@@ -123,3 +123,68 @@ All provenance vocabulary is reused from existing modules:
 | `src/capability_orchestrator.py` | Execution context construction |
 | `src/capability_handlers.py` | Evidence attachment in handlers |
 | `tests/test_capability_evidence.py` | Comprehensive test suite |
+
+---
+
+## Workflow Evidence Surface (Task 9B)
+
+The six workflow endpoints expose the *same* `Evidence` vocabulary as the
+conversational `/ask` path, without being routed through
+`CapabilityOrchestrator`. Architecture is unchanged (Option B):
+
+```
+Workflow Endpoint -> Workflow Domain Logic -> Policy / Execution Context
+                  -> Evidence / Provenance -> Authorization-filtered Response
+```
+
+### Pipeline
+
+`src/evidence.py::build_workflow_evidence()` performs, in this mandatory order:
+
+1. build the full internal evidence set,
+2. filter by the caller's maximum classification
+   (`max_classification_for_role()`, derived from `auth.ROLE_MAX_CLASSIFICATION`),
+3. serialize.
+
+**Evidence is DATA, never AUTHORIZATION.** Nothing in the evidence layer grants
+access. Each endpoint is authorized by `PolicyEngine` first; evidence is then
+derived from already-authorized state and filtered again before serialization.
+
+### Per-endpoint surface
+
+| Endpoint | Capability | Evidence emitted (internal, pre-filter) |
+|---|---|---|
+| `POST /reports` | `CITIZEN_REPORT` | citizen report (OPERATIONAL, filtered out for the citizen) + AI model marker (PUBLIC, only when a photo was analysed) |
+| `PATCH /reports/{id}` | `CITIZEN_REPORT` | citizen report + vision assessment (both OPERATIONAL) |
+| `POST /hotspot-candidates` | `HOTSPOT_CANDIDATE` | candidate + source citizen report |
+| `POST /hotspot-candidates/{id}/decision` | `HOTSPOT_CANDIDATE` | candidate + source citizen report |
+| `GET /hotspot-candidates/{id}` | `HOTSPOT_CANDIDATE` | candidate + source citizen report |
+| `GET /operational/hotspot-candidates/gis` | `OPERATIONAL_GIS` | one `gis_data` item per **already-authorized** zone |
+
+Vision assessment has no endpoint of its own — it executes inside report intake,
+so its evidence appears on the report surfaces above.
+
+### Provenance invariants preserved
+
+- `AI_GENERATED != HUMAN_VERIFIED` — `Evidence.for_vision_assessment()` is always
+  `is_model_generated=True` with `verification_status=UNVERIFIED`. Verifying a
+  report never back-propagates `HUMAN_VERIFIED` onto the AI assessment.
+- `CITIZEN_REPORT != OFFICIAL_SURVEILLANCE` — candidate evidence keeps
+  `source_kind=CITIZEN_REPORT` and classification `OPERATIONAL`. It is never
+  `AUTHORITATIVE_NMC` and never `VerificationStatus.AUTHORITATIVE`.
+- `SYNTHETIC != OFFICIAL` — synthetic demo data keeps `SYNTHETIC_DEMO` /
+  `VerificationStatus.SYNTHETIC` and is not emitted on workflow surfaces.
+- `UNKNOWN != OFFICIAL` — `UNKNOWN` classification is ordered `-1` and is always
+  dropped by `filter_by_classification` (fail-closed).
+
+`CANDIDATE_STATUS_TO_VERIFICATION` (`src/operations.py`) maps an accepted or
+closed candidate to `HUMAN_VERIFIED`. This means **only** "a human officer
+reviewed this candidate record" — it does not confer official status, which is
+why `source_kind` stays `CITIZEN_REPORT`.
+
+### Execution context
+
+`CapabilityExecutionContext` carries the real `PolicyDecision` that authorized
+the request. `POST /reports` is genuinely unauthenticated — no `PolicyEngine`
+decision governs it — so its `policy_decision` is `None` rather than a
+fabricated decision.

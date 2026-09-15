@@ -14,6 +14,7 @@ Render start command:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import secrets
@@ -22,7 +23,7 @@ import time
 import uuid
 from pathlib import Path
 from threading import Lock
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -42,6 +43,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from src.reports import (
+    REPORT_STATUS_TO_VERIFICATION,
     ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_BYTES,
     ReportValidationError,
@@ -55,7 +57,10 @@ from src.reports import (
     validate_image_bytes,
     validate_uploaded_filename,
 )
+from src.capability_registry import Capability, Intent
+from src.evidence import Evidence, build_workflow_evidence
 from src.operations import (
+    CANDIDATE_STATUS_TO_VERIFICATION,
     CandidateConflictError,
     CandidateError,
     CandidateNotFoundError,
@@ -92,7 +97,7 @@ from src.policy_engine import (
     get_policy_engine,
 )
 from src.db import get_official_hotspots_data
-from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
+from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
 from src.llm import OllamaLLM
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
@@ -639,7 +644,34 @@ async def create_citizen_report(
         )
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return public_report_view(report)
+
+    receipt = public_report_view(report)
+    # Internal evidence is built in full and then filtered down to what an
+    # anonymous community caller may see. The citizen-report item is OPERATIONAL
+    # and is therefore dropped here — the citizen receives only the PUBLIC marker
+    # stating that any attached visual assessment is AI-generated and unverified.
+    internal_evidence = [
+        Evidence.for_citizen_report(
+            report_id=report["report_id"],
+            verification_status=VerificationStatus.PENDING_VERIFICATION,
+        ),
+    ]
+    if report.get("image_filename"):
+        # A photo was analysed. The structured assessment detail stays on the staff
+        # surface; the citizen gets only the marker that this output is model-generated.
+        internal_evidence.append(
+            Evidence.for_model_output(capability=Capability.VISION_ASSESSMENT.value)
+        )
+    receipt["evidence"] = build_workflow_evidence(
+        capability=Capability.CITIZEN_REPORT,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=ANONYMOUS_USER,
+        evidence_items=internal_evidence,
+        # Public submission is genuinely unauthenticated: no PolicyEngine decision
+        # governs it, and none is fabricated here.
+        policy_decision=None,
+    )
+    return receipt
 
 
 @app.get("/reports")
@@ -730,6 +762,26 @@ async def update_report(
     if not updated:
         raise HTTPException(status_code=404, detail="Report ID not found.")
 
+    # The AI assessment evidence stays UNVERIFIED and model-generated even when the
+    # human just marked the report verified: human verification applies to the
+    # report, never retroactively to the model's output.
+    updated["evidence"] = build_workflow_evidence(
+        capability=Capability.CITIZEN_REPORT,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=[
+            Evidence.for_citizen_report(
+                report_id=report_id,
+                verification_status=REPORT_STATUS_TO_VERIFICATION.get(
+                    updated.get("status"), VerificationStatus.UNVERIFIED
+                ),
+            ),
+            Evidence.for_vision_assessment(
+                report_id, _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
+            ),
+        ],
+        policy_decision=decision,
+    )
     return updated
 
 
@@ -762,13 +814,17 @@ def _candidate_for_authorized_user(
     candidate_id: str,
     user: UserContext,
     action: PolicyAction = PolicyAction.READ_HOTSPOT_CANDIDATE,
-) -> Dict[str, Any]:
+) -> Tuple[Dict[str, Any], Any]:
     """Load a candidate and fail closed when its canonical source is unavailable or out of scope.
 
     *action* is the policy action actually being performed. A mutation passes its own
     action so the decision is evaluated against the stored candidate, rather than
     inheriting a read-scoped verdict. Every denial returns the same non-enumerating
     404 as a nonexistent candidate.
+
+    Returns ``(candidate, policy_decision)``. The real decision is returned so the
+    evidence surface can carry the actual authorization that permitted the request
+    instead of fabricating one.
     """
     try:
         candidate = get_candidate(candidate_id)
@@ -792,7 +848,48 @@ def _candidate_for_authorized_user(
     if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     candidate["current_source_report_status"] = current_source_status
-    return candidate
+    return candidate, decision
+
+
+def _parse_ai_snapshot(raw: Any) -> Dict[str, Any]:
+    """Decode the stored AI snapshot column, failing soft to an empty snapshot."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _candidate_evidence(candidate: Dict[str, Any]) -> List[Evidence]:
+    """Internal (pre-filter) evidence describing one operational hotspot candidate.
+
+    Preserves the three-way distinction the project depends on:
+      citizen report  !=  operational candidate  !=  official surveillance.
+    The candidate keeps ``source_kind=CITIZEN_REPORT`` and is never AUTHORITATIVE,
+    so an accepted candidate can never be read as official NMC surveillance data.
+    """
+    verification = CANDIDATE_STATUS_TO_VERIFICATION.get(
+        candidate.get("status"), VerificationStatus.UNVERIFIED
+    )
+    source_report_id = candidate["source_report_id"]
+    return [
+        Evidence.for_hotspot_candidate(
+            candidate_id=candidate["candidate_id"],
+            source_report_id=source_report_id,
+            verification_status=verification,
+        ),
+        Evidence.for_citizen_report(
+            report_id=source_report_id,
+            verification_status=REPORT_STATUS_TO_VERIFICATION.get(
+                candidate.get("current_source_report_status"),
+                VerificationStatus.UNVERIFIED,
+            ),
+        ),
+    ]
 
 
 @app.post("/hotspot-candidates", status_code=201)
@@ -828,6 +925,13 @@ async def create_hotspot_candidate(
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     candidate["current_source_report_status"] = "verified"
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
     return candidate
 
 
@@ -862,7 +966,15 @@ async def get_hotspot_candidate(
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """Return one operational candidate, never its photo/location/AI snapshot."""
-    return _candidate_for_authorized_user(candidate_id, user)
+    candidate, decision = _candidate_for_authorized_user(candidate_id, user)
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
+    return candidate
 
 
 @app.post("/hotspot-candidates/{candidate_id}/decision")
@@ -874,7 +986,9 @@ async def decide_hotspot_candidate(
     """Apply an admin-authorized candidate transition after source revalidation and scope check."""
     # Resolve first so a missing or out-of-scope source cannot be treated as an operable
     # object, and evaluate the REVIEW action itself against the stored candidate.
-    _candidate_for_authorized_user(candidate_id, user, PolicyAction.REVIEW_HOTSPOT_CANDIDATE)
+    _, decision = _candidate_for_authorized_user(
+        candidate_id, user, PolicyAction.REVIEW_HOTSPOT_CANDIDATE
+    )
     try:
         candidate = decide_candidate(
             candidate_id,
@@ -890,6 +1004,15 @@ async def decide_hotspot_candidate(
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     candidate["current_source_report_status"] = "verified"
+    # A human decision about a candidate is not an AI assessment and is not official
+    # surveillance: the candidate stays source_kind=CITIZEN_REPORT at OPERATIONAL.
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
     return candidate
 
 
@@ -899,7 +1022,7 @@ async def get_hotspot_candidate_events(
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """Return an authorized candidate's append-only operational audit trail."""
-    candidate = _candidate_for_authorized_user(candidate_id, user)
+    candidate, _decision = _candidate_for_authorized_user(candidate_id, user)
     events = list_candidate_events(candidate_id)
     return {
         "candidate_id": candidate["candidate_id"],
@@ -933,6 +1056,8 @@ async def get_operational_hotspot_candidates_gis(
     raw_candidates = list_candidates_gis(limit=limit, status_filter=status)
     candidates = []
     policy = get_policy_engine()
+    last_decision = None
+    authorized_zones = []
     for c in raw_candidates:
         detected_zone = c.get("detected_zone")
         target = ResourceTarget(
@@ -941,15 +1066,22 @@ async def get_operational_hotspot_candidates_gis(
             zone=detected_zone,
             classification=DataClassification.OPERATIONAL,
         )
-        if not policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS, target).is_allowed:
+        gis_decision = policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS, target)
+        if not gis_decision.is_allowed:
             continue
         if zone is not None and detected_zone != zone:
             continue
+        last_decision = gis_decision
+        if detected_zone is not None and detected_zone not in authorized_zones:
+            authorized_zones.append(detected_zone)
         candidates.append(c)
 
     mapped_count = sum(1 for c in candidates if c.get("has_coordinates"))
     unmapped_count = len(candidates) - mapped_count
 
+    # Evidence is derived ONLY from candidates that already passed per-resource
+    # authorization above, so an out-of-scope zone can never appear here. The GIS
+    # evidence factory carries a zone label and no coordinates by construction.
     return {
         "candidates": candidates,
         "count": len(candidates),
@@ -957,6 +1089,13 @@ async def get_operational_hotspot_candidates_gis(
         "unmapped_count": unmapped_count,
         "source": "operational_candidate_store",
         "disclaimer": "Internal Operational Data — NOT Official NMC Surveillance",
+        "evidence": build_workflow_evidence(
+            capability=Capability.OPERATIONAL_GIS,
+            intent=Intent.OPERATIONAL_ACTION,
+            user=user,
+            evidence_items=[Evidence.for_gis_data(z) for z in authorized_zones],
+            policy_decision=last_decision,
+        ),
     }
 
 

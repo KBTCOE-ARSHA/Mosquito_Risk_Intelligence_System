@@ -1413,7 +1413,7 @@ class RAGPipeline:
 
         # 2. Server-side authorization-aware evidence filtering before crossing boundary
         from src.auth import DataClassification, Role
-        from src.evidence import CapabilityExecutionContext, EvidenceCollection
+        from src.evidence import CapabilityExecutionContext, EvidenceCollection, max_classification_for_role
         from src.response_formatter import sanitize_answer_text
 
         if cap_result.evidence:
@@ -1430,12 +1430,9 @@ class RAGPipeline:
                 execution_context=exec_ctx,
                 evidence_items=cap_result.evidence,
             )
-            # Map caller role to maximum allowed classification level
-            role_max = {
-                Role.COMMUNITY: DataClassification.PUBLIC,
-                Role.FIELD_WORKER: DataClassification.OPERATIONAL,
-                Role.ADMIN: DataClassification.AUTHORITATIVE,
-            }.get(getattr(effective_user, "role", Role.COMMUNITY), DataClassification.PUBLIC)
+            # Map caller role to maximum allowed classification level. Shared with the
+            # workflow evidence surface so this mapping has a single source of truth.
+            role_max = max_classification_for_role(getattr(effective_user, "role", None))
 
             filtered_collection = raw_collection.filter_by_classification(role_max)
             payload["evidence"] = [e.to_dict() for e in filtered_collection.evidence_items]
