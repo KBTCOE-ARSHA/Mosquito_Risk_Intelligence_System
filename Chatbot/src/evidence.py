@@ -207,8 +207,18 @@ class Evidence:
         candidate_id: str,
         source_report_id: str,
         verification_status: VerificationStatus = VerificationStatus.PENDING_VERIFICATION,
+        candidate_status: Optional[str] = None,
     ) -> Evidence:
-        """Create evidence for an operationally derived hotspot candidate."""
+        """Create evidence for an operationally derived hotspot candidate.
+
+        ``verification_status`` describes the SOURCE citizen report (ADR 009:
+        ``source_verification_status``), never the candidate decision. The
+        operational review outcome is carried separately as ``candidate_status``
+        metadata so a review decision can never be read as verification.
+        """
+        meta: Dict[str, Any] = {"source_report_id": source_report_id}
+        if candidate_status is not None:
+            meta["candidate_status"] = candidate_status
         return cls(
             evidence_type=EvidenceType.HOTSPOT_CANDIDATE,
             source_id=candidate_id,
@@ -216,7 +226,7 @@ class Evidence:
             verification_status=verification_status,
             classification=DataClassification.OPERATIONAL,
             summary=f"Hotspot candidate {candidate_id}",
-            metadata={"source_report_id": source_report_id},
+            metadata=meta,
             is_model_generated=False,
         )
 

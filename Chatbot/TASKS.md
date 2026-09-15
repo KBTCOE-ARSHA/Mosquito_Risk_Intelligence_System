@@ -939,7 +939,8 @@ Out of scope (unchanged by Task 9A):
 
 ## Task 9B: Workflow Evidence & Provenance Contract Harmonization
 
-Status: COMPLETE WITH GAPS (see Remaining limitations)
+Status: COMPLETE WITH GAPS (merged via PR #10, commit 06d0fdf). One semantic defect
+found afterwards and corrected in Task 9C: candidate verification mapping (below).
 
 Objective: expose standardized, authorization-aware evidence on the workflow
 endpoints using the EXISTING Task 7/8 contracts, without routing workflows through
@@ -957,7 +958,8 @@ the generic CapabilityOrchestrator. Option B architecture retained unchanged.
   - `build_workflow_evidence()`: shared pipeline enforcing the order
     build internal evidence -> classification filter -> serialize.
 - `src/operations.py`: `CANDIDATE_STATUS_TO_VERIFICATION`, mirroring the existing
-  `REPORT_STATUS_TO_VERIFICATION` in `src/reports.py`.
+  `REPORT_STATUS_TO_VERIFICATION` in `src/reports.py`. REMOVED in Task 9C: it
+  contradicted ADR 009 (candidate status must never map to a verification status).
 - `src/api.py`: `evidence` array attached to the workflow responses;
   `_candidate_for_authorized_user()` returns `(candidate, policy_decision)` so the
   execution context carries the REAL decision rather than a fabricated one.
@@ -985,9 +987,10 @@ the generic CapabilityOrchestrator. Option B architecture retained unchanged.
 - SYNTHETIC != OFFICIAL: synthetic vocabulary is not emitted on workflow surfaces.
 - UNKNOWN != OFFICIAL: UNKNOWN classification is always dropped by the filter.
 
-`CANDIDATE_STATUS_TO_VERIFICATION` maps accepted/closed to `HUMAN_VERIFIED`. That
-asserts only that a human officer reviewed the CANDIDATE RECORD; it does not confer
-official status.
+SUPERSEDED BY TASK 9C: `CANDIDATE_STATUS_TO_VERIFICATION` mapped accepted/closed to
+`HUMAN_VERIFIED` and rejected to `UNVERIFIED`. The label was ambiguous (review vs
+verification) and wrong for rejected candidates, whose source report is still
+human-verified. Removed; see Task 9C.
 
 ### BREAKING CHANGE: public citizen receipt
 
@@ -1041,3 +1044,93 @@ consumers asserting an exact key set must be updated; needs product sign-off.
   Pydantic response model; workflow endpoints still return untyped dicts.
 - Pre-existing: `operations._record_event` hardcodes `'staff'`; `.pytest_tmp/` is
   tracked in git.
+
+---
+
+## Task 9C: Evidence Semantics Hardening
+
+Status: COMPLETE WITH GAPS (see Remaining limitations)
+
+### Finding
+
+Task 9B's `CANDIDATE_STATUS_TO_VERIFICATION` mapped a candidate's operational review
+decision onto `VerificationStatus` (accepted/closed -> `human_verified`, rejected ->
+`unverified`, pending -> `pending_verification`). This:
+- contradicted accepted ADR 009 ("Candidate `status` is an operational state and never
+  maps to ... a report status"; the stored column is `source_verification_status`);
+- let `human_verified` be read as "human verified the hotspot / mosquito presence";
+- was factually wrong for rejected and pending candidates, whose source report is
+  human-verified by construction (candidate creation requires a verified source).
+
+No new enum was needed: the existing vocabulary already had the right meaning.
+
+### What changed
+
+- `src/operations.py`: `CANDIDATE_STATUS_TO_VERIFICATION` deleted.
+- `src/evidence.py`: `Evidence.for_hotspot_candidate()` gains optional
+  `candidate_status`, emitted as `metadata.candidate_status`. Default behaviour and
+  existing callers unchanged.
+- `src/api.py`: `_candidate_evidence()` sets the candidate item's
+  `verification_status` to the SOURCE report's current verification, and records the
+  review decision only as `metadata.candidate_status`.
+- No change to authorization, Task 9A guards, workflow boundaries, schemas, or the
+  public receipt shape.
+
+### Semantics now established (tested)
+
+- Candidate `verification_status` = current verification of the source citizen
+  report. It never changes because of a review decision.
+- `metadata.candidate_status` = operational review state. Non-pending values are set
+  only through the Task 9A human-authority path.
+- Candidate evidence is always `source_kind=citizen_report`, `operational`, never
+  `authoritative_nmc` / `authoritative`.
+- AI assessment evidence stays `derived_ai_assessment`, `is_model_generated=true`,
+  `unverified` after a human verifies OR dismisses the report.
+- `human_verified` on a report means a staff officer moved it to `verified` through
+  the audited staff path. The system does not require field-inspection evidence for
+  that, so it is not documented as proof of mosquito presence.
+
+### Tests
+
+- [NEW] `tests/test_evidence_semantics.py`: 6 tests (5 functions, one parametrized x2).
+  - accepted candidate stays citizen-report sourced, never authoritative
+  - review decision never changes verification (pending/accepted/rejected identical;
+    rejected no longer claims `unverified`)
+  - candidate verification tracks the source report: accepted candidate whose source
+    is later dismissed shows `unverified` with `candidate_status=accepted`
+  - AI assessment stays model-generated after human `verified` and `dismissed`
+  - public receipt evidence exists and discloses no coordinates, paths, AI snapshot,
+    staff-only data, or report id, and never claims verification/official status
+- Verified empirically: against pre-9C `src/`, the two candidate-semantics tests FAIL;
+  the other four already held (regression guards).
+- [MODIFY] `tests/test_workflow_evidence_contract.py`: the 9B decision test asserted
+  the old meaning; now asserts `candidate_status` and source-based verification.
+
+### Documentation
+
+- `docs/CAPABILITY_EVIDENCE_PROVENANCE.md`: candidate semantics table, what
+  `human_verified` does and does not prove, `HUMAN_REVIEWED_CANDIDATE !=
+  OFFICIAL_SURVEILLANCE`, record of the removed mapping.
+- `docs/CHATBOT_INTEGRATION_CONTRACT.md`: public receipt `evidence` field described
+  (privacy-safe, surface-filtered, not internal data, not proof of official
+  surveillance); the five non-collapsible provenance distinctions listed. Corrected
+  the 9B wording "no internal ids" (the receipt has always included the citizen's
+  own `report_id`).
+
+### Regression
+
+- Command: `python -m pytest -q -rs --basetemp=.pytest_tmp`
+- 672 passed, 2 skipped, 0 failed, 0 errors, 2 warnings (pre-existing LangChain).
+- Delta vs Task 9B (666): +6, all from `tests/test_evidence_semantics.py`.
+
+### Remaining limitations
+
+- Contract change for consumers of candidate evidence: `verification_status` on a
+  `hotspot_candidate` item changed meaning (e.g. a rejected candidate now shows
+  `human_verified`), and `metadata.candidate_status` is new. Anything built against
+  Task 9B's candidate labels must be updated.
+- The `decision` endpoint still sets `current_source_report_status="verified"` by
+  assumption (justified: `decide_candidate` rechecks source eligibility in the same
+  call), not by re-reading the source row.
+- `human_verified` for reports is still a coarse label; a stronger "field-inspected"
+  guarantee would need recorded inspection evidence, which does not exist.

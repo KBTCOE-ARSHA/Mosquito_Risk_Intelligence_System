@@ -169,18 +169,41 @@ so its evidence appears on the report surfaces above.
 - `AI_GENERATED != HUMAN_VERIFIED` — `Evidence.for_vision_assessment()` is always
   `is_model_generated=True` with `verification_status=UNVERIFIED`. Verifying a
   report never back-propagates `HUMAN_VERIFIED` onto the AI assessment.
-- `CITIZEN_REPORT != OFFICIAL_SURVEILLANCE` — candidate evidence keeps
+- `CITIZEN_REPORT != OFFICIAL_SURVEILLANCE` — report and candidate evidence keep
   `source_kind=CITIZEN_REPORT` and classification `OPERATIONAL`. It is never
   `AUTHORITATIVE_NMC` and never `VerificationStatus.AUTHORITATIVE`.
+- `HUMAN_REVIEWED_CANDIDATE != OFFICIAL_SURVEILLANCE` — accepting a candidate changes
+  only `metadata.candidate_status`. It does not change `source_kind`,
+  `classification`, or `verification_status`.
 - `SYNTHETIC != OFFICIAL` — synthetic demo data keeps `SYNTHETIC_DEMO` /
   `VerificationStatus.SYNTHETIC` and is not emitted on workflow surfaces.
 - `UNKNOWN != OFFICIAL` — `UNKNOWN` classification is ordered `-1` and is always
   dropped by `filter_by_classification` (fail-closed).
 
-`CANDIDATE_STATUS_TO_VERIFICATION` (`src/operations.py`) maps an accepted or
-closed candidate to `HUMAN_VERIFIED`. This means **only** "a human officer
-reviewed this candidate record" — it does not confer official status, which is
-why `source_kind` stays `CITIZEN_REPORT`.
+### Candidate evidence semantics (Task 9C)
+
+A `hotspot_candidate` evidence item carries two independent facts:
+
+| Field | Means exactly | Does NOT mean |
+|---|---|---|
+| `verification_status` | The **current** verification state of the SOURCE citizen report (`REPORT_STATUS_TO_VERIFICATION`), matching ADR 009's `source_verification_status`. | That the candidate, its decision, or mosquito presence was verified. |
+| `metadata.candidate_status` | The operational review state: `pending_operational_review`, `accepted`, `rejected`, or `closed`. `accepted`/`rejected`/`closed` are set only by an authenticated human admin (Task 9A human-authority guard). | Verification, confirmation of mosquito presence, or official status. |
+
+Consequences, all tested:
+- Pending, accepted, and rejected candidates from equally verified sources carry
+  the same `verification_status`. A decision never changes it.
+- If staff later dismiss the source report, an accepted candidate's evidence shows
+  `verification_status=unverified` while `candidate_status` stays `accepted`.
+
+What `human_verified` on a citizen report actually proves: an authenticated human
+staff officer moved that report to `verified` through the audited, scope-checked
+staff path. The system does not require or record field-inspection evidence for
+that transition, so `human_verified` is **not** proof of confirmed mosquito
+presence and is **not** official surveillance.
+
+Task 9B briefly mapped candidate decisions onto `VerificationStatus`
+(`CANDIDATE_STATUS_TO_VERIFICATION`). That contradicted ADR 009 and made a rejected
+candidate claim its verified source was `unverified`; Task 9C removed it.
 
 ### Execution context
 

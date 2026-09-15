@@ -60,7 +60,6 @@ from src.reports import (
 from src.capability_registry import Capability, Intent
 from src.evidence import Evidence, build_workflow_evidence
 from src.operations import (
-    CANDIDATE_STATUS_TO_VERIFICATION,
     CandidateConflictError,
     CandidateError,
     CandidateNotFoundError,
@@ -867,27 +866,28 @@ def _parse_ai_snapshot(raw: Any) -> Dict[str, Any]:
 def _candidate_evidence(candidate: Dict[str, Any]) -> List[Evidence]:
     """Internal (pre-filter) evidence describing one operational hotspot candidate.
 
-    Preserves the three-way distinction the project depends on:
-      citizen report  !=  operational candidate  !=  official surveillance.
-    The candidate keeps ``source_kind=CITIZEN_REPORT`` and is never AUTHORITATIVE,
-    so an accepted candidate can never be read as official NMC surveillance data.
+    Preserves the distinctions the project depends on:
+      citizen report  !=  operational candidate  !=  official surveillance, and
+      human review of a candidate  !=  verification of anything.
+    Per ADR 009 a candidate status never maps to a verification status. Both items
+    therefore carry the SOURCE report's current verification; the admin decision is
+    carried only as ``candidate_status`` metadata. The candidate keeps
+    ``source_kind=CITIZEN_REPORT`` and is never AUTHORITATIVE.
     """
-    verification = CANDIDATE_STATUS_TO_VERIFICATION.get(
-        candidate.get("status"), VerificationStatus.UNVERIFIED
+    source_verification = REPORT_STATUS_TO_VERIFICATION.get(
+        candidate.get("current_source_report_status"), VerificationStatus.UNVERIFIED
     )
     source_report_id = candidate["source_report_id"]
     return [
         Evidence.for_hotspot_candidate(
             candidate_id=candidate["candidate_id"],
             source_report_id=source_report_id,
-            verification_status=verification,
+            verification_status=source_verification,
+            candidate_status=candidate.get("status"),
         ),
         Evidence.for_citizen_report(
             report_id=source_report_id,
-            verification_status=REPORT_STATUS_TO_VERIFICATION.get(
-                candidate.get("current_source_report_status"),
-                VerificationStatus.UNVERIFIED,
-            ),
+            verification_status=source_verification,
         ),
     ]
 

@@ -287,9 +287,12 @@ def test_candidate_decision_records_human_provenance_without_claiming_official_s
     evidence = decided.json()["evidence"]
 
     candidate_item = next(e for e in evidence if e["evidence_type"] == "hotspot_candidate")
-    # A human officer reviewed the CANDIDATE record...
-    assert candidate_item["verification_status"] == "human_verified"
-    # ...but it remains a citizen-derived operational record, never official surveillance.
+    # The human decision is recorded as candidate_status, NOT as verification (Task 9C)...
+    assert candidate_item["metadata"]["candidate_status"] == "accepted"
+    # ...verification_status describes only the source citizen report...
+    source_item = next(e for e in evidence if e["evidence_type"] == "citizen_report")
+    assert candidate_item["verification_status"] == source_item["verification_status"]
+    # ...and it remains a citizen-derived operational record, never official surveillance.
     assert candidate_item["source_kind"] == "citizen_report"
     assert candidate_item["classification"] == "operational"
 

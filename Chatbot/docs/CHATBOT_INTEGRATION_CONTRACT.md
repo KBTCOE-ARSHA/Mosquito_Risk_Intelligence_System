@@ -158,12 +158,36 @@ Workflow endpoints now return an `evidence` array using the same schema as the
 **Breaking change to the public citizen receipt:** `POST /reports` previously
 returned exactly six keys. It now returns a seventh, `evidence`. Consumers that
 assert an exact key set must be updated. No other key changed, and the receipt
-still exposes no coordinates, no file paths, no internal ids, and no AI snapshot.
+still exposes no coordinates, no file paths, no staff-only fields, and no AI
+snapshot. `report_id` is the citizen's own receipt identifier, as before.
 
-Evidence returned to an anonymous citizen is restricted to `PUBLIC`
-classification. In practice that is a single model-generated marker when a photo
-was analysed, and an empty array otherwise. The citizen-report evidence item is
-`OPERATIONAL` and is filtered out before serialization.
+#### Public receipt `evidence` field
+
+The `evidence` array on `POST /reports` is:
+
+- **Privacy-safe** — it contains no coordinates, file paths, zone, citizen text,
+  AI snapshot detail, staff identity, or staff notes.
+- **Surface-filtered** — it is built from internal evidence and then restricted to
+  `PUBLIC` classification for an anonymous caller. The `OPERATIONAL` citizen-report
+  item is dropped before serialization.
+- **Not a disclosure of internal report data** — it does not repeat the
+  `report_id` or any stored report field.
+- **Not proof of official surveillance or verification** — its only possible item
+  is a model-generated marker (`source_kind=derived_ai_assessment`,
+  `is_model_generated=true`, `verification_status=unverified`) stating that the
+  visual assessment in the receipt came from AI. It is present only when a photo was
+  analysed; otherwise the array is empty.
+
+#### Provenance a consumer must not collapse
+
+- `AI_GENERATED != HUMAN_VERIFIED`
+- `CITIZEN_REPORT != OFFICIAL_SURVEILLANCE`
+- `HUMAN_REVIEWED_CANDIDATE != OFFICIAL_SURVEILLANCE` — on candidate evidence,
+  `verification_status` describes the source citizen report only. The human review
+  outcome is `metadata.candidate_status`. `human_verified` means a staff officer
+  marked the source report verified; it is not proof of mosquito presence.
+- `SYNTHETIC != OFFICIAL`
+- `UNKNOWN != OFFICIAL`
 
 Staff surfaces (`PATCH /reports/{id}`, the candidate endpoints, operational GIS)
 return `OPERATIONAL` evidence only to callers already authorized by
