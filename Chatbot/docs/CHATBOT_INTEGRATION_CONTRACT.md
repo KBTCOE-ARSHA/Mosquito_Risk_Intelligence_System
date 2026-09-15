@@ -149,3 +149,26 @@ Database logic is strictly partitioned:
 - `reports.db`: Citizen reports and staff identities.
 - `operations.db`: Hotspot candidates.
 *PLANNED*: Authorization-aware retrieval where documents exist but access is restricted by policy.
+
+## 7. Workflow Evidence Surface (Task 9B)
+
+Workflow endpoints now return an `evidence` array using the same schema as the
+`/ask` evidence items (see `docs/CAPABILITY_EVIDENCE_PROVENANCE.md`).
+
+**Breaking change to the public citizen receipt:** `POST /reports` previously
+returned exactly six keys. It now returns a seventh, `evidence`. Consumers that
+assert an exact key set must be updated. No other key changed, and the receipt
+still exposes no coordinates, no file paths, no internal ids, and no AI snapshot.
+
+Evidence returned to an anonymous citizen is restricted to `PUBLIC`
+classification. In practice that is a single model-generated marker when a photo
+was analysed, and an empty array otherwise. The citizen-report evidence item is
+`OPERATIONAL` and is filtered out before serialization.
+
+Staff surfaces (`PATCH /reports/{id}`, the candidate endpoints, operational GIS)
+return `OPERATIONAL` evidence only to callers already authorized by
+`PolicyEngine` for that resource. Denied requests return the existing
+non-enumerating `404` with **no** `evidence` key.
+
+Evidence never grants access. A caller cannot obtain data through an evidence
+object that they could not obtain directly.

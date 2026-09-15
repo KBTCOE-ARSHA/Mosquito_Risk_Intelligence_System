@@ -827,10 +827,16 @@ Next Recommended Task:
 
 ## Task 9A: Workflow Human-Authority & Review-Target Hardening
 
-Status: COMPLETE
+Status: COMPLETE (commit a5f9380, merged to `dev` via PR #9; not yet on `main`)
 
 Scope note: Task 9 as originally proposed (unified workflow contracts + JWT/OIDC
-federation) was NOT started. Task 9A is a narrower security slice carved out of it.
+federation) was NOT started as one unit. Task 9A is a narrower security slice carved
+out of it; the workflow-contract half is Task 9B (below). JWT/OIDC is still not started.
+
+Follow-up (Task 9B): `_candidate_for_authorized_user()` now returns
+`(candidate, policy_decision)` instead of the candidate alone. The Task 9A
+evaluation itself (REVIEW action against the stored candidate target, identical
+404 on deny) is unchanged and re-verified by Task 9B's regression test.
 External identity federation remains unimplemented and out of scope.
 
 ### Change 1 — Review action scoped to the stored candidate (SEC-WF-01)
@@ -928,3 +934,110 @@ Out of scope (unchanged by Task 9A):
 - JWT/OIDC external identity federation
 - Version/etag column (status-CAS retained)
 - Cross-db source revalidation read inside the operations.db transaction
+
+---
+
+## Task 9B: Workflow Evidence & Provenance Contract Harmonization
+
+Status: COMPLETE WITH GAPS (see Remaining limitations)
+
+Objective: expose standardized, authorization-aware evidence on the workflow
+endpoints using the EXISTING Task 7/8 contracts, without routing workflows through
+the generic CapabilityOrchestrator. Option B architecture retained unchanged.
+
+### Implementation summary
+
+- `src/evidence.py`
+  - `max_classification_for_role()`: derives a role's ceiling from
+    `auth.ROLE_MAX_CLASSIFICATION` (single source of truth). Fails closed to PUBLIC
+    on an unknown, missing, or empty role.
+  - `Evidence.for_vision_assessment()`: maps the stored AI snapshot into the EXISTING
+    vocabulary (`EvidenceType.AI_ASSESSMENT`, `SourceType.DERIVED_AI_ASSESSMENT`,
+    `VerificationStatus.UNVERIFIED`, `is_model_generated=True`). No enum renamed or added.
+  - `build_workflow_evidence()`: shared pipeline enforcing the order
+    build internal evidence -> classification filter -> serialize.
+- `src/operations.py`: `CANDIDATE_STATUS_TO_VERIFICATION`, mirroring the existing
+  `REPORT_STATUS_TO_VERIFICATION` in `src/reports.py`.
+- `src/api.py`: `evidence` array attached to the workflow responses;
+  `_candidate_for_authorized_user()` returns `(candidate, policy_decision)` so the
+  execution context carries the REAL decision rather than a fabricated one.
+- `src/main.py`: duplicated inline role->classification dict in the `/ask` evidence
+  path replaced by the shared helper (identical mapping).
+
+### Workflow coverage
+
+| Workflow | Evidence contract | AuthZ filtering | Privacy filtering |
+|---|---|---|---|
+| Citizen report intake `POST /reports` | YES | YES (PUBLIC ceiling, `policy_decision=None`) | YES |
+| Staff verification `PATCH /reports/{id}` | YES | YES (existing VERIFY_REPORT decision) | YES |
+| Vision assessment | YES, on report surfaces (no own endpoint) | YES | YES (detail staff-only) |
+| Candidate create `POST /hotspot-candidates` | YES | YES | YES |
+| Candidate read `GET /hotspot-candidates/{id}` | YES | YES | YES |
+| Candidate decision `POST .../decision` | YES | YES | YES |
+| Operational GIS | YES (zone items from authorized rows only) | YES | YES (no coordinates by construction) |
+
+### Provenance invariants (tested)
+
+- AI_GENERATED != HUMAN_VERIFIED: verifying a report leaves the AI assessment
+  evidence `unverified` and `is_model_generated=True`.
+- CITIZEN_REPORT != OFFICIAL_SURVEILLANCE: candidate evidence keeps
+  `source_kind=citizen_report`; never `authoritative_nmc`, never `authoritative`.
+- SYNTHETIC != OFFICIAL: synthetic vocabulary is not emitted on workflow surfaces.
+- UNKNOWN != OFFICIAL: UNKNOWN classification is always dropped by the filter.
+
+`CANDIDATE_STATUS_TO_VERIFICATION` maps accepted/closed to `HUMAN_VERIFIED`. That
+asserts only that a human officer reviewed the CANDIDATE RECORD; it does not confer
+official status.
+
+### BREAKING CHANGE: public citizen receipt
+
+`POST /reports` previously returned exactly six keys, guarded by
+`test_public_receipt_shape_unchanged`. It now returns a seventh key, `evidence`.
+The test was updated deliberately. No sensitive field was added. Parent-app
+consumers asserting an exact key set must be updated; needs product sign-off.
+
+### Security impact
+
+- Task 9A protections re-verified: SEC-WF-01, SEC-WF-03, fail-closed actor_type.
+- Evidence is data, never authorization: endpoints are authorized by PolicyEngine
+  first; evidence is derived from already-authorized state and filtered again.
+- Denied responses (404 non-enumeration, 403 human authority) carry no `evidence`
+  key (tested).
+- No transaction, CAS, or database-separation code touched. No new persistence.
+
+### Files changed
+
+- [MODIFY] src/evidence.py
+- [MODIFY] src/operations.py
+- [MODIFY] src/api.py
+- [MODIFY] src/main.py
+- [NEW]    tests/test_workflow_evidence_contract.py (16 tests)
+- [MODIFY] tests/test_report_verification.py (public receipt key set)
+- [MODIFY] docs/CAPABILITY_EVIDENCE_PROVENANCE.md
+- [MODIFY] docs/CHATBOT_INTEGRATION_CONTRACT.md
+- [MODIFY] TASKS.md
+
+### Regression
+
+- Command: `python -m pytest -q -rs --basetemp=.pytest_tmp`
+- Passed 666, skipped 2, failed 0, errors 0, warnings 2 (pre-existing LangChain).
+- Delta vs Task 9A: +16 passed (all new); skips/warnings unchanged.
+- Bare `python -m pytest -q -rs` on this machine: 510 passed, 2 skipped, 156 errors.
+  All 156 are `PermissionError: [WinError 5]` on
+  `C:/Users/HP/AppData/Local/Temp/pytest-of-HP` (system temp dir), none are
+  application failures. Hence the project's pinned `--basetemp`.
+
+### Remaining limitations
+
+- Public receipt key set changed (above).
+- Vision has no endpoint and no independent execution context of its own.
+- `request_id` is generated per call; workflow endpoints take no correlation id.
+- Not given evidence (intentionally, to avoid widening contract changes):
+  `GET /reports`, `GET /hotspot-candidates`, `GET /reports/{id}/events`,
+  `GET /hotspot-candidates/{id}/events`.
+- GIS context carries the last per-row allow decision, not one decision for the
+  whole collection (no collection-level decision exists).
+- Evidence output shape is a list of dicts from `Evidence.to_dict()`, not a
+  Pydantic response model; workflow endpoints still return untyped dicts.
+- Pre-existing: `operations._record_event` hardcodes `'staff'`; `.pytest_tmp/` is
+  tracked in git.

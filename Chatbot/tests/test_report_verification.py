@@ -339,8 +339,11 @@ def test_citizen_report_never_authoritative(client, staff_headers):
 def test_public_receipt_shape_unchanged(client):
     r = _submit(client)
     payload = r.json()
+    # Task 9B added the "evidence" key to the public receipt. Every other key of the
+    # citizen-facing contract is unchanged, and nothing sensitive was added.
     assert set(payload.keys()) == {
-        "report_id", "created_at", "ai_visual_assessment", "ai_risk_score", "status", "language"
+        "report_id", "created_at", "ai_visual_assessment", "ai_risk_score", "status",
+        "language", "evidence",
     }
     assert "ai_assessment_snapshot" not in payload
     assert "latitude" not in payload
