@@ -73,6 +73,15 @@ class ReportValidationError(ValueError):
     """Raised when a citizen report does not meet the public input contract."""
 
 
+class ReportAuthorityError(ReportValidationError):
+    """Raised when a report state change is attempted without a human staff actor.
+
+    This is a fail-closed guard local to the domain helper. ``PolicyEngine`` remains
+    the authorization authority; this only ensures a direct in-process call cannot
+    write an audit row that falsely asserts a human verification.
+    """
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -514,21 +523,41 @@ def update_report_status(
     new_status: str,
     admin_notes: Optional[str] = None,
     verified_by: Optional[str] = None,
+    *,
+    actor_type: str,
 ) -> Optional[Dict[str, Any]]:
     """Apply an authorized staff review state; never write to ``hotspots.db``.
 
     A state change is rejected unless it is an allowed transition from the report's
     current status, and every accepted change is recorded as an audit event in the same
     transaction. The original AI assessment snapshot is never overwritten by this path.
+
+    ``actor_type`` is required and must be ``"human"``. Report verification is a
+    human-authority action, so this helper refuses before opening a transaction
+    rather than trusting that an endpoint-level policy check ran. ``verified_by``
+    must carry a real identity — a missing actor refuses the write instead of
+    fabricating attribution.
     """
+    # Fail closed before any DB work: no actor context, no state change.
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise ReportAuthorityError(
+            "Report verification requires a human staff actor."
+        )
+    if not isinstance(verified_by, str) or not verified_by.strip():
+        raise ReportAuthorityError(
+            "Report verification requires an attributable actor identity."
+        )
+
     init_reports_db()
     if new_status not in ALLOWED_REPORT_STATUSES:
         raise ReportValidationError("Invalid report status.")
     if admin_notes is not None and len(admin_notes) > 2000:
         raise ReportValidationError("Admin notes must be 2000 characters or fewer.")
 
-    actor_type = "staff"
-    actor_id = verified_by if verified_by else "unknown"
+    # The audit column vocabulary is {citizen, staff} — a different axis from the
+    # {human, ai_agent} guard above, which proves a human authored this transition.
+    audit_actor_type = "staff"
+    actor_id = verified_by
 
     updated_at = _utc_now()
     verified_at = updated_at if new_status == "verified" else None
@@ -581,7 +610,7 @@ def update_report_status(
             event_type=event_type,
             previous_status=previous_status,
             new_status=new_status,
-            actor_type=actor_type,
+            actor_type=audit_actor_type,
             actor_id=actor_id,
             reason=admin_notes,
             timestamp=updated_at,

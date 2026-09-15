@@ -634,7 +634,11 @@ Mandatory Full Regression Suite Execution:
 - Command: `python -m pytest -v --basetemp=.pytest_tmp`
 - Collected: 583
 - Passed: 581
-- Skipped: 2 (known deferred stale router expectations per TASKS.md lines 11-13)
+- Skipped: 2 (both environment-gated module skips, NOT the deferred router expectations
+  of TASKS.md lines 11-13 — that deferral concerns stale fogging expectations which pass,
+  and never produced a skip. Attribution corrected in Task 9A):
+  - `tests/test_eval_runner.py:353` — "no historical evaluation reports to compare against"
+  - `tests/test_pinecone_smoke.py:21` — "PINECONE_API_KEY is not configured"
 - Failed: 0
 - Warnings: 2 (known LangChain deprecation warnings)
 - Duration: 59.72s
@@ -714,7 +718,11 @@ Mandatory Full Regression Suite Execution:
 - Command: `python -m pytest -v --basetemp=.pytest_tmp`
 - Collected: 622
 - Passed: 620
-- Skipped: 2 (known deferred stale router expectations per TASKS.md lines 11-13)
+- Skipped: 2 (both environment-gated module skips, NOT the deferred router expectations
+  of TASKS.md lines 11-13 — that deferral concerns stale fogging expectations which pass,
+  and never produced a skip. Attribution corrected in Task 9A):
+  - `tests/test_eval_runner.py:353` — "no historical evaluation reports to compare against"
+  - `tests/test_pinecone_smoke.py:21` — "PINECONE_API_KEY is not configured"
 - Failed: 0
 - Warnings: 2 (known LangChain deprecation warnings)
 - Duration: 57.58s
@@ -784,7 +792,11 @@ Mandatory Full Regression Suite Execution:
 - Command: `python -m pytest -v --basetemp=.pytest_tmp`
 - Collected: 643
 - Passed: 641
-- Skipped: 2 (known deferred stale router expectations per TASKS.md lines 11-13)
+- Skipped: 2 (both environment-gated module skips, NOT the deferred router expectations
+  of TASKS.md lines 11-13 — that deferral concerns stale fogging expectations which pass,
+  and never produced a skip. Attribution corrected in Task 9A):
+  - `tests/test_eval_runner.py:353` — "no historical evaluation reports to compare against"
+  - `tests/test_pinecone_smoke.py:21` — "PINECONE_API_KEY is not configured"
 - Failed: 0
 - Warnings: 2 (known LangChain deprecation warnings)
 - Duration: 57.09s
@@ -811,5 +823,108 @@ Acceptance Criteria Status:
 Next Recommended Task:
 - Task 9: Unified Operational Workflows & External Identity Federation (Harmonize workflow capability execution contracts and establish cryptographically signed JWT/OIDC parent-app identity integration).
 
+---
 
+## Task 9A: Workflow Human-Authority & Review-Target Hardening
 
+Status: COMPLETE
+
+Scope note: Task 9 as originally proposed (unified workflow contracts + JWT/OIDC
+federation) was NOT started. Task 9A is a narrower security slice carved out of it.
+External identity federation remains unimplemented and out of scope.
+
+### Change 1 — Review action scoped to the stored candidate (SEC-WF-01)
+- `src/api.py::_candidate_for_authorized_user()` now takes an `action` parameter
+  (default `PolicyAction.READ_HOTSPOT_CANDIDATE`).
+- `src/api.py::decide_hotspot_candidate()` passes
+  `PolicyAction.REVIEW_HOTSPOT_CANDIDATE`, so the mutation action is evaluated
+  against a `ResourceTarget` built from the STORED candidate record (resource_id,
+  zone via `source_report_zone()`, classification OPERATIONAL, source_status via
+  `source_report_status()`) rather than inheriting a READ-tagged verdict.
+- Previously `_require_candidate_permission()` evaluated REVIEW with NO target, so
+  the review action itself was never jurisdiction-scoped.
+- The candidate is loaded before evaluation; the target never derives from the
+  request body; every denial returns the same non-enumerating 404.
+- Non-regression: `REVIEW_HOTSPOT_CANDIDATE` is ADMIN-only and ADMIN's permission
+  set is a superset of the READ requirement, so retargeting is a strict tightening.
+
+### Change 2 — Human authority inside the mutation helpers (SEC-WF-03)
+- `src/operations.py::decide_candidate()` gains required keyword-only `actor_type`.
+  Raises the new `CandidateAuthorityError` when `actor_type != "human"` or when
+  `reviewed_by` carries no attributable identity. Validated BEFORE the transaction.
+- `src/reports.py::update_report_status()` gains required keyword-only `actor_type`.
+  Raises the new `ReportAuthorityError` on a non-human actor. The hardcoded
+  `actor_type = "staff"` and the `actor_id = ... else "unknown"` fallback are both
+  removed: a missing actor identity now REFUSES the write instead of fabricating
+  attribution. Validated BEFORE the transaction.
+- The stored audit column still records `"staff"` — that column's vocabulary is
+  {citizen, staff}, a different axis from the {human, ai_agent} guard. Preserved
+  deliberately; asserted by test_report_verification.py and test_staff_identity.py.
+- Call sites updated to pass the authenticated `UserContext.actor_type`:
+  `src/api.py:720` (report verification), `src/api.py:879` (candidate decision),
+  `scripts/seed_demo.py:253` (demo seeder — represents a human admin decision).
+- PolicyEngine remains the authorization authority; these are narrow fail-closed
+  guards so a direct in-process call cannot forge a human decision in the audit log.
+
+### Change 3 — Fail-closed actor_type
+- `src/policy_engine.py::validate_human_authority()` replaced
+  `getattr(user, "actor_type", "human")` with a null/type-checked read. A missing,
+  None, empty, or non-string `actor_type` now denies instead of defaulting to human.
+- Verified no legitimate construction path relied on the old getattr default:
+  `UserContext.actor_type` is a dataclass field defaulting to `"human"`, and
+  `resolve_user()` (src/auth.py:368) sets it explicitly, so every real UserContext
+  already carries the attribute. The getattr default only ever applied to
+  duck-typed non-UserContext objects.
+
+### Tests
+- [NEW] `tests/test_workflow_human_authority.py` — 9 behavioural tests:
+  non-human and actor-less direct calls to both mutation helpers raise and leave
+  the row and audit table byte-identical; a refused report write never records
+  `actor_id="unknown"`; a non-human context is denied 403 at the decision endpoint;
+  an out-of-scope admin's decision attempt is byte-identical to a nonexistent
+  candidate (404, same detail); an in-scope human admin still succeeds end-to-end
+  with both audit events present; a context missing `actor_type` is denied.
+- Regression-catching verified empirically, not assumed: reverting Change 3 alone
+  makes `test_context_missing_actor_type_is_denied_for_human_authority_action` fail;
+  the suite cannot import against pre-9A `src/` (new exception types absent).
+- [MODIFY] tests/test_operational_gis.py, tests/test_policy_hardening.py — existing
+  `update_report_status()` call sites updated for the new required kwarg.
+
+Files changed:
+- [MODIFY] src/api.py
+- [MODIFY] src/operations.py
+- [MODIFY] src/reports.py
+- [MODIFY] src/policy_engine.py
+- [MODIFY] scripts/seed_demo.py
+- [NEW]    tests/test_workflow_human_authority.py
+- [MODIFY] tests/test_operational_gis.py
+- [MODIFY] tests/test_policy_hardening.py
+- [MODIFY] TASKS.md
+
+Mandatory Full Regression Suite Execution:
+- Command: `python -m pytest -q -rs --basetemp=.pytest_tmp`
+- Passed: 650
+- Skipped: 2
+- Failed: 0
+- Warnings: 2 (pre-existing LangChain deprecations)
+- Duration: 60.85s
+
+Delta vs Task 8 baseline:
+- Task 8 baseline: 641 passed, 2 skipped, 0 failed, 2 warnings.
+- Task 9A: 650 passed (+9), 2 skipped (+0), 0 failed (+0), 2 warnings (+0).
+- All +9 are the new tests in tests/test_workflow_human_authority.py.
+
+Environment note: the bare `python -m pytest -q -rs` invocation (no `--basetemp`)
+produces 140 collection errors on this machine —
+`PermissionError: [WinError 5] Access is denied: 'C:/Users/HP/AppData/Local/Temp/pytest-of-HP'`.
+This is a system temp-directory permission issue unrelated to application code, and
+is why this project pins `--basetemp=.pytest_tmp`.
+
+Known gap: `Chatbot/.pytest_tmp/` is committed to git, so every test run dirties the
+working tree with scratch databases and uploads. Recommend gitignoring it.
+
+Out of scope (unchanged by Task 9A):
+- Evidence/EvidenceCollection contracts on workflow endpoints (Task 9B)
+- JWT/OIDC external identity federation
+- Version/etag column (status-CAS retained)
+- Cross-db source revalidation read inside the operations.db transaction

@@ -472,7 +472,7 @@ def test_audit_attribution_and_secret_hygiene(client, bob_headers):
     # 1. Reject empty rationale in candidate decision
     # Create valid report & candidate first
     report = reports.save_report(user_query="Mosquito larve found", latitude=19.99, longitude=73.78)
-    reports.update_report_status(report["report_id"], "verified", admin_notes="Verified", verified_by="staff_bob")
+    reports.update_report_status(report["report_id"], "verified", admin_notes="Verified", verified_by="staff_bob", actor_type="human")
     cand = operations.create_candidate(report["report_id"], "Valid operational reason", created_by="staff_bob")
     cand_id = cand["candidate_id"]
 
