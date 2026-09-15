@@ -53,3 +53,32 @@ The routing layer is implemented completely outside the LLM in `CapabilityRouter
 3. **Fail-Closed Type Safety**: Non-string, null, or empty inputs fail closed immediately to `Capability.UNSUPPORTED` with `confidence=0.0` and `requires_clarification=True`.
 4. **Boundary Isolation**: Public endpoints (e.g. `/api/chat` or `citizen_ask`) reject operational capabilities (`OPERATIONAL_GIS`, `VISION_ASSESSMENT`, `HOTSPOT_CANDIDATE`) at the routing layer. Zero LLM tokens, zero vectorstore lookups, and zero SQL queries are executed for unauthorized or blocked capabilities.
 5. **LLM Role Containment**: The LLM acts strictly as a downstream presentation/synthesis engine for RAG documents and structured data. It has no authority over route selection, access control, or database schema execution.
+
+## Structured SQL Execution Boundary (Task 10A)
+
+The primary control over structured SQL is unchanged: deterministic
+`map_sql_intent` builds parameterized templates over the synthetic `hotspots`
+table, and `validate_sql_intent` checks them. Task 10A adds defense in depth at
+the execution helper `src/db.py::query_db`:
+
+- **Read-only connection.** `query_db` opens the database with SQLite
+  `file:<path>?mode=ro` (built with `Path.as_uri()`, Windows and POSIX safe).
+  SQLite itself refuses writes and will not create a missing file.
+- **Single read-only statement guard.** Before a connection is opened, the SQL
+  must be exactly one statement starting with `SELECT` or `WITH`. String
+  literals and comments are blanked first, then the SQL is rejected if it has
+  any statement separator other than one optional trailing `;`, or any
+  data/schema/transaction keyword (`INSERT`, `UPDATE`, `DELETE`, `DROP`,
+  `ALTER`, `CREATE`, `REPLACE INTO`, `ATTACH`, `DETACH`, `VACUUM`, `PRAGMA`,
+  `REINDEX`, `ANALYZE`, `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`,
+  `LOAD_EXTENSION`). Unterminated literals or comments are rejected. Failures
+  raise `UnsafeSQLError` with a fixed message that never echoes the SQL.
+- **Parameters stay driver-bound.** `get_table_schema` now uses
+  `pragma_table_info(?)` instead of interpolating the table name.
+
+Not changed: `init_db` / `execute_non_query` / `import_hotspot_csv` remain
+read-write because `src/seed_db.py` seeds the synthetic database. `reports.db`
+and `operations.db` workflow transactions do not use `query_db`.
+
+The guard is not a table allowlist (existing reads also use `disease_cases` and
+`surveillance_surveys`); table selection remains the job of `map_sql_intent`.

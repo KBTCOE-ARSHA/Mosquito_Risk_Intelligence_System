@@ -101,3 +101,32 @@ Following the initial implementation, a rigorous security audit was conducted. T
 
 ### I. Structured Data Compatibility
 **Audit Result**: The SQLite structured data routes continue to rely on the same `UserContext` and API token logic. The RAG pipeline changes did not break or interfere with SQL query routing.
+
+## 7. Task 10A — Fail-Closed Authorization Context
+
+**Finding (E2):** `HybridRetriever.search()` applied the access policy only
+`if user_context is not None`, so a missing context meant unfiltered retrieval.
+No request path passed `None` (the orchestrator denies it first), but any future
+caller that reached the retriever directly would have bypassed classification.
+
+**Invariant:** `None` is not the anonymous user, and `None` never means "allow all".
+
+| Caller passes | Behaviour |
+|---|---|
+| `ANONYMOUS_USER` | Unchanged: PUBLIC / community documents only |
+| Staff `UserContext` | Unchanged: existing classification and role rules |
+| `None` or omitted | `RetrievalAuthorizationContextError` before any retrieval work runs; fixed message, no query or document data |
+| `UNFILTERED_OFFLINE_EVALUATION` | Unfiltered. The only unfiltered path, explicit and greppable, for offline evaluation/audit scripts and retrieval-mechanics tests that run outside any request |
+
+Defense in depth at the policy layer: `access_policy.evaluate_access(None, ...)`
+returns `DENY` with `DenyReason.MISSING_USER_CONTEXT` (previously it raised
+`AttributeError`), so `filter_authorized_documents(None, docs)` returns `[]`.
+
+Request paths must never pass `UNFILTERED_OFFLINE_EVALUATION`. Current users are
+`src/audit_full_system.py`, `src/evaluate_faithfulness.py`,
+`src/system_validation.py`, `src/verify_pinecone_production.py`,
+`tests/test_retrieval_diagnostics.py` and `tests/test_retrieval_reliability.py`.
+
+Known limitation: retrieval diagnostics (`diagnostics["rrf"]`) are recorded
+before the authorization filter. They are consumed only by the offline
+`eval/run_eval.py` path and never enter a response.

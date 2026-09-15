@@ -40,6 +40,32 @@ class RetrievalUnavailableError(RuntimeError):
     """Raised when neither dense retrieval nor a grounded BM25 fallback is usable."""
 
 
+class RetrievalAuthorizationContextError(RuntimeError):
+    """Raised when retrieval is attempted without an explicit authorization context.
+
+    Deliberately NOT a ``RetrievalUnavailableError``: a missing context is a
+    programming error at a security boundary and must never be swallowed as a
+    transient retrieval outage.
+    """
+
+
+class _OfflineEvaluationContext:
+    """Explicit marker for offline tooling that runs outside any user request."""
+
+    def __repr__(self) -> str:
+        return "UNFILTERED_OFFLINE_EVALUATION"
+
+
+# The ONLY way to retrieve without document authorization. It exists for offline
+# evaluation/audit scripts and retrieval-mechanics tests that have no caller
+# identity. It is explicit and greppable by design: request paths must pass a
+# real ``UserContext`` (``ANONYMOUS_USER`` for public callers). ``None`` is
+# never treated as either anonymous or unfiltered.
+UNFILTERED_OFFLINE_EVALUATION = _OfflineEvaluationContext()
+
+_MISSING_CONTEXT_MESSAGE = "Retrieval requires an explicit authorization context."
+
+
 def tokenize(text: str) -> List[str]:
     """Tokenizes text for BM25 keyword matching."""
     text_clean = re.sub(r'[^\w\s]', ' ', text.lower())
@@ -92,7 +118,15 @@ class HybridRetriever:
         returned.  Unauthorized documents are removed before they can reach the
         reranker or LLM.  This is the primary authorization enforcement point
         for hybrid retrieval.
+
+        Task 10A: ``user_context=None`` (including omitting it) fails closed with
+        ``RetrievalAuthorizationContextError`` before any retrieval work runs.
+        Offline tooling that genuinely has no caller must pass
+        ``UNFILTERED_OFFLINE_EVALUATION`` explicitly.
         """
+        if user_context is None:
+            raise RetrievalAuthorizationContextError(_MISSING_CONTEXT_MESSAGE)
+
         # 1. Dense Vector Search. A transient Pinecone failure must not discard
         # a locally constructed BM25 index, but fallback results need a lexical
         # match so an outage cannot turn into an unrelated answer.
@@ -195,10 +229,11 @@ class HybridRetriever:
             ]
 
         # ── Phase 8B: Authorization filtering ──────────────────────────
-        # When a UserContext is provided, remove unauthorized documents from
-        # the fused result set.  This is the primary security enforcement
-        # point: unauthorized content never reaches the reranker or LLM.
-        if user_context is not None:
+        # Remove unauthorized documents from the fused result set.  This is the
+        # primary security enforcement point: unauthorized content never reaches
+        # the reranker or LLM.  ``None`` was already rejected above, so the only
+        # unfiltered path is the explicit offline-evaluation marker.
+        if user_context is not UNFILTERED_OFFLINE_EVALUATION:
             from src.access_policy import filter_authorized_documents
             pre_filter_count = len(fused_results)
             authorized_docs = filter_authorized_documents(

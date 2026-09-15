@@ -1134,3 +1134,104 @@ No new enum was needed: the existing vocabulary already had the right meaning.
   call), not by re-reading the source row.
 - `human_verified` for reports is still a coarse label; a stronger "field-inspected"
   guarantee would need recorded inspection evidence, which does not exist.
+
+---
+
+## Task 10A: Pre-Planner Deterministic Hardening
+
+Status: COMPLETE WITH GAPS (see Remaining limitations)
+
+Scope: closes latent fail-open findings E2 and E3 from the Task 10 architecture
+audit before any planner or executor exists. No planner, validator, executor,
+prompt, or model call was created.
+
+### E2 — Retrieval fails closed without an authorization context
+
+- Root cause: `HybridRetriever.search()` filtered documents only
+  `if user_context is not None`; `None` (or omitting it) meant unfiltered retrieval.
+- `src/hybrid_retriever.py`: `None` raises `RetrievalAuthorizationContextError`
+  before any retrieval work; fixed message, no query/document data. Explicit
+  `UNFILTERED_OFFLINE_EVALUATION` marker is the only unfiltered path.
+- `src/access_policy.py`: `evaluate_access(None, ...)` returns DENY with new
+  `DenyReason.MISSING_USER_CONTEXT` (previously `AttributeError`).
+- Offline callers that relied on `None` = unfiltered now pass the marker:
+  `src/audit_full_system.py`, `src/evaluate_faithfulness.py`,
+  `src/system_validation.py`, `src/verify_pinecone_production.py`.
+- Existing tests changed (conflict explained): `tests/test_retrieval_diagnostics.py`
+  (6 calls) and `tests/test_retrieval_reliability.py` (2 calls) called `search()`
+  with no context and used fixture documents without governance metadata, i.e.
+  they encoded the insecure "missing context = unfiltered" assumption. They test
+  retrieval mechanics, not authorization, so they now pass the explicit offline
+  marker. No assertion was changed or removed.
+- Request paths unchanged: every handler call already passed `effective_user`.
+
+### E3 — Read-only, single-SELECT structured SQL
+
+- Root cause: `query_db` executed any SQL string on a read-write connection.
+- `src/db.py`: `query_db` validates SQL with `_validate_read_only_select`
+  (literals/comments blanked; exactly one `SELECT`/`WITH` statement; one optional
+  trailing `;`; mutating/transaction keywords rejected; unterminated
+  literal/comment rejected) BEFORE opening a connection, then opens SQLite with
+  `mode=ro`. `UnsafeSQLError` carries a fixed message. `get_table_schema` uses
+  `pragma_table_info(?)` instead of an interpolated PRAGMA.
+- Trailing-semicolon decision: one trailing `;` is allowed (existing callers use
+  it); anything after it, including a second `;`, is rejected.
+- Unchanged: `init_db`, `execute_non_query`, `import_hotspot_csv` stay read-write
+  for `seed_db.py`; `reports.db` / `operations.db` workflows do not use `query_db`;
+  `map_sql_intent` / `validate_sql_intent` remain the primary SQL control.
+
+### Tests
+
+- [NEW] `tests/test_pre_planner_hardening.py` — 65 tests:
+  - E2: anonymous gets public only; field worker/admin keep existing authorization;
+    `None` and omitted context raise with zero vector-store calls; policy layer
+    returns no documents for `None`; `None` is not anonymous; deterministic
+    non-leaking error; offline marker is the only unfiltered path; orchestrator
+    executes nothing for a `None`-context request.
+  - E3: 14 allowed read-only forms (WHERE, params, ORDER BY, GROUP BY/aggregate,
+    trailing `;`, comments, CTE, keywords inside literals, `CASE ... END`);
+    32 rejected forms (all mutation/DDL/ATTACH/DETACH/VACUUM/PRAGMA/transaction
+    statements, multi-statement, comment-obfuscated, case/whitespace variants,
+    unterminated literal/comment, `load_extension`, empty); SQLite refuses writes
+    on the read-only connection with rows and schema unchanged; missing database
+    is never created; parameters stay bound; schema lookup binds the table name;
+    generated `map_sql_intent` SQL still executes.
+  - Threats 4–7: `staff_users` unreachable via guard + intent mapping; `DELETE`
+    rejected; multi-statement rejected before any connection opens; planner-style
+    `SELECT ...; DROP TABLE` rejected through `StructuredDataEngine`.
+- Verified empirically: with the E2/E3 fixes neutralized, 42 of the 65 tests fail;
+  the other 23 are allowed-SQL and existing-behaviour guards.
+
+### Regression
+
+- Command: `python -m pytest -q -rs --basetemp=.pytest_tmp`
+- 737 passed, 2 skipped, 0 failed, 0 errors, 2 warnings (pre-existing LangChain).
+- Delta vs Task 9C (672): +65, all from `tests/test_pre_planner_hardening.py`.
+- Bare `python -m pytest -q -rs`: 520 passed, 2 skipped, 217 errors — all 217 are
+  `PermissionError: [WinError 5]` on the system temp directory (environmental,
+  not application failures); more tests now use `tmp_path`, hence the higher count.
+
+### Security / architecture impact
+
+- PolicyEngine, CapabilityOrchestrator, capability routing, workflow endpoints,
+  evidence/provenance contracts, and Task 9A/9B/9C guarantees unchanged.
+- Documentation: `docs/AUTHORIZATION_AWARE_RETRIEVAL.md` §7,
+  `docs/CAPABILITY_ROUTING.md` "Structured SQL Execution Boundary".
+
+### Remaining limitations
+
+- `CapabilityOrchestrator.execute` with `user_context=None`: policy correctly
+  denies, but the denial branch logs `request.user_context.user_id` and raises
+  `AttributeError` instead of returning a structured denial. Fail-closed (zero
+  execution), not fixed here because the orchestrator was out of scope.
+- Retrieval diagnostics are recorded before the authorization filter (offline
+  `eval/run_eval.py` only; never in responses).
+- The SQL guard is a keyword/separator guard, not a parser or table allowlist.
+  Table selection stays with `map_sql_intent`; the read-only connection is the
+  final guarantee.
+- The offline marker is enforced by convention and documentation, not by a test
+  scanning request-path modules.
+
+### Next task
+
+- Task 10B — Routing-Gap Evaluation (not started).
