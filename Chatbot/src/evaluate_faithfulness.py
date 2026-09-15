@@ -50,7 +50,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from src.hybrid_retriever import HybridRetriever
+from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 from src.reranker import CrossEncoderReranker
 from src.parent_child_retriever import ParentChildRetriever
 from src.vectorstore import get_vectorstore
@@ -315,7 +315,7 @@ def run_evaluation():
         q_start = time.time()
 
         # Stage 1: Hybrid retrieval
-        hybrid_results = hybrid_retriever.search(query=question, top_k=15, fetch_k=20)
+        hybrid_results = hybrid_retriever.search(query=question, top_k=15, fetch_k=20, user_context=UNFILTERED_OFFLINE_EVALUATION)
         candidate_docs = [doc for doc, _, _ in hybrid_results]
 
         # Stage 2: Rerank

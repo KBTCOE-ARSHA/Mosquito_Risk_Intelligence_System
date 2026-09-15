@@ -6,6 +6,7 @@ Mosquito RAG Nashik — Phase 2.4 Structured Data Engine
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -33,20 +34,120 @@ def get_db_path() -> Path:
     return SQLITE_DB_PATH
 
 
-def init_db(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Connection:
-    """
-    Ensure directory exists and initialize SQLite DB connection.
-    Enforces foreign keys and row factory.
-    """
+def _resolve_db_path(db_path: Optional[Union[str, Path]] = None) -> Path:
+    """Resolve an optional db path the same way for read-write and read-only connections."""
     if db_path:
         _p = Path(db_path)
-        target_path = (_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve()
-    else:
-        target_path = SQLITE_DB_PATH
+        return (_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve()
+    return SQLITE_DB_PATH
+
+
+def init_db(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Connection:
+    """
+    Ensure directory exists and initialize a READ-WRITE SQLite DB connection.
+    Enforces foreign keys. Used only by seeding/import (``seed_db``,
+    ``import_hotspot_csv``, ``execute_non_query``); structured reads use
+    :func:`query_db`, which opens the database read-only.
+    """
+    target_path = _resolve_db_path(db_path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target_path))
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
+
+
+class UnsafeSQLError(ValueError):
+    """Raised when SQL handed to the read-only query path is not a single read-only SELECT."""
+
+
+# Statement keywords that can change data, schema, attached databases, or
+# transaction state. Matched as whole words AFTER string literals and comments
+# are stripped, so a value such as 'DROP TABLE' inside a quoted literal is
+# harmless data, while `WITH x AS (SELECT 1) DELETE FROM hotspots` is caught.
+# ``END`` is deliberately absent: it also closes a read-only ``CASE ... END``.
+# ``pragma_table_info(...)`` is not matched because ``PRAGMA`` must be a whole word.
+_MUTATING_SQL = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|ATTACH|DETACH|VACUUM|PRAGMA|"
+    r"REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|UPSERT|LOAD_EXTENSION)\b"
+    r"|\bREPLACE\s+INTO\b",
+    re.IGNORECASE,
+)
+_UNSAFE_SQL_MESSAGE = "Only a single read-only SELECT statement is permitted."
+
+
+def _sql_skeleton(sql: str) -> str:
+    """Return *sql* with string/identifier literals and comments blanked out.
+
+    A small deterministic scanner, not a SQL parser: it only needs to find
+    statement separators and keywords outside of quoted text. Unterminated
+    literals or block comments are rejected rather than guessed at.
+    """
+    out: List[str] = []
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"', "`", "["):
+            close = "]" if ch == "[" else ch
+            j = i + 1
+            while True:
+                if j >= n:
+                    raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+                if sql[j] == close:
+                    # A doubled quote is an escaped quote inside the literal.
+                    if close != "]" and j + 1 < n and sql[j + 1] == close:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(" '' ")
+            i = j + 1
+        elif sql.startswith("--", i):
+            newline = sql.find("\n", i)
+            i = n if newline == -1 else newline
+            out.append(" ")
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            if end == -1:
+                raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+            i = end + 2
+            out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _validate_read_only_select(sql: Any) -> None:
+    """Reject anything other than exactly one read-only SELECT (optionally a WITH ... SELECT).
+
+    Defense in depth only: ``map_sql_intent`` / ``validate_sql_intent`` remain the
+    primary control over what structured SQL is generated, and the read-only
+    connection is the final guarantee. A single trailing semicolon is allowed
+    because existing callers use it; anything after it is rejected.
+    """
+    if not isinstance(sql, str):
+        raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+    skeleton = _sql_skeleton(sql).strip()
+    if skeleton.endswith(";"):
+        skeleton = skeleton[:-1].rstrip()
+    if not skeleton or ";" in skeleton:
+        raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+    first_word = re.match(r"[A-Za-z_]+", skeleton)
+    if not first_word or first_word.group(0).upper() not in ("SELECT", "WITH"):
+        raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+    if _MUTATING_SQL.search(skeleton):
+        raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
+
+
+def _connect_read_only(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Connection:
+    """Open the structured database with SQLite's own read-only mode.
+
+    ``mode=ro`` makes SQLite itself refuse writes and refuse to create a missing
+    file, independent of any string inspection. ``Path.as_uri()`` produces a
+    correctly escaped absolute ``file:`` URI on both Windows and POSIX.
+    """
+    target_path = _resolve_db_path(db_path)
+    return sqlite3.connect(f"{target_path.as_uri()}?mode=ro", uri=True)
 
 
 def import_hotspot_csv(
@@ -80,9 +181,15 @@ def query_db(
     db_path: Optional[Union[str, Path]] = None,
 ) -> pd.DataFrame:
     """
-    Execute parameter-bound SQL query safely and return pandas DataFrame.
+    Execute a parameter-bound, read-only SELECT and return a pandas DataFrame.
+
+    Defense in depth (Task 10A): the SQL must be exactly one read-only SELECT
+    (``UnsafeSQLError`` otherwise, raised before any connection is opened), and
+    the database is opened with SQLite ``mode=ro``. Parameters stay bound by the
+    driver; nothing is interpolated here.
     """
-    conn = init_db(db_path)
+    _validate_read_only_select(query)
+    conn = _connect_read_only(db_path)
     try:
         df = pd.read_sql_query(query, conn, params=params)
         return df
@@ -139,8 +246,10 @@ class StructuredDataEngine:
 
     def get_table_schema(self, table_name: str = "hotspots") -> List[Dict[str, str]]:
         """Return table column metadata."""
-        sql = f"PRAGMA table_info('{table_name}');"
-        df = query_db(sql, db_path=self.db_path)
+        # Table-valued pragma: a read-only SELECT with the table name bound as a
+        # parameter, instead of interpolating it into a PRAGMA statement.
+        sql = "SELECT cid, name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?)"
+        df = query_db(sql, params=(table_name,), db_path=self.db_path)
         if df.empty:
             return []
         return df[["cid", "name", "type", "notnull", "dflt_value", "pk"]].to_dict(orient="records")

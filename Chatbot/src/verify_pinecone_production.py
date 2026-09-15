@@ -182,7 +182,7 @@ check("All 5 representative queries returned results", retrieval_ok)
 
 section("6. HybridRetriever (BM25 + Dense) with Pinecone Backend")
 
-from src.hybrid_retriever import HybridRetriever
+from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 
 t0 = time.time()
 hybrid = HybridRetriever(vectorstore=vs)
@@ -193,7 +193,7 @@ check("HybridRetriever built BM25 index from Pinecone docs",
       f"BM25 docs: {len(hybrid.documents)} | build time: {build_ms:.0f}ms")
 
 # Run a hybrid search
-hybrid_results = hybrid.search(query="Aedes aegypti larvae breeding", top_k=3, fetch_k=10)
+hybrid_results = hybrid.search(query="Aedes aegypti larvae breeding", top_k=3, fetch_k=10, user_context=UNFILTERED_OFFLINE_EVALUATION)
 check("HybridRetriever.search() returns results", len(hybrid_results) > 0,
       f"Top-3 hybrid results: {len(hybrid_results)}")
 

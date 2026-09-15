@@ -21,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.vectorstore import get_enhanced_vectorstore
-from src.hybrid_retriever import HybridRetriever
+from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 from src.parent_child_retriever import ParentChildRetriever
 from src.reranker import CrossEncoderReranker
 from src.audit_baseline import parse_evaluation_questions, check_keyword_match, OOD_QUESTIONS, HARD_QUERIES
@@ -68,7 +68,7 @@ def run_full_system_evaluation():
         start_time = time.time()
         
         # Step A: Hybrid Search (Retrieve top 15 candidates)
-        fused_candidates = hybrid.search(q["question"], top_k=15, fetch_k=30)
+        fused_candidates = hybrid.search(q["question"], top_k=15, fetch_k=30, user_context=UNFILTERED_OFFLINE_EVALUATION)
         cand_docs = [doc for doc, score, dense_d in fused_candidates]
         
         # Step B: Rerank top 15 to get top 5
@@ -127,7 +127,7 @@ def run_full_system_evaluation():
     print("\n--- EVALUATING 50 OOD QUESTIONS UNDER RRF/SCORE THRESHOLD ---")
     ood_rejected = 0
     for ood_q in OOD_QUESTIONS:
-        fused = hybrid.search(ood_q, top_k=5, fetch_k=15)
+        fused = hybrid.search(ood_q, top_k=5, fetch_k=15, user_context=UNFILTERED_OFFLINE_EVALUATION)
         # In RRF, if max RRF score < 0.025 (meaning item rank > 20 in both), or min dense dist > 0.60
         top_dense_dist = fused[0][2] if fused else 1.0
         top_rrf = fused[0][1] if fused else 0.0
@@ -145,7 +145,7 @@ def run_full_system_evaluation():
     hard_r3_count = 0
     
     for hq in HARD_QUERIES:
-        fused_candidates = hybrid.search(hq["query"], top_k=10, fetch_k=20)
+        fused_candidates = hybrid.search(hq["query"], top_k=10, fetch_k=20, user_context=UNFILTERED_OFFLINE_EVALUATION)
         cand_docs = [doc for doc, score, dense_d in fused_candidates]
         reranked_pairs, _ = reranker.rerank(hq["query"], cand_docs, top_k=5)
         top5_docs = [doc for doc, score in reranked_pairs]

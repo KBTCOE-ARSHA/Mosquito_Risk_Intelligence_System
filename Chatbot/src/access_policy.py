@@ -55,6 +55,7 @@ class DenyReason(Enum):
     ROLE_NOT_ALLOWED = "role_not_allowed"
     MISSING_POLICY_METADATA = "missing_policy_metadata"
     INACTIVE_DOCUMENT = "inactive_document"
+    MISSING_USER_CONTEXT = "missing_user_context"
 
 
 def _resolve_governed_metadata(doc_metadata: dict) -> GovernedDocument:
@@ -127,6 +128,11 @@ def evaluate_access(
     (CorpusAccessDecision, Optional[DenyReason])
         ALLOW with None, or DENY with a reason for server-side logging.
     """
+    # Task 10A: a missing identity is not the anonymous user. Deny instead of
+    # crashing on attribute access or, worse, being treated as unrestricted.
+    if user is None:
+        return CorpusAccessDecision.DENY, DenyReason.MISSING_USER_CONTEXT
+
     governed = _resolve_governed_metadata(doc_metadata)
     if governed is None:
         # Could not parse governance metadata at all
