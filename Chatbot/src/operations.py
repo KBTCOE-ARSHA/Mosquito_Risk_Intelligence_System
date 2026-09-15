@@ -45,20 +45,6 @@ EVENT_BY_TARGET_STATUS = {
     CLOSED: "candidate_closed",
 }
 
-# Candidate status -> provenance verification status, mirroring the established
-# REPORT_STATUS_TO_VERIFICATION mapping in src/reports.py.
-#
-# HUMAN_VERIFIED here means "a human officer reviewed this CANDIDATE record" and
-# nothing more. It never means the underlying hotspot is officially confirmed:
-# candidate evidence keeps source_kind=CITIZEN_REPORT and is never AUTHORITATIVE,
-# so an accepted candidate can never read as official NMC surveillance.
-CANDIDATE_STATUS_TO_VERIFICATION = {
-    PENDING_OPERATIONAL_REVIEW: VerificationStatus.PENDING_VERIFICATION,
-    ACCEPTED: VerificationStatus.HUMAN_VERIFIED,
-    REJECTED: VerificationStatus.UNVERIFIED,
-    CLOSED: VerificationStatus.HUMAN_VERIFIED,
-}
-
 
 class CandidateError(ValueError):
     """Base exception for candidate workflow validation errors."""
