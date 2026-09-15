@@ -717,7 +717,13 @@ async def update_report(
     if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report ID not found.")
     try:
-        updated = update_report_status(report_id, update.status, update.admin_notes, verified_by=user.user_id)
+        updated = update_report_status(
+            report_id,
+            update.status,
+            update.admin_notes,
+            verified_by=user.user_id,
+            actor_type=user.actor_type,
+        )
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -752,8 +758,18 @@ async def get_report_events(
 
 
 # ── Non-authoritative operational hotspot candidates (Phase 7F.1 / Phase 7G) ──
-def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict[str, Any]:
-    """Load a candidate and fail closed when its canonical source is unavailable or out of scope."""
+def _candidate_for_authorized_user(
+    candidate_id: str,
+    user: UserContext,
+    action: PolicyAction = PolicyAction.READ_HOTSPOT_CANDIDATE,
+) -> Dict[str, Any]:
+    """Load a candidate and fail closed when its canonical source is unavailable or out of scope.
+
+    *action* is the policy action actually being performed. A mutation passes its own
+    action so the decision is evaluated against the stored candidate, rather than
+    inheriting a read-scoped verdict. Every denial returns the same non-enumerating
+    404 as a nonexistent candidate.
+    """
     try:
         candidate = get_candidate(candidate_id)
     except CandidateNotFoundError as exc:
@@ -772,7 +788,7 @@ def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict
         classification=DataClassification.OPERATIONAL,
         source_status=current_source_status,
     )
-    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target)
+    decision = get_policy_engine().evaluate_resource(user, action, target)
     if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     candidate["current_source_report_status"] = current_source_status
@@ -856,14 +872,16 @@ async def decide_hotspot_candidate(
     user: UserContext = Depends(require_candidate_review),
 ) -> Dict[str, Any]:
     """Apply an admin-authorized candidate transition after source revalidation and scope check."""
-    # Resolve first so a missing or out-of-scope source cannot be treated as an operable object.
-    _candidate_for_authorized_user(candidate_id, user)
+    # Resolve first so a missing or out-of-scope source cannot be treated as an operable
+    # object, and evaluate the REVIEW action itself against the stored candidate.
+    _candidate_for_authorized_user(candidate_id, user, PolicyAction.REVIEW_HOTSPOT_CANDIDATE)
     try:
         candidate = decide_candidate(
             candidate_id,
             request.status,
             request.review_reason,
             reviewed_by=user.user_id,
+            actor_type=user.actor_type,
         )
     except CandidateNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc

@@ -274,8 +274,11 @@ class GovernanceBoundary:
         if not user or not user.authenticated:
             return False
 
-        # Authoritative actor type check
-        if getattr(user, "actor_type", "human") != "human":
+        # Authoritative actor type check. A missing, null, or non-string actor_type
+        # denies: an identity that cannot state what kind of actor it is must never
+        # inherit human authority by default.
+        actor_type = getattr(user, "actor_type", None)
+        if not isinstance(actor_type, str) or actor_type != "human":
             return False
 
         # Staff user IDs are formatted as 'staff_<id>' or admin tokens

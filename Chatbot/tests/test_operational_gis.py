@@ -112,7 +112,7 @@ def _submit_and_verify_report(
         detected_zone=zone,
     )
     report_id = r["report_id"]
-    reports.update_report_status(report_id, "verified", admin_notes="Verified in field.", verified_by="staff_admin_001")
+    reports.update_report_status(report_id, "verified", admin_notes="Verified in field.", verified_by="staff_admin_001", actor_type="human")
     return report_id
 
 
@@ -225,7 +225,7 @@ def test_stale_source_report_status_reflected_in_gis(client):
     cand = _create_candidate(r_id, reason="Cand before source dismissal")
 
     # Dismiss the source report in reports.db
-    reports.update_report_status(r_id, "dismissed", admin_notes="False alarm after re-inspection", verified_by="staff_admin_001")
+    reports.update_report_status(r_id, "dismissed", admin_notes="False alarm after re-inspection", verified_by="staff_admin_001", actor_type="human")
 
     headers = {"Authorization": "Bearer token-admin-global"}
     resp = client.get("/operational/hotspot-candidates/gis", headers=headers)

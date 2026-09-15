@@ -62,6 +62,15 @@ class CandidateSourceIneligibleError(CandidateError):
     """Raised when a source report is not currently human-verified."""
 
 
+class CandidateAuthorityError(CandidateError):
+    """Raised when a candidate decision is attempted without a human staff actor.
+
+    This is a fail-closed guard local to the domain helper. ``PolicyEngine`` remains
+    the authorization authority; this only ensures a direct in-process call cannot
+    write an audit row that falsely asserts a human decision.
+    """
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -348,8 +357,24 @@ def decide_candidate(
     review_reason: str,
     *,
     reviewed_by: str,
+    actor_type: str,
 ) -> Dict[str, Any]:
-    """Apply an authorized, audited candidate decision after source revalidation."""
+    """Apply an authorized, audited candidate decision after source revalidation.
+
+    ``actor_type`` is required and must be ``"human"``. A candidate decision is a
+    human-authority action, so this helper refuses before opening a transaction
+    rather than trusting that an endpoint-level policy check ran.
+    """
+    # Fail closed before any DB work: no actor context, no decision.
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise CandidateAuthorityError(
+            "Candidate decisions require a human staff actor."
+        )
+    if not isinstance(reviewed_by, str) or not reviewed_by.strip():
+        raise CandidateAuthorityError(
+            "Candidate decisions require an attributable actor identity."
+        )
+
     reason = review_reason.strip()
     if not reason:
         raise CandidateError("Candidate review reason is required.")

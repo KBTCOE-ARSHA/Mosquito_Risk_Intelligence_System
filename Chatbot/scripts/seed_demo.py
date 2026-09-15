@@ -255,6 +255,7 @@ def seed_demo_environment():
         new_status="accepted",
         review_reason="Approved for targeted vector control intervention and operational spatial monitoring.",
         reviewed_by=admin_user["staff_id"],
+        actor_type="human",
     )
 
     print("\n[3/3] Operational Hotspot Candidates seeded in operations.db:")
