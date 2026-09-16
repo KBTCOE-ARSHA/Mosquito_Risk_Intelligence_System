@@ -110,6 +110,22 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeConversationId = null;
   let currentRole = localStorage.getItem(ROLE_STORAGE_KEY) || "citizen";
 
+  function getStaffToken() {
+    return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
+  }
+
+  function buildAskHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    const staffToken = getStaffToken();
+    if (currentRole !== "citizen") {
+      if (!staffToken) {
+        throw new Error("Staff token is required for staff chat requests.");
+      }
+      headers.Authorization = `Bearer ${staffToken}`;
+    }
+    return headers;
+  }
+
   // ── Screen Reader Announcement Helper ──
   function announceToScreenReader(message) {
     if (!srLiveAnnouncer || !message) return;
@@ -223,8 +239,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!roleNavList) return;
     roleNavList.innerHTML = "";
 
-    const savedToken = sessionStorage.getItem(STAFF_TOKEN_KEY) || localStorage.getItem(STAFF_TOKEN_KEY) || "";
-    const dashboardHref = savedToken ? `/dashboard?token=${encodeURIComponent(savedToken)}` : "/dashboard";
+    const dashboardHref = "/dashboard";
 
     let navItems = [];
     if (currentRole === "citizen") {
@@ -292,7 +307,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const radio = roleModal.querySelector(`input[name="userRoleChoice"][value="${currentRole}"]`);
       if (radio) radio.checked = true;
 
-      const token = sessionStorage.getItem(STAFF_TOKEN_KEY) || localStorage.getItem(STAFF_TOKEN_KEY) || "";
+      const token = getStaffToken();
       if (staffTokenInput) staffTokenInput.value = token;
 
       if (staffTokenSection) {
@@ -340,16 +355,24 @@ document.addEventListener("DOMContentLoaded", () => {
   if (saveRoleBtn) {
     saveRoleBtn.addEventListener("click", () => {
       const selected = roleModal.querySelector("input[name='userRoleChoice']:checked");
-      if (selected) {
-        currentRole = selected.value;
-        localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
-      }
-      if (staffTokenInput && currentRole !== "citizen") {
-        const tok = staffTokenInput.value.trim();
-        if (tok) {
-          sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
-          localStorage.setItem(STAFF_TOKEN_KEY, tok);
+      const nextRole = selected ? selected.value : currentRole;
+      const tok = staffTokenInput ? staffTokenInput.value.trim() : "";
+      if (nextRole !== "citizen" && !tok) {
+        if (staffTokenInput) {
+          staffTokenInput.setCustomValidity("Enter a staff token before selecting a staff role.");
+          staffTokenInput.reportValidity();
+          staffTokenInput.focus();
         }
+        return;
+      }
+
+      if (staffTokenInput) staffTokenInput.setCustomValidity("");
+      currentRole = nextRole;
+      localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+      if (currentRole === "citizen") {
+        sessionStorage.removeItem(STAFF_TOKEN_KEY);
+      } else {
+        sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
       }
       updateRoleUI();
       closeRoleModal();
@@ -919,8 +942,13 @@ document.addEventListener("DOMContentLoaded", () => {
   function isReportIntent(query, hasPhoto, hasGps) {
     const trimmed = (query || "").trim();
 
-    // 1. No text at all: bare attachments indicate a citizen report
-    if (!trimmed) return (hasPhoto || hasGps);
+    // 1. Attached field evidence IS the submission signal — a photo or a GPS pin
+    //    is evidence being filed, not a question being asked, whatever words
+    //    accompany it. This must not depend on the description matching a
+    //    keyword: the /ask branch below sends JSON only, so any submission
+    //    routed there silently discards the photo and the coordinates and never
+    //    reaches reports.db or the review queue.
+    if (hasPhoto || hasGps) return true;
 
     // 2. Explicit reporting prefixes (English / Marathi / Hindi)
     const reportPrefixRegex = /^(report|reporting|complaint|hotspot|तक्रार|शिकायत)\s*[:\-]/i;
@@ -977,6 +1005,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!query && !hasPhoto && !hasGps) return;
     if (isRequestPending) return;
 
+    const shouldRouteToReports = isReportIntent(query, hasPhoto, hasGps);
+    if (!shouldRouteToReports && currentRole !== "citizen" && !getStaffToken()) {
+      openRoleModal();
+      if (staffTokenInput) {
+        staffTokenInput.setCustomValidity("Enter a staff token before sending a staff chat request.");
+        staffTokenInput.reportValidity();
+        staffTokenInput.focus();
+      }
+      announceToScreenReader("A staff token is required before sending a staff chat request.");
+      return;
+    }
+
     if (isRecordingVoice) {
       stopVoiceRecording();
     }
@@ -993,8 +1033,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (welcomeBanner) {
       welcomeBanner.style.display = "none";
     }
-
-    const shouldRouteToReports = isReportIntent(query, hasPhoto, hasGps);
 
     const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
     const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
@@ -1063,9 +1101,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } else {
         const response = await fetch("/ask", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: buildAskHeaders(),
           body: JSON.stringify({
             question: query,
             language: langSelect ? langSelect.value : "auto",

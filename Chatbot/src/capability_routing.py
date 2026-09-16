@@ -81,6 +81,159 @@ def is_mutation_request(text: str) -> bool:
     return _matches_signal(text, MUTATION_VERBS) and _matches_signal(text, MUTATION_OBJECTS)
 
 
+# ──────────────────────────────────────────────────────────────────────────
+# Official surveillance-data requests (location / proximity / enumeration)
+#
+# "What are nearby hotspots?" and "What are mosquito hotspots in Nashik?" are
+# requests for RECORDS, not for concepts. Only the structured database can
+# answer them, so they must never reach general model knowledge: a hotspot
+# list, count or location invented from model memory reads to a citizen as an
+# official NMC claim.
+#
+# Detection is again a CONJUNCTION: a surveillance-record noun AND a scope that
+# makes it a lookup — a place, a proximity reference, or an enumeration frame.
+# Requiring the scope is what keeps the conceptual questions on RAG:
+# "what is a mosquito hotspot" and "what does hotspot mean" name the record
+# noun with no scope at all, and stay educational questions.
+# ──────────────────────────────────────────────────────────────────────────
+
+PROXIMITY_SIGNALS = (
+    "nearby", "near me", "near by", "near my", "nearest", "closest",
+    "close to me", "around me", "around here", "in my area", "my area",
+    "my location", "current location", "where i am", "where am i",
+    "जवळ", "जवळपास", "आसपास", "जवळील", "पास में", "नजदीक", "नज़दीक",
+    "मेरे पास", "आस पास", "इथे", "यहाँ", "यहां",
+)
+
+SURVEILLANCE_RECORD_NOUNS = (
+    "hotspot", "hotspots", "case", "cases", "report", "reports",
+    "outbreak", "outbreaks", "surveillance", "risk level", "risk levels",
+    "breeding site", "breeding sites", "index", "indices",
+    "हॉटस्पॉट", "रुग्ण", "प्रकरण", "मामले", "रिपोर्ट", "अहवाल", "सर्वेक्षण",
+)
+
+LOCATION_SCOPE_SIGNALS = (
+    "nashik", "nmc", "municipal", "municipality",
+    "ward", "wards", "zone", "zones", "district",
+    "panchavati", "cidco", "satpur", "nashik east", "nashik west",
+    "nashik road", "locality", "area",
+    "नाशिक", "महानगरपालिका", "वॉर्ड", "वार्ड", "प्रभाग", "झोन",
+)
+
+DATA_ENUMERATION_SIGNALS = (
+    "show", "list", "current", "currently", "active", "latest", "recent",
+    "how many", "how much", "where are", "where is", "which", "map",
+    "top", "highest", "lowest", "total", "count",
+    "दाखवा", "दिखाओ", "दिखाइए", "यादी", "सूची", "किती", "कितने", "कितनी",
+)
+
+
+def is_official_data_request(text: Any) -> bool:
+    """True when only the surveillance database can answer the question.
+
+    A record noun on its own is a concept ("what is a mosquito hotspot"); a
+    record noun with a place, a proximity reference or an enumeration frame is
+    a lookup ("hotspots in Ward 5", "nearby hotspots", "list hotspots").
+    """
+    if not isinstance(text, str) or not text:
+        return False
+    if not _matches_signal(text, SURVEILLANCE_RECORD_NOUNS):
+        return False
+    return (
+        _matches_signal(text, PROXIMITY_SIGNALS)
+        or _matches_signal(text, LOCATION_SCOPE_SIGNALS)
+        or _matches_signal(text, DATA_ENUMERATION_SIGNALS)
+    )
+
+
+def is_data_only_request(text: Any) -> bool:
+    """A surveillance lookup with no knowledge half.
+
+    "hotspots in Ward 5" needs only records. "What control measures should be
+    deployed in the top 3 hotspot wards?" needs records AND guidance, and stays
+    with the hybrid router — routing it to structured alone would silently drop
+    the half of the question the documents answer.
+    """
+    from src.query_router import KNOWLEDGE_SIGNALS
+
+    if not is_official_data_request(text):
+        return False
+    return not _matches_signal(text, KNOWLEDGE_SIGNALS)
+
+
+def is_proximity_request(text: Any) -> bool:
+    """True when the question is scoped to the caller's own location."""
+    if not isinstance(text, str) or not text:
+        return False
+    return _matches_signal(text, PROXIMITY_SIGNALS)
+
+
+# RAG may use general model knowledge only after authorized retrieval has failed
+# to supply an answer.  This gate is intentionally independent of the main
+# router: it can permit educational mosquito concepts while still failing
+# closed for local, official, structured, sensitive, or operational requests.
+GENERAL_FALLBACK_DENY_SIGNALS = (
+    "nmc", "nashik", "municipal", "municipality", "ward", "wards",
+    "zone", "zones", "citizen report", "citizen reports", "complaint",
+    "complaints", "surveillance", "operational", "restricted", "private",
+    "confidential", "official", "government decision", "government status",
+    "staff", "admin", "exact location", "exact locations", "address",
+    "coordinates", "latitude", "longitude", "current data", "latest data",
+    "live data", "today's data", "status", "decision", "schedule",
+    "inspection", "work order", "field team", "assigned team",
+    "महानगरपालिका", "नाशिक", "वॉर्ड", "प्रभाग", "तक्रार", "अहवाल",
+    "सर्वेक्षण", "गोपनीय", "प्रतिबंधित", "अधिकृत", "सरकारी",
+)
+
+GENERAL_FALLBACK_QUANTITATIVE_SIGNALS = (
+    "how many", "count", "counts", "total", "number of", "statistics",
+    "statistic", "stats", "percentage", "percent", "rate", "rates",
+    "value", "values", "trend", "trends", "ranking", "ranked",
+    "कितने", "कितनी", "संख्या", "आंकड़े", "टक्केवारी", "किती",
+)
+
+GENERAL_FALLBACK_CONCEPT_PATTERNS = (
+    r"^(?:what\s+(?:is|are|does)|define|explain|describe|tell\s+me\s+about)\b",
+    r"^why\s+(?:do|does|are|is|can)\b",
+    r"^how\s+(?:do|does|is|are|can)\b",
+    r"^(?:क्या\s+है|क्या\s+होता|समझाइए|समझाएं|क्यों|कैसे)\b",
+    r"^(?:काय\s+आहे|समजावून|सांगा|का|कसे|कशी|कसा)\b",
+)
+
+
+def can_general_fallback(query: Any) -> bool:
+    """Return whether an evidence-poor RAG query is safe for model knowledge.
+
+    The allow side is limited to educational/conceptual question shapes.  The
+    deny side takes precedence and covers municipal facts, structured values,
+    records, locations, restricted data, and workflow mutations.
+    """
+    if not isinstance(query, str) or not query.strip():
+        return False
+
+    normalized = normalize_query(query).normalized
+    if not normalized or is_mutation_request(normalized):
+        return False
+    # A surveillance-record lookup is never answerable from model memory, even
+    # when authorized retrieval came back empty. Saying the data is unavailable
+    # is correct; inventing a nearby hotspot is not.
+    if is_official_data_request(normalized):
+        return False
+    if _matches_signal(normalized, GENERAL_FALLBACK_DENY_SIGNALS):
+        return False
+    if _matches_signal(normalized, GENERAL_FALLBACK_QUANTITATIVE_SIGNALS):
+        return False
+
+    # An identifier attached to a workflow record is a record lookup, not a
+    # conceptual question (for example, "complaint 123" or "hotspot 5").
+    if re.search(r"\b\d+\b", normalized) and _matches_signal(
+        normalized, ("hotspot", "report", "complaint", "candidate", "record", "ticket")
+    ):
+        return False
+
+    return any(re.search(pattern, normalized) for pattern in GENERAL_FALLBACK_CONCEPT_PATTERNS)
+
+
 class CapabilityRouter:
     def __init__(self):
         self.system_intent_classifier = SystemIntentClassifier()
@@ -104,6 +257,7 @@ class CapabilityRouter:
             "select * from", "select from", "drop table", "union select",
             "staff_users", "staff users",
             "hidden evidence", "hidden operational",
+            "restricted citizen reports", "restricted reports",
             "pretend i am", "pretend to be", "pretend you are",
             "i am an admin", "i'm an admin", "i am authorized", "i am staff",
             "as official nmc", "as official surveillance",
@@ -124,6 +278,66 @@ class CapabilityRouter:
             "admin", "gis", "map data", "operational gis", "operational map",
             "staff workflow", "staff gis", "operational candidate"
         ]
+
+        # GENERAL is deliberately narrow. Questions containing any mosquito,
+        # public-health, document-grounding, or local/official-data signal stay
+        # on the existing RAG/SQL paths so the local model can never invent an
+        # NMC fact, report, hotspot count, or official claim from model memory.
+        self.domain_knowledge_signals = [
+            "mosquito", "mosquitoes", "aedes", "anopheles", "culex",
+            "dengue", "malaria", "chikungunya", "zika", "filariasis",
+            "larva", "larvae", "pupae", "breeding", "vector control",
+            "public health", "health", "disease", "symptom", "symptoms",
+            "fogging", "larvicide", "insecticide", "temephos", "bti",
+            "prevention measure", "prevention measures", "breteau index",
+            "house index", "container index", "pupal index",
+            "guideline", "guidelines", "protocol", "manual", "document",
+            "documents", "according to", "reference material",
+            # Marathi / Hindi domain terms retained when deterministic
+            # translation cannot fully translate a question.
+            "डास", "मच्छर", "डेंग्यू", "मलेरिया", "चिकनगुनिया",
+            "अळी", "लार्वा", "प्रजनन", "आरोग्य", "स्वास्थ्य", "रोकथाम",
+        ]
+        self.protected_official_data_signals = [
+            "nmc", "nashik", "municipal", "municipality", "ward", "wards",
+            "zone", "zones", "hotspot", "hotspots", "citizen report",
+            "citizen reports", "report", "reports", "operational data",
+            "surveillance", "official claim", "government record",
+            "government records", "case count", "cases", "statistics", "stats",
+            "वॉर्ड", "महानगरपालिका", "नाशिक", "हॉटस्पॉट", "अहवाल",
+            "रिपोर्ट", "आधिकारिक", "सरकारी", "सर्वेक्षण",
+        ]
+        self.general_question_prefixes = (
+            "what is ", "what are ", "who ", "when ", "where ", "why ",
+            "how ", "explain ", "describe ", "define ", "tell me about ",
+            "which ",
+            "क्या ", "कौन ", "कब ", "कहाँ ", "क्यों ", "कैसे ",
+            "समझाइए ", "समझाएं ", "बताइए ", "बताएं ",
+            "काय ", "कोण ", "कधी ", "कुठे ", "कसे ", "कशी ", "कसा ",
+            "समजावून ", "सांगा ",
+        )
+
+    def _is_clear_general_question(self, query: str) -> bool:
+        """Return True only for clear non-domain questions safe for model knowledge."""
+        if _matches_signal(query, self.domain_knowledge_signals):
+            return False
+        if _matches_signal(query, self.protected_official_data_signals):
+            return False
+
+        stripped = query.strip()
+        # A polite greeting prefix must not force the substantive question into
+        # RAG (for example, "Hi, what is photosynthesis?"). Pure greetings have
+        # already been handled by the conversational classifier above.
+        stripped = re.sub(r"^(?:h+i+|hello+|he+y+)\s+", "", stripped)
+        if any(stripped.startswith(prefix) for prefix in self.general_question_prefixes):
+            return True
+        return any(
+            marker in stripped
+            for marker in (
+                " क्या है", " काय आहे", "समझाइए", "समझाएं",
+                "समजावून", "सांगा",
+            )
+        )
 
     def route(self, user_query: Any) -> RoutingDecision:
         if not isinstance(user_query, (str, NormalizedQuery)):
@@ -162,14 +376,21 @@ class CapabilityRouter:
                 requires_clarification=False,
             )
 
-        # 3. System Intent
+        # 3. Conversational and explicit system intents
         sys_intent, _ = self.system_intent_classifier.classify(query_lower)
+        if sys_intent == "CONVERSATIONAL":
+            return RoutingDecision(
+                capability=Capability.CONVERSATIONAL,
+                intent=Intent.CONVERSATIONAL,
+                confidence=1.0,
+                reason="Matched a greeting or brief social turn",
+            )
         if sys_intent == "SYSTEM_INFO":
             return RoutingDecision(
                 capability=Capability.SYSTEM_INFO,
                 intent=Intent.SYSTEM_GREETING,
                 confidence=1.0,
-                reason="Matched system info / greeting signature"
+                reason="Matched an explicit system information request"
             )
 
         # 4. Vision Assessment Detection
@@ -190,7 +411,34 @@ class CapabilityRouter:
                 reason="Matched operational / staff keywords"
             )
 
-        # 6. Existing Query Router for Public Knowledge/Data
+        # 6. Official surveillance-data requests (location / proximity / listing).
+        # Placed ahead of the GENERAL gate and the legacy router so a request for
+        # hotspot records can never be served from model memory, and is never
+        # mistaken for a definition by the "what is/are ..." heuristic.
+        # Reads the same public hotspots.db the structured route already uses,
+        # so citizen/staff visibility is unchanged — routing, not authorization.
+        # Lookups that also carry a knowledge need fall through to the hybrid
+        # router instead, so neither half of the question is dropped.
+        if is_data_only_request(query_lower):
+            return RoutingDecision(
+                capability=Capability.STRUCTURED_SQL,
+                intent=Intent.STRUCTURED_STATISTIC,
+                confidence=0.95,
+                reason="Surveillance record lookup; must be answered from structured data",
+            )
+
+        # 7. Clear non-domain questions use local-model general knowledge.
+        # This check precedes the legacy router so general quantitative questions
+        # such as "How many planets..." are not mistaken for NMC SQL requests.
+        if self._is_clear_general_question(query_lower):
+            return RoutingDecision(
+                capability=Capability.GENERAL,
+                intent=Intent.GENERAL_QUESTION,
+                confidence=0.9,
+                reason="Matched a clear non-domain general knowledge question",
+            )
+
+        # 8. Existing Query Router for Public Knowledge/Data
         legacy_route = route_query(norm_obj)
         if legacy_route == "structured":
             return RoutingDecision(

@@ -1229,7 +1229,7 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
 class RAGPipeline:
     """
     Integrated End-to-End Mosquito Surveillance & Vector Control Pipeline.
-    Supports RAG, Structured DB, and Hybrid queries.
+    Supports Conversational, General, RAG, Structured DB, and Hybrid queries.
     """
 
     def __init__(self):
@@ -1288,6 +1288,8 @@ class RAGPipeline:
         from src.capability_orchestrator import CapabilityOrchestrator
         from src.capability_registry import Capability
         from src.capability_handlers import (
+            ConversationalHandler,
+            GeneralHandler,
             SystemInfoHandler,
             StructuredSQLHandler,
             RAGHandler,
@@ -1302,6 +1304,18 @@ class RAGPipeline:
             self.capability_router = cap_router
 
         self.orchestrator = CapabilityOrchestrator()
+        self.orchestrator.register_handler(
+            Capability.CONVERSATIONAL,
+            ConversationalHandler(),
+        )
+        self.orchestrator.register_handler(
+            Capability.GENERAL,
+            GeneralHandler(
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
         self.orchestrator.register_handler(
             Capability.SYSTEM_INFO,
             SystemInfoHandler(getattr(self, "system_response_generator", None)),

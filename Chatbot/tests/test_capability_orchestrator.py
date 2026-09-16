@@ -325,6 +325,10 @@ def test_router_to_orchestrator_integration():
     orchestrator = CapabilityOrchestrator()
 
     # Wire dummy handlers
+    conversational_handler = MagicMock()
+    conversational_handler.execute.return_value = CapabilityResult(
+        success=True, capability=Capability.CONVERSATIONAL, response_payload={"route": "conversational"}
+    )
     sys_handler = MagicMock()
     sys_handler.execute.return_value = CapabilityResult(
         success=True, capability=Capability.SYSTEM_INFO, response_payload={"route": "system"}
@@ -338,11 +342,12 @@ def test_router_to_orchestrator_integration():
         success=True, capability=Capability.STRUCTURED_SQL, response_payload={"route": "structured"}
     )
 
+    orchestrator.register_handler(Capability.CONVERSATIONAL, conversational_handler)
     orchestrator.register_handler(Capability.SYSTEM_INFO, sys_handler)
     orchestrator.register_handler(Capability.RAG, rag_handler)
     orchestrator.register_handler(Capability.STRUCTURED_SQL, sql_handler)
 
-    # 1. System Greeting
+    # 1. Conversational Greeting
     decision1 = router.authorize_and_route("hello", execution_boundary="citizen_ask")
     req1 = CapabilityRequest(
         capability=decision1.capability,
@@ -351,8 +356,9 @@ def test_router_to_orchestrator_integration():
         raw_query="hello",
     )
     res1 = orchestrator.execute(req1)
-    assert res1.capability == Capability.SYSTEM_INFO
-    sys_handler.execute.assert_called_once()
+    assert res1.capability == Capability.CONVERSATIONAL
+    conversational_handler.execute.assert_called_once()
+    sys_handler.execute.assert_not_called()
 
     # 2. Knowledge Query
     decision2 = router.authorize_and_route("What are dengue symptoms?", execution_boundary="citizen_ask")

@@ -3,6 +3,8 @@ from pydantic import BaseModel
 from typing import Optional
 
 class Capability(str, Enum):
+    CONVERSATIONAL = "CONVERSATIONAL"
+    GENERAL = "GENERAL"
     RAG = "RAG"
     STRUCTURED_SQL = "STRUCTURED_SQL"
     HYBRID_RAG_SQL = "HYBRID_RAG_SQL"
@@ -14,6 +16,8 @@ class Capability(str, Enum):
     UNSUPPORTED = "UNSUPPORTED"
 
 class Intent(str, Enum):
+    CONVERSATIONAL = "CONVERSATIONAL"
+    GENERAL_QUESTION = "GENERAL_QUESTION"
     KNOWLEDGE_QUESTION = "KNOWLEDGE_QUESTION"
     STRUCTURED_STATISTIC = "STRUCTURED_STATISTIC"
     HYBRID_QUESTION = "HYBRID_QUESTION"
@@ -37,6 +41,20 @@ class CapabilityDefinition(BaseModel):
     requires_staff_auth: bool
 
 CAPABILITY_REGISTRY = {
+    Capability.CONVERSATIONAL: CapabilityDefinition(
+        name=Capability.CONVERSATIONAL,
+        description="Short greetings, thanks, and social conversation",
+        execution_boundary="citizen_ask",
+        is_public=True,
+        requires_staff_auth=False
+    ),
+    Capability.GENERAL: CapabilityDefinition(
+        name=Capability.GENERAL,
+        description="General knowledge questions answered by the local language model",
+        execution_boundary="citizen_ask",
+        is_public=True,
+        requires_staff_auth=False
+    ),
     Capability.RAG: CapabilityDefinition(
         name=Capability.RAG,
         description="Knowledge retrieval for biology, guidelines, and prevention",

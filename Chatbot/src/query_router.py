@@ -84,6 +84,12 @@ GEO_SCOPING = [
     "ward", "wards", "zone", "zones", "district",
     "municipal", "municipality",
     "panchavati", "nashik east", "nashik west", "cidco", "satpur", "nashik road",
+    # The city itself scopes a question to local records: "what are mosquito
+    # hotspots in Nashik" asks for data, not for the definition of a hotspot.
+    "nashik",
+    # Proximity is location scoping too — "nearby hotspots" is a lookup.
+    "nearby", "near me", "near my", "nearest", "closest", "around me",
+    "around here", "in my area", "my location",
 ]
 
 TEMPORAL_SCOPING = [
@@ -172,7 +178,7 @@ def _is_pure_definition(query_lower: str) -> bool:
         "meaning of ", "formula for ", "protocol for ", "what triggers ", "what trigger "
     )
     if any(stripped.startswith(p) for p in procedural_prefixes):
-        if any(term in stripped for term in ("calculated", "calculate", "conducted", "conduct", "measured", "defined", "surveyed", "sample size", "methodology", "protocol", "procedure", "guideline", "standard", "affect", "coordinate", "direct", "fogging", "emergency", "outbreak", "trigger", "triggers")):
+        if any(term in stripped for term in ("calculated", "calculate", "conducted", "conduct", "measured", "defined", "surveyed", "sample size", "methodology", "protocol", "procedure", "guideline", "standard", "affect", "coordinate", "direct", "fogging", "emergency", "outbreak", "trigger", "triggers", "identified", "identify", "determined", "determine", "classified", "classify")):
             if not _contains_data_marker(stripped) and not re.search(r"\bward\s+\d+\b", stripped) and not _contains_any(stripped, TEMPORAL_SCOPING):
                 return True
 

@@ -196,7 +196,10 @@
         <span>Filter:</span>
         <button class="filter-btn active" data-status="">All Reports</button>
         <button class="filter-btn" data-status="pending_verification">Pending Verification</button>
+        <button class="filter-btn" data-status="needs_inspection">Needs Inspection</button>
         <button class="filter-btn" data-status="verified">Verified</button>
+        <button class="filter-btn" data-status="rejected">Rejected</button>
+        <button class="filter-btn" data-status="duplicate">Duplicate</button>
         <button class="filter-btn" data-status="dismissed">Dismissed</button>
         <button id="refreshBtn" class="filter-btn" style="margin-left: auto;">🔄 Refresh Reports</button>
       </section>
@@ -405,6 +408,46 @@
       return `${minutes}m`;
     }
 
+    // Human review decisions. The server enforces authorization and valid
+    // transitions; these only choose which buttons and labels to render.
+    const REVIEW_STATUS_LABELS = {
+      pending_verification: "PENDING VERIFICATION",
+      needs_inspection: "NEEDS INSPECTION",
+      verified: "HUMAN VERIFIED",
+      rejected: "REJECTED",
+      duplicate: "DUPLICATE",
+      dismissed: "DISMISSED",
+    };
+    const REVIEW_BADGE_CLASS = {
+      pending_verification: "pending",
+      needs_inspection: "pending",
+      verified: "verified",
+      rejected: "dismissed",
+      duplicate: "dismissed",
+      dismissed: "dismissed",
+    };
+
+    function reviewActionButtons(r, reportId) {
+      const expected = escapeHtml(r.status);
+      const button = (cls, status, label) =>
+        `<button class="${cls}" data-action="update-status" data-report-id="${reportId}" data-status="${status}" data-expected-status="${expected}">${label}</button>`;
+      const decide = [
+        button("admin-btn-verify", "verified", "✅ Verify"),
+        button("admin-btn-dismiss", "rejected", "❌ Reject"),
+      ];
+      if (r.status === "pending_verification") {
+        decide.push(button("admin-btn-dismiss", "needs_inspection", "🔍 Needs Inspection"));
+      }
+      decide.push(button("admin-btn-dismiss", "duplicate", "📑 Duplicate"));
+
+      if (r.status === "pending_verification" || r.status === "needs_inspection") return decide.join("");
+      if (r.status === "verified") {
+        return button("admin-btn-dismiss", "pending_verification", "🔄 Re-open (Pending)")
+          + button("admin-btn-dismiss", "rejected", "❌ Reject");
+      }
+      return button("admin-btn-verify", "pending_verification", "🔄 Re-open (Pending)");
+    }
+
     function reviewTiming(report, now = Date.now()) {
       if (report.status === "pending_verification") {
         return { label: "Pending", value: formatElapsed(report.created_at, now) };
@@ -412,8 +455,9 @@
       if (report.status === "verified" && report.verified_at) {
         return { label: "Verified after review", value: formatElapsed(report.created_at, report.verified_at) };
       }
-      if (report.status === "dismissed" && report.updated_at) {
-        return { label: "Dismissed after review", value: formatElapsed(report.created_at, report.updated_at) };
+      const decidedAt = report.reviewed_at || report.updated_at;
+      if (REVIEW_STATUS_LABELS[report.status] && decidedAt) {
+        return { label: `${REVIEW_STATUS_LABELS[report.status]} after`, value: formatElapsed(report.created_at, decidedAt) };
       }
       return { label: "Review timing", value: "Unavailable" };
     }
@@ -650,12 +694,10 @@
     }
 
     function renderReportCard(r) {
-      const isPending = r.status === "pending_verification";
       const isVerified = r.status === "verified";
-      const isDismissed = r.status === "dismissed";
       const reportId = escapeHtml(r.report_id);
-      const badgeClass = isVerified ? "verified" : (isDismissed ? "dismissed" : "pending");
-      const statusLabel = isVerified ? "HUMAN VERIFIED" : (isDismissed ? "DISMISSED" : "PENDING VERIFICATION");
+      const badgeClass = REVIEW_BADGE_CLASS[r.status] || "pending";
+      const statusLabel = REVIEW_STATUS_LABELS[r.status] || escapeHtml(r.status);
       const hasGps = r.latitude != null && r.longitude != null;
       const gpsHtml = hasGps
         ? `<div>📍 <strong>Location:</strong> ${escapeHtml(r.latitude)}°, ${escapeHtml(r.longitude)}° (±${escapeHtml(r.location_accuracy || 0)}m)</div>`
@@ -664,12 +706,26 @@
         ? `<div class="protected-image-container"><img id="report-image-${reportId}" alt="Report Photo" hidden style="width:100%; border-radius:4px; max-height:160px; object-fit:cover; border:1px solid var(--border-color);"></div>`
         : `<div style="font-size:0.75rem; color:var(--text-secondary); text-align:center; padding: 20px; background:var(--bg-main); border-radius:4px;">No photo attached</div>`;
       const description = r.user_query ? escapeHtml(r.user_query) : "<em>(No text query)</em>";
-      const verifiedHtml = r.verified_by
-        ? `<div class="report-meta-text" style="margin-top:6px;">Verified by: <code>${escapeHtml(r.verified_by)}</code> at ${formatTimestamp(r.verified_at)}</div>`
-        : "";
+      const verifiedHtml = r.reviewed_by
+        ? `<div class="report-meta-text" style="margin-top:6px;">Reviewed by: <code>${escapeHtml(r.reviewed_by)}</code> at ${formatTimestamp(r.reviewed_at)} (${escapeHtml(REVIEW_STATUS_LABELS[r.status] || r.status)})</div>`
+        : (r.verified_by
+          ? `<div class="report-meta-text" style="margin-top:6px;">Verified by: <code>${escapeHtml(r.verified_by)}</code> at ${formatTimestamp(r.verified_at)}</div>`
+          : "");
       const timing = reviewTiming(r);
 
-      const proposalHtml = isVerified ? `
+      const linkedCandidate = r.hotspot_candidate || null;
+      const candidateLinkHtml = linkedCandidate ? `
+        <div class="candidate-proposal-box">
+          <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 4px;">🎯 Hotspot Candidate Exists</div>
+          <div class="report-meta-text">
+            <code>${escapeHtml(linkedCandidate.candidate_id)}</code> — ${escapeHtml(linkedCandidate.status)}
+            (proposed by <code>${escapeHtml(linkedCandidate.created_by)}</code>). Only one candidate per report.
+          </div>
+          ${!isVerified ? `<div class="report-disclaimer" style="margin-top:6px;">⚠️ This report is no longer human-verified, so its candidate cannot progress operationally. It can only be rejected or closed.</div>` : ""}
+        </div>
+      ` : "";
+
+      const proposalHtml = (isVerified && !linkedCandidate) ? `
         <div class="candidate-proposal-box">
           <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 4px; color: var(--route-rag);">🎯 Propose Hotspot Candidate (Operational)</div>
           <div class="report-meta-text" style="margin-bottom: 6px;">Propose this verified report for operational field review. (Does not create official hotspot).</div>
@@ -702,6 +758,7 @@
                 ${renderReviewEvidence(r)}
                 ${renderProvenance(r)}
                 ${verifiedHtml}
+                ${candidateLinkHtml}
                 ${proposalHtml}
               </div>
               <div>${imageHtml}</div>
@@ -713,17 +770,7 @@
             </div>
 
             <div class="admin-actions-row">
-              ${isPending ? `
-                <button class="admin-btn-verify" data-action="update-status" data-report-id="${reportId}" data-status="verified">✅ Verify (Human Verified)</button>
-                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="dismissed">❌ Dismiss</button>
-              ` : ''}
-              ${isVerified ? `
-                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="pending_verification">🔄 Re-open (Pending)</button>
-                <button class="admin-btn-dismiss" data-action="update-status" data-report-id="${reportId}" data-status="dismissed">❌ Dismiss</button>
-              ` : ''}
-              ${isDismissed ? `
-                <button class="admin-btn-verify" data-action="update-status" data-report-id="${reportId}" data-status="pending_verification">🔄 Re-open (Pending)</button>
-              ` : ''}
+              ${reviewActionButtons(r, reportId)}
               <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-events" data-report-id="${reportId}">📜 Audit History</button>
             </div>
 
@@ -747,7 +794,7 @@
       if (!button) return;
       const reportId = button.dataset.reportId;
       if (button.dataset.action === "update-status") {
-        updateStatus(reportId, button.dataset.status);
+        updateStatus(reportId, button.dataset.status, button.dataset.expectedStatus);
       } else if (button.dataset.action === "toggle-events") {
         toggleEvents(reportId);
       } else if (button.dataset.action === "propose-candidate") {
@@ -755,7 +802,7 @@
       }
     });
 
-    async function updateStatus(reportId, newStatus) {
+    async function updateStatus(reportId, newStatus, expectedStatus) {
       const notesEl = document.getElementById(`notes-${reportId}`);
       const notes = notesEl ? notesEl.value.trim() : "";
 
@@ -766,9 +813,19 @@
             "Content-Type": "application/json",
             ...getAuthHeaders()
           },
-          body: JSON.stringify({ status: newStatus, admin_notes: notes || undefined })
+          body: JSON.stringify({
+            status: newStatus,
+            admin_notes: notes || undefined,
+            expected_status: expectedStatus || undefined,
+          })
         });
 
+        if (resp.status === 409) {
+          const err = await resp.json().catch(() => ({}));
+          alert(`Not applied: ${err.detail || "this report was already reviewed"}. Reloading the queue.`);
+          loadReports();
+          return;
+        }
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({}));
           alert(`Update failed: ${err.detail || resp.statusText}`);
@@ -810,6 +867,11 @@
         });
 
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 409) {
+          alert(`Not created: ${data.detail || "a candidate already exists for this report"}. Reloading.`);
+          loadReports();
+          return;
+        }
         if (!resp.ok) {
           const msg = data.detail || `Proposal failed (${resp.status})`;
           if (feedbackEl) {
@@ -824,6 +886,7 @@
           feedbackEl.style.color = "#10b981";
         }
         if (reasonEl) reasonEl.value = "";
+        loadReports();
       } catch (err) {
         if (feedbackEl) {
           feedbackEl.textContent = `Error: ${err.message}`;
@@ -920,12 +983,12 @@
 
       const sourceStatus = c.current_source_report_status || "unknown";
       const isSourceVerified = sourceStatus === "verified";
-      const sourceBadgeClass = isSourceVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
-      const sourceStatusLabel = isSourceVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : "PENDING VERIFICATION");
+      const sourceBadgeClass = REVIEW_BADGE_CLASS[sourceStatus] || "pending";
+      const sourceStatusLabel = REVIEW_STATUS_LABELS[sourceStatus] || escapeHtml(sourceStatus);
 
       const sourceWarningHtml = !isSourceVerified ? `
         <div class="report-disclaimer" style="margin-top: 8px;">
-          ⚠️ <strong>Source Ineligible:</strong> Source report is currently <code>${escapeHtml(sourceStatus)}</code>. Operational candidate review decisions require human-verified source reports.
+          ⚠️ <strong>Source Ineligible:</strong> Source report is currently <code>${escapeHtml(sourceStatus)}</code>. Accepting or re-opening this candidate requires a human-verified source; it can still be rejected or closed.
         </div>
       ` : "";
 
@@ -939,7 +1002,8 @@
       ` : "";
 
       const sourceType = escapeHtml(c.source_type || "citizen_report");
-      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "human_verified");
+      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "unverified");
+      const verificationAtCreation = escapeHtml(c.source_verification_status_at_creation || "human_verified");
       const dataClassification = escapeHtml(c.data_classification || "operational");
 
       return `
@@ -966,7 +1030,7 @@
 
               <div style="margin-top: 10px; padding: 10px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.82rem;">
                 <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
-                <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Origin: <code>${sourceVerificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
+                <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Source verification now: <code>${sourceVerificationStatus}</code> (at proposal: <code>${verificationAtCreation}</code>) | Classification: <code>${dataClassification}</code></div>
               </div>
 
               ${sourceWarningHtml}
@@ -981,16 +1045,13 @@
 
           <div class="admin-actions-row">
             ${isPending ? `
-              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted">✅ Accept Candidate</button>
+              ${isSourceVerified ? `<button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted">✅ Accept Candidate</button>` : ''}
               <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected">❌ Reject Candidate</button>
             ` : ''}
             ${isAccepted ? `
               <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed">🔒 Close Candidate</button>
             ` : ''}
-            ${isRejected ? `
-              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review">🔄 Re-open Review</button>
-            ` : ''}
-            ${isClosed ? `
+            ${(isRejected || isClosed) && isSourceVerified ? `
               <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review">🔄 Re-open Review</button>
             ` : ''}
             <span id="candidate-decision-msg-${candidateId}" class="report-meta-text" style="margin-left: 8px; align-self: center;"></span>
@@ -1137,8 +1198,8 @@
 
       const sourceStatus = c.current_source_report_status || "unknown";
       const isSourceVerified = sourceStatus === "verified";
-      const sourceBadgeClass = isSourceVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
-      const sourceStatusLabel = isSourceVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : "PENDING VERIFICATION");
+      const sourceBadgeClass = REVIEW_BADGE_CLASS[sourceStatus] || "pending";
+      const sourceStatusLabel = REVIEW_STATUS_LABELS[sourceStatus] || escapeHtml(sourceStatus);
 
       const sourceWarningHtml = !isSourceVerified ? `
         <div class="report-disclaimer" style="margin-top: 8px;">
@@ -1160,7 +1221,8 @@
       ` : "";
 
       const sourceType = escapeHtml(c.source_type || "citizen_report");
-      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "human_verified");
+      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "unverified");
+      const verificationAtCreation = escapeHtml(c.source_verification_status_at_creation || "human_verified");
       const dataClassification = escapeHtml(c.data_classification || "operational");
       const zoneStr = escapeHtml(c.detected_zone || "Unassigned");
 
@@ -1181,7 +1243,7 @@
             <div class="report-meta-text">Proposed by: <code>${escapeHtml(c.created_by)}</code> on ${formatTimestamp(c.created_at)}</div>
             <div style="margin-top: 6px; padding: 8px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.8rem;">
               <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
-              <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Origin: <code>${sourceVerificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
+              <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Source verification now: <code>${sourceVerificationStatus}</code> (at proposal: <code>${verificationAtCreation}</code>) | Classification: <code>${dataClassification}</code></div>
             </div>
             ${sourceWarningHtml}
             ${reviewerHtml}
@@ -1197,8 +1259,8 @@
       const selectedClass = isSelected ? " selected" : "";
       const sourceStatus = c.current_source_report_status || "unknown";
       const isVerified = sourceStatus === "verified";
-      const sourceBadgeClass = isVerified ? "verified" : (sourceStatus === "dismissed" ? "dismissed" : "pending");
-      const sourceStatusLabel = isVerified ? "HUMAN VERIFIED" : (sourceStatus === "dismissed" ? "DISMISSED" : (sourceStatus === "pending_verification" ? "PENDING VERIFICATION" : escapeHtml(sourceStatus)));
+      const sourceBadgeClass = REVIEW_BADGE_CLASS[sourceStatus] || "pending";
+      const sourceStatusLabel = REVIEW_STATUS_LABELS[sourceStatus] || escapeHtml(sourceStatus);
 
       return `
         <div class="unmapped-candidate-item${selectedClass}" data-action="select-candidate" data-candidate-id="${candidateId}">

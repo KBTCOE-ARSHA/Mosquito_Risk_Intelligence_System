@@ -37,7 +37,11 @@ ALLOWED_IMAGE_MIME_TYPES = {
     "image/png": "PNG",
     "image/webp": "WEBP",
 }
-ALLOWED_REPORT_STATUSES = {"pending_verification", "verified", "dismissed"}
+# Human review decisions. ``dismissed`` is the legacy disposition and stays valid
+# so existing rows, clients and audit history keep their meaning; new reviews
+# record the specific decision instead.
+HUMAN_REVIEW_DECISIONS = {"verified", "rejected", "needs_inspection", "duplicate"}
+ALLOWED_REPORT_STATUSES = {"pending_verification", "dismissed"} | HUMAN_REVIEW_DECISIONS
 
 # Phase 7D — verification state model.
 #
@@ -48,15 +52,24 @@ REPORT_STATUS_TO_VERIFICATION = {
     "pending_verification": VerificationStatus.PENDING_VERIFICATION,
     "verified": VerificationStatus.HUMAN_VERIFIED,
     "dismissed": VerificationStatus.UNVERIFIED,
+    "rejected": VerificationStatus.UNVERIFIED,
+    "duplicate": VerificationStatus.UNVERIFIED,
+    # A field inspection was requested: no final human determination exists yet.
+    "needs_inspection": VerificationStatus.PENDING_VERIFICATION,
 }
 
 # Valid status transitions. `dismissed` is a terminal disposition (not a
 # verification state); re-opening a dismissed report is a deliberate, audited
 # transition that routes through `pending_verification`.
 VALID_TRANSITIONS = {
-    "pending_verification": {"verified", "dismissed"},
+    "pending_verification": {"verified", "rejected", "needs_inspection", "duplicate", "dismissed"},
+    # Inspection is an intermediate human decision; the inspector then decides.
+    "needs_inspection": {"verified", "rejected", "duplicate", "dismissed", "pending_verification"},
+    "verified": {"rejected", "dismissed", "pending_verification"},
+    # Terminal dispositions re-open only through pending_verification.
+    "rejected": {"pending_verification"},
+    "duplicate": {"pending_verification"},
     "dismissed": {"pending_verification"},
-    "verified": {"dismissed", "pending_verification"},
 }
 
 # Audit event types. Kept distinct from verification status so an event records
@@ -65,12 +78,19 @@ EVENT_SUBMITTED = "submitted"
 EVENT_VERIFIED = "verified"
 EVENT_DISMISSED = "dismissed"
 EVENT_REOPENED = "reopened"
+EVENT_REJECTED = "rejected"
+EVENT_NEEDS_INSPECTION = "needs_inspection"
+EVENT_DUPLICATE = "duplicate"
 
 _STORED_IMAGE_NAME = re.compile(r"^rpt_[0-9a-f]{12}\.(?:jpg|png|webp)$")
 
 
 class ReportValidationError(ValueError):
     """Raised when a citizen report does not meet the public input contract."""
+
+
+class ReportConflictError(ReportValidationError):
+    """Raised when a reviewer acted on a report state that is no longer current."""
 
 
 class ReportAuthorityError(ReportValidationError):
@@ -86,6 +106,66 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _citizen_reports_ddl(table: str) -> str:
+    statuses = ", ".join(f"'{status}'" for status in sorted(ALLOWED_REPORT_STATUSES))
+    return f"""
+        CREATE TABLE IF NOT EXISTS {table} (
+            report_id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            updated_at TEXT,
+            user_query TEXT,
+            image_filename TEXT,
+            latitude REAL,
+            longitude REAL,
+            location_accuracy REAL,
+            detected_zone TEXT,
+            ai_visual_assessment TEXT,
+            ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
+            ai_assessment_snapshot TEXT,
+            status TEXT NOT NULL DEFAULT 'pending_verification'
+                CHECK(status IN ({statuses})),
+            language TEXT NOT NULL DEFAULT 'en',
+            admin_notes TEXT,
+            verified_at TEXT,
+            verified_by TEXT,
+            reviewed_at TEXT,
+            reviewed_by TEXT
+        );
+    """
+
+
+def _migrate_status_check_constraint(conn: sqlite3.Connection) -> None:
+    """Widen the status CHECK on an existing store without losing a row.
+
+    SQLite cannot alter a CHECK constraint, so a store created before the human
+    review decisions existed is rebuilt: every row is copied into a table with
+    the current constraint, then the tables are swapped. It runs in one
+    transaction, so a failure leaves the original table untouched. A store
+    already on the current vocabulary is left alone.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'citizen_reports'"
+    ).fetchone()
+    if row is None or all(f"'{status}'" in row[0] for status in ALLOWED_REPORT_STATUSES):
+        return
+
+    columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(citizen_reports)"))
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TABLE IF EXISTS citizen_reports_migrating")
+        conn.execute(_citizen_reports_ddl("citizen_reports_migrating"))
+        conn.execute(
+            f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
+        )
+        conn.execute("DROP TABLE citizen_reports")
+        conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def init_reports_db() -> None:
     """Create the separate citizen-report store and apply additive migrations."""
     REPORTS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -93,34 +173,15 @@ def init_reports_db() -> None:
 
     with sqlite3.connect(REPORTS_DB_PATH) as conn:
         cursor = conn.cursor()
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS citizen_reports (
-                report_id TEXT PRIMARY KEY,
-                created_at TEXT NOT NULL,
-                updated_at TEXT,
-                user_query TEXT,
-                image_filename TEXT,
-                latitude REAL,
-                longitude REAL,
-                location_accuracy REAL,
-                detected_zone TEXT,
-                ai_visual_assessment TEXT,
-                ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
-                ai_assessment_snapshot TEXT,
-                status TEXT NOT NULL DEFAULT 'pending_verification'
-                    CHECK(status IN ('pending_verification', 'verified', 'dismissed')),
-                language TEXT NOT NULL DEFAULT 'en',
-                admin_notes TEXT,
-                verified_at TEXT,
-                verified_by TEXT
-            );
-            """
-        )
+        cursor.execute(_citizen_reports_ddl("citizen_reports"))
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
-        for column in ("updated_at", "verified_at", "verified_by", "ai_assessment_snapshot"):
+        for column in (
+            "updated_at", "verified_at", "verified_by", "ai_assessment_snapshot",
+            "reviewed_at", "reviewed_by",
+        ):
             if column not in existing_columns:
                 cursor.execute(f"ALTER TABLE citizen_reports ADD COLUMN {column} TEXT")
+        _migrate_status_check_constraint(conn)
         cursor.execute("UPDATE citizen_reports SET updated_at = created_at WHERE updated_at IS NULL")
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_citizen_reports_status_created "
@@ -525,6 +586,7 @@ def update_report_status(
     verified_by: Optional[str] = None,
     *,
     actor_type: str,
+    expected_status: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Apply an authorized staff review state; never write to ``hotspots.db``.
 
@@ -537,6 +599,11 @@ def update_report_status(
     rather than trusting that an endpoint-level policy check ran. ``verified_by``
     must carry a real identity — a missing actor refuses the write instead of
     fabricating attribution.
+
+    ``expected_status`` is the status the reviewer was looking at. When given and
+    no longer current, the decision is refused with ``ReportConflictError`` so a
+    stale screen cannot overwrite another reviewer's decision. Every decision
+    records the reviewer and time in ``reviewed_by``/``reviewed_at``.
     """
     # Fail closed before any DB work: no actor context, no state change.
     if not isinstance(actor_type, str) or actor_type != "human":
@@ -570,6 +637,10 @@ def update_report_status(
             return None
 
         previous_status = current["status"]
+        if expected_status is not None and expected_status != previous_status:
+            raise ReportConflictError(
+                f"Report is now '{previous_status}', not '{expected_status}'; reload before deciding."
+            )
         if previous_status == new_status:
             raise ReportValidationError(
                 f"Report is already '{new_status}'; no transition to record."
@@ -582,6 +653,9 @@ def update_report_status(
 
         event_type = {
             "verified": EVENT_VERIFIED,
+            "rejected": EVENT_REJECTED,
+            "needs_inspection": EVENT_NEEDS_INSPECTION,
+            "duplicate": EVENT_DUPLICATE,
             "dismissed": EVENT_DISMISSED,
             "pending_verification": EVENT_REOPENED,
         }[new_status]
@@ -591,12 +665,14 @@ def update_report_status(
         cursor = conn.execute(
             """
             UPDATE citizen_reports
-            SET status = ?, admin_notes = ?, updated_at = ?, verified_at = ?, verified_by = ?
+            SET status = ?, admin_notes = ?, updated_at = ?, verified_at = ?, verified_by = ?,
+                reviewed_at = ?, reviewed_by = ?
             WHERE report_id = ? AND status = ?
             """,
             (
                 new_status, admin_notes, updated_at, verified_at,
-                verified_by if verified_at else None, report_id, previous_status,
+                verified_by if verified_at else None,
+                updated_at, verified_by, report_id, previous_status,
             ),
         )
         if cursor.rowcount == 0:

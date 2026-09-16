@@ -2,7 +2,7 @@
 Capability Handlers (Phase 8C / Task 5)
 Mosquito RAG Nashik
 
-Concrete domain handlers encapsulating RAG, Structured SQL, Hybrid, and System Info
+Concrete domain handlers encapsulating Conversational, General, RAG, Structured SQL, Hybrid, and System Info
 capabilities behind the typed CapabilityRequest/CapabilityResult contract.
 Preserves existing authorization policies, SQL safety guards, and LLM roles.
 """
@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 class SystemInfoHandler(CapabilityHandler):
     """
-    Deterministic fast-path handler for system greetings, identity, and capabilities questions.
+    Deterministic fast-path handler for system identity and capabilities questions.
 
     Executes without vector retrieval, database queries, or LLM generation.
     """
@@ -83,7 +83,218 @@ class SystemInfoHandler(CapabilityHandler):
         )
 
 
+# ── Conversational Handler ───────────────────────────────────────────
+
+class ConversationalHandler(CapabilityHandler):
+    """Short deterministic social responses with no RAG, SQL, or LLM call."""
+
+    @staticmethod
+    def _response_for(text: str, language: str) -> str:
+        lowered = text.strip().lower()
+        is_thanks = any(term in lowered for term in ("thank", "thanks", "धन्यवाद", "शुक्रिया"))
+        is_how_are_you = "how are you" in lowered or "how is it going" in lowered or "how's it going" in lowered
+        is_morning = "good morning" in lowered or "सुप्रभात" in lowered or "शुभ सकाळ" in lowered
+
+        if language == "hi":
+            if is_thanks:
+                return "आपका स्वागत है!"
+            if is_how_are_you:
+                return "मैं ठीक हूँ, धन्यवाद! मैं आपकी कैसे मदद कर सकता हूँ?"
+            if is_morning:
+                return "सुप्रभात! मैं आपकी कैसे मदद कर सकता हूँ?"
+            return "नमस्ते! मैं आपकी कैसे मदद कर सकता हूँ?"
+
+        if language == "mr":
+            if is_thanks:
+                return "स्वागत आहे!"
+            if is_how_are_you:
+                return "मी छान आहे, धन्यवाद! तुम्हाला कशात मदत हवी आहे?"
+            if is_morning:
+                return "शुभ सकाळ! तुम्हाला कशात मदत हवी आहे?"
+            return "नमस्कार! तुम्हाला कशात मदत हवी आहे?"
+
+        if is_thanks:
+            return "You're welcome!"
+        if is_how_are_you:
+            return "I'm doing well, thanks! How can I help?"
+        if is_morning:
+            return "Good morning! How can I help?"
+        return "Hello! How can I help?"
+
+    def execute(self, request: CapabilityRequest) -> CapabilityResult:
+        from src.main import write_log
+
+        start_time = request.metadata.get("start_time", time.time())
+        answer = self._response_for(request.raw_query, request.language)
+        formatted = UnifiedResponse.create_conversational(
+            answer=answer,
+            metadata=ResponseMetadata(
+                request_id=request.request_id,
+                model="deterministic_conversation",
+                route="conversational",
+                total_ms=round((time.time() - start_time) * 1000, 2),
+                retrieval_performed=False,
+                language=request.language,
+            ),
+            query=request.raw_query,
+        ).to_dict()
+        write_log({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request.request_id,
+            "question": request.raw_query,
+            "route": "conversational",
+            "retrieval_performed": False,
+            "final_response": formatted,
+        })
+        return CapabilityResult(
+            success=True,
+            capability=Capability.CONVERSATIONAL,
+            response_payload=formatted,
+            evidence=(),
+            metadata={"handler": "ConversationalHandler"},
+        )
+
+
+# ── General Knowledge Handler ────────────────────────────────────────
+
+class GeneralHandler(CapabilityHandler):
+    """Model-only handler for clear questions outside the mosquito/NMC domain."""
+
+    def __init__(self, prompt_builder: Any, llm: Any, cost_tracker: Any) -> None:
+        self.prompt_builder = prompt_builder
+        self.llm = llm
+        self.cost_tracker = cost_tracker
+
+    def execute(self, request: CapabilityRequest) -> CapabilityResult:
+        from src.main import get_error_answer, write_log
+
+        total_start = request.metadata.get("start_time", time.time())
+        prompt, _ = self.prompt_builder.build_general(
+            request.raw_query, language=request.language
+        )
+        llm_result = self.llm.generate(prompt)
+        llm_ms = llm_result.get("latency_ms", 0.0)
+
+        if not llm_result.get("success") or not llm_result.get("response"):
+            response = UnifiedResponse.create_error(
+                error_type="llm_unavailable",
+                query=request.raw_query,
+                metadata=ResponseMetadata(
+                    request_id=request.request_id,
+                    model=llm_result.get("model", "unknown"),
+                    route="general",
+                    latency_ms=round(llm_ms, 2),
+                    llm_ms=round(llm_ms, 2),
+                    total_ms=round((time.time() - total_start) * 1000, 2),
+                    retrieval_performed=False,
+                    language=request.language,
+                ),
+            )
+            formatted = response.to_dict()
+            formatted["answer"] = get_error_answer("llm_unavailable", request.language)
+            write_log({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "request_id": request.request_id,
+                "question": request.raw_query,
+                "route": "general",
+                "llm_error": llm_result.get("error"),
+                "final_response": formatted,
+            })
+            return CapabilityResult(
+                success=False,
+                capability=Capability.GENERAL,
+                response_payload=formatted,
+                error_type="llm_unavailable",
+            )
+
+        prompt_tokens = llm_result.get("prompt_tokens")
+        completion_tokens = llm_result.get("completion_tokens")
+        total_tokens = (
+            prompt_tokens + completion_tokens
+            if prompt_tokens is not None and completion_tokens is not None
+            else None
+        )
+        cost_usd = self.cost_tracker.calculate_cost(
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+        )
+        answer = llm_result["response"].strip()
+        response = UnifiedResponse.create_general(
+            answer=answer,
+            metadata=ResponseMetadata(
+                request_id=request.request_id,
+                model=llm_result.get("model", "unknown"),
+                route="general",
+                latency_ms=round(llm_ms, 2),
+                llm_ms=round(llm_ms, 2),
+                total_ms=round((time.time() - total_start) * 1000, 2),
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                cost_usd=cost_usd,
+                retrieval_performed=False,
+                language=request.language,
+            ),
+            query=request.raw_query,
+        )
+        formatted = response.to_dict()
+
+        write_log({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request.request_id,
+            "question": request.raw_query,
+            "route": "general",
+            "prompt": prompt,
+            "raw_llm_response": answer,
+            "tokens": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+            },
+            "cost_usd": cost_usd,
+            "final_response": formatted,
+        })
+
+        from src.evidence import Evidence
+
+        evidence_items = (
+            Evidence.for_model_output(
+                model_name=llm_result.get("model", "unknown"),
+                capability=Capability.GENERAL.value,
+            ),
+        )
+        return CapabilityResult(
+            success=True,
+            capability=Capability.GENERAL,
+            response_payload=formatted,
+            evidence=evidence_items,
+            metadata={"handler": "GeneralHandler"},
+        )
+
+
 # ── Structured SQL Handler ───────────────────────────────────────────
+
+# Hotspot records are ward/zone rows with no coordinates, and /ask receives no
+# GPS position, so distance ranking cannot be computed. Stating that plainly is
+# the honest answer to "hotspots near me"; guessing a nearest ward is not.
+PROXIMITY_UNAVAILABLE_NOTICE = {
+    "en": (
+        "I cannot sort hotspots by distance from you: this system holds no map "
+        "coordinates for hotspot records and receives no location from your device, "
+        "so proximity ranking is unavailable. Here is the ward-level surveillance "
+        "data I do have — search by your ward or zone name for a local answer."
+    ),
+    "mr": (
+        "तुमच्या ठिकाणापासूनच्या अंतरानुसार हॉटस्पॉट क्रमवारी लावता येत नाही: या प्रणालीकडे "
+        "हॉटस्पॉट नोंदींचे नकाशा-निर्देशांक नाहीत, त्यामुळे जवळीकनुसार क्रमवारी उपलब्ध नाही. "
+        "खाली वॉर्डनिहाय सर्वेक्षण माहिती दिली आहे — स्थानिक उत्तरासाठी तुमच्या वॉर्डाचे नाव विचारा."
+    ),
+    "hi": (
+        "मैं आपकी दूरी के अनुसार हॉटस्पॉट क्रमबद्ध नहीं कर सकता: इस प्रणाली के पास हॉटस्पॉट "
+        "रिकॉर्ड के नक्शा-निर्देशांक नहीं हैं, इसलिए निकटता के अनुसार क्रम उपलब्ध नहीं है। "
+        "नीचे वार्ड-स्तरीय सर्वेक्षण डेटा है — स्थानीय उत्तर के लिए अपने वार्ड का नाम पूछें।"
+    ),
+}
+
 
 class StructuredSQLHandler(CapabilityHandler):
     """
@@ -245,6 +456,17 @@ class StructuredSQLHandler(CapabilityHandler):
         )
         formatted = response.to_dict()
 
+        # A "nearby / near me" question was answered from ward-level records,
+        # because no hotspot record carries coordinates and /ask receives none.
+        # Say the proximity ranking is unavailable rather than let the returned
+        # wards read as "the hotspots closest to you".
+        from src.capability_routing import is_proximity_request
+
+        if is_proximity_request(norm_obj.normalized):
+            notice = PROXIMITY_UNAVAILABLE_NOTICE.get(lang, PROXIMITY_UNAVAILABLE_NOTICE["en"])
+            formatted["answer"] = f"{notice}\n\n{formatted['answer']}"
+            formatted["metadata"]["proximity_filtering"] = "unavailable_no_coordinates"
+
         write_log({
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "request_id": req_id,
@@ -310,6 +532,141 @@ class RAGHandler(CapabilityHandler):
         self.prompt_builder = prompt_builder
         self.llm = llm
         self.cost_tracker = cost_tracker
+
+    @staticmethod
+    def _is_insufficient_answer(answer: str, language: str) -> bool:
+        """Recognize only the canonical grounded-RAG refusal texts."""
+        from src.multilingual import get_refusal_answer
+
+        value = (answer or "").strip()
+        return value in {
+            "I don't have enough information in the provided documents.",
+            get_refusal_answer(language),
+        }
+
+    def _general_fallback(
+        self,
+        request: CapabilityRequest,
+        retrieval_ms: float,
+        rerank_ms: float,
+        top_rrf_score: Optional[float],
+        top_rerank_score: Optional[float],
+    ) -> Optional[CapabilityResult]:
+        """Generate an ungrounded educational answer after RAG is exhausted."""
+        from src.evidence import Evidence
+        from src.main import write_log
+
+        total_start = request.metadata.get("start_time", time.time())
+        prompt, _ = self.prompt_builder.build_general(
+            request.raw_query, language=request.language
+        )
+        llm_result = self.llm.generate(prompt)
+        if not llm_result.get("success") or not llm_result.get("response"):
+            return None
+
+        answer = llm_result["response"].strip()
+        llm_ms = llm_result.get("latency_ms", 0.0)
+        prompt_tokens = llm_result.get("prompt_tokens")
+        completion_tokens = llm_result.get("completion_tokens")
+        total_tokens = (
+            prompt_tokens + completion_tokens
+            if prompt_tokens is not None and completion_tokens is not None
+            else None
+        )
+        cost_usd = self.cost_tracker.calculate_cost(
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+        )
+        formatted = UnifiedResponse.create_general(
+            answer=answer,
+            metadata=ResponseMetadata(
+                request_id=request.request_id,
+                model=llm_result.get("model", "unknown"),
+                route="rag",
+                latency_ms=round(llm_ms, 2),
+                retrieval_ms=round(retrieval_ms, 2),
+                rerank_ms=round(rerank_ms, 2),
+                llm_ms=round(llm_ms, 2),
+                total_ms=round((time.time() - total_start) * 1000, 2),
+                num_chunks_used=0,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                cost_usd=cost_usd,
+                top_rrf_score=top_rrf_score,
+                top_rerank_score=top_rerank_score,
+                retrieval_performed=True,
+                language=request.language,
+                answer_mode="general_fallback",
+                grounded=False,
+            ),
+            query=request.raw_query,
+        ).to_dict()
+        write_log({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request.request_id,
+            "question": request.raw_query,
+            "route": "rag",
+            "answer_mode": "general_fallback",
+            "grounded": False,
+            "prompt": prompt,
+            "raw_llm_response": answer,
+            "final_response": formatted,
+        })
+        return CapabilityResult(
+            success=True,
+            capability=Capability.RAG,
+            response_payload=formatted,
+            evidence=(Evidence.for_model_output(
+                model_name=llm_result.get("model", "unknown"),
+                capability=Capability.GENERAL.value,
+            ),),
+            metadata={"handler": "RAGHandler", "answer_mode": "general_fallback"},
+        )
+
+    @staticmethod
+    def _insufficient_evidence_result(
+        request: CapabilityRequest,
+        retrieval_ms: float,
+        rerank_ms: float,
+        top_rrf_score: Optional[float],
+        top_rerank_score: Optional[float],
+    ) -> CapabilityResult:
+        """Fail closed when no authorized evidence exists and fallback is unsafe."""
+        from src.main import get_refusal_answer, write_log
+
+        total_start = request.metadata.get("start_time", time.time())
+        formatted = UnifiedResponse.create_refusal(
+            query=request.raw_query,
+            metadata=ResponseMetadata(
+                request_id=request.request_id,
+                route="rag",
+                retrieval_ms=round(retrieval_ms, 2),
+                rerank_ms=round(rerank_ms, 2),
+                total_ms=round((time.time() - total_start) * 1000, 2),
+                num_chunks_used=0,
+                top_rrf_score=top_rrf_score,
+                top_rerank_score=top_rerank_score,
+                retrieval_performed=True,
+                language=request.language,
+                answer_mode="grounded_insufficient",
+            ),
+        ).to_dict()
+        formatted["answer"] = get_refusal_answer(request.language)
+        write_log({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request.request_id,
+            "question": request.raw_query,
+            "route": "rag",
+            "answer_mode": "grounded_insufficient",
+            "final_response": formatted,
+        })
+        return CapabilityResult(
+            success=True,
+            capability=Capability.RAG,
+            response_payload=formatted,
+            evidence=(),
+            metadata={"handler": "RAGHandler", "answer_mode": "grounded_insufficient"},
+        )
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import get_error_answer, stage_entry, write_log
@@ -409,6 +766,22 @@ class RAGHandler(CapabilityHandler):
         # 4. Mandatory Re-apply Authorization Filter (Task 3.1 invariant)
         expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
 
+        # Retrieval always happens first.  Only an empty authorized context may
+        # use model knowledge, and only through the independent deterministic
+        # safety gate. Protected/local/structured questions remain grounded.
+        if not expanded_docs:
+            from src.capability_routing import can_general_fallback
+
+            if can_general_fallback(search_q):
+                fallback = self._general_fallback(
+                    request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
+                )
+                if fallback is not None:
+                    return fallback
+            return self._insufficient_evidence_result(
+                request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
+            )
+
         # 5. Build Prompt
         prompt, _ = self.prompt_builder.build(
             question=request.raw_query, chunks=expanded_docs, language=lang
@@ -425,6 +798,19 @@ class RAGHandler(CapabilityHandler):
             raw_response = "Retrieved Technical Guidance:\n\n" + "\n\n---\n\n".join(
                 f"[Chunk {i+1}] {t}" for i, t in enumerate(chunk_texts)
             )
+
+        # The grounded model can determine that retrieved chunks are not useful.
+        # In that narrow case, educational questions get one safe model-only
+        # retry; municipal/official/sensitive requests keep the refusal.
+        if self._is_insufficient_answer(raw_response, lang):
+            from src.capability_routing import can_general_fallback
+
+            if can_general_fallback(search_q):
+                fallback = self._general_fallback(
+                    request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
+                )
+                if fallback is not None:
+                    return fallback
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")

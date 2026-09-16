@@ -68,7 +68,14 @@ def admin_user() -> UserContext:
 # ── 1. Capability Authorization Tests ─────────────────────────────────────────
 
 def test_public_capabilities_allowed_for_all(policy_engine, community_user, field_worker_user):
-    for cap in (Capability.RAG, Capability.STRUCTURED_SQL, Capability.SYSTEM_INFO, Capability.HYBRID_RAG_SQL):
+    for cap in (
+        Capability.CONVERSATIONAL,
+        Capability.GENERAL,
+        Capability.RAG,
+        Capability.STRUCTURED_SQL,
+        Capability.SYSTEM_INFO,
+        Capability.HYBRID_RAG_SQL,
+    ):
         decision_anon = policy_engine.evaluate_capability(community_user, cap, boundary="citizen_ask")
         assert decision_anon.is_allowed, f"Capability {cap.value} should be allowed for community"
 

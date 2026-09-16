@@ -38,6 +38,13 @@ VALID_CANDIDATE_TRANSITIONS = {
     REJECTED: {PENDING_OPERATIONAL_REVIEW},
     CLOSED: {PENDING_OPERATIONAL_REVIEW},
 }
+# Decisions that move a candidate toward operational action. They require the
+# source report to be human-verified *now*. Rejecting or closing a candidate is
+# de-escalation and stays possible when the source has lost verification, so a
+# candidate whose report was later rejected can be closed out instead of being
+# stuck in review forever.
+PROGRESSION_STATUSES = {ACCEPTED, PENDING_OPERATIONAL_REVIEW}
+
 EVENT_BY_TARGET_STATUS = {
     PENDING_OPERATIONAL_REVIEW: "candidate_reopened",
     ACCEPTED: "candidate_accepted",
@@ -123,7 +130,38 @@ def init_operations_db() -> None:
 
 
 def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
-    return dict(row)
+    """Candidate record with its source verification resolved against the report *now*.
+
+    ``source_verification_status`` is stored as ``human_verified`` at creation and
+    never rewritten (that stored value is kept as ``..._at_creation`` provenance).
+    Returning it verbatim made a candidate whose report was later rejected still
+    read as human-verified, so the returned value reflects the current source.
+    """
+    candidate = dict(row)
+    current = source_report_status(candidate["source_report_id"])
+    candidate["source_verification_status_at_creation"] = candidate["source_verification_status"]
+    candidate["source_verification_status"] = reports.REPORT_STATUS_TO_VERIFICATION.get(
+        current, VerificationStatus.UNVERIFIED
+    ).value
+    candidate["current_source_report_status"] = current
+    candidate["operational_progression_blocked"] = current != "verified"
+    return candidate
+
+
+def candidates_by_source_report(report_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Map source report_id -> its candidate link, for already-authorized callers."""
+    if not report_ids:
+        return {}
+    init_operations_db()
+    placeholders = ",".join("?" for _ in report_ids)
+    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT candidate_id, source_report_id, status, created_at, created_by "
+            f"FROM hotspot_candidates WHERE source_report_id IN ({placeholders})",
+            tuple(report_ids),
+        ).fetchall()
+    return {row["source_report_id"]: dict(row) for row in rows}
 
 
 def _record_event(
@@ -333,6 +371,8 @@ def list_candidates_gis(limit: int = 100, status_filter: Optional[str] = None) -
             "review_reason": c.get("review_reason"),
             "source_type": c["source_type"],
             "source_verification_status": c["source_verification_status"],
+            "source_verification_status_at_creation": c["source_verification_status_at_creation"],
+            "operational_progression_blocked": c["operational_progression_blocked"],
             "data_classification": c["data_classification"],
         }
         results.append(c_gis)
@@ -397,7 +437,8 @@ def decide_candidate(
             raise CandidateError(
                 f"Invalid candidate transition from '{previous_status}' to '{new_status}'."
             )
-        _require_eligible_source(current["source_report_id"])
+        if new_status in PROGRESSION_STATUSES:
+            _require_eligible_source(current["source_report_id"])
 
         cursor = conn.execute(
             """

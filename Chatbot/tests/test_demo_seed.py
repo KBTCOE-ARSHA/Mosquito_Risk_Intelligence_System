@@ -76,6 +76,7 @@ def test_seed_demo_is_repeatable_and_preserves_demo_workflow(isolated_demo_runti
         authorization="Bearer demo-field-test-token"
     )
     assert admin_supplied and admin.authenticated and admin.role is Role.ADMIN
+    assert admin.user_id == "staff_demo_admin"
     assert field_supplied and field.authenticated and field.role is Role.FIELD_WORKER
     assert field.scope_zones == frozenset({"West", "Central"})
 
