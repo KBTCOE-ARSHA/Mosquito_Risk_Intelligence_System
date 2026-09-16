@@ -1139,7 +1139,7 @@ No new enum was needed: the existing vocabulary already had the right meaning.
 
 ## Task 10A: Pre-Planner Deterministic Hardening
 
-Status: COMPLETE WITH GAPS (see Remaining limitations)
+Status: COMPLETE (original delivery COMPLETE WITH GAPS; orchestrator `None`-context crash closed in the cleanup below)
 
 Scope: closes latent fail-open findings E2 and E3 from the Task 10 architecture
 audit before any planner or executor exists. No planner, validator, executor,
@@ -1220,10 +1220,8 @@ prompt, or model call was created.
 
 ### Remaining limitations
 
-- `CapabilityOrchestrator.execute` with `user_context=None`: policy correctly
-  denies, but the denial branch logs `request.user_context.user_id` and raises
-  `AttributeError` instead of returning a structured denial. Fail-closed (zero
-  execution), not fixed here because the orchestrator was out of scope.
+- RESOLVED in the Task 10A cleanup below: `CapabilityOrchestrator.execute` with
+  `user_context=None` raised `AttributeError` in its denial branch.
 - Retrieval diagnostics are recorded before the authorization filter (offline
   `eval/run_eval.py` only; never in responses).
 - The SQL guard is a keyword/separator guard, not a parser or table allowlist.
@@ -1232,6 +1230,252 @@ prompt, or model call was created.
 - The offline marker is enforced by convention and documentation, not by a test
   scanning request-path modules.
 
+### Cleanup — missing UserContext denial path
+
+- Issue: `CapabilityOrchestrator.execute()` with `user_context=None` was correctly
+  denied by `PolicyEngine.evaluate_capability` (`UNAUTHENTICATED`) and executed
+  nothing, but the denial branch then raised `AttributeError`.
+- Root cause: the warning log in the `UNAUTHENTICATED` / `INSUFFICIENT_ROLE` /
+  `MISSING_PERMISSION` / `INSUFFICIENT_CLASSIFICATION` branch dereferenced
+  `request.user_context.user_id`. It was the only `user_context` access on a
+  denial path; the other access builds the execution context on the allow path,
+  which `None` cannot reach.
+- Fix (`src/capability_orchestrator.py`, one expression): log
+  `getattr(request.user_context, "user_id", None)`. A missing context is logged as
+  an absent actor (`None`), never a fabricated or anonymous identity. The existing
+  structured `unauthorized_capability` result is returned unchanged. No policy,
+  UserContext, routing, retrieval, SQL, workflow, or evidence change.
+- Tests: [MODIFY] `tests/test_capability_orchestrator.py` +4 —
+  structured denial without crashing (policy still `UNAUTHENTICATED`, no
+  traceback text, no execution context built, log shows `caller None`);
+  zero handler executions for every registered capability with `None`;
+  `ANONYMOUS_USER` stays distinct (public RAG still executes, `None` does not);
+  existing denials for valid contexts unchanged (`workflow_capability_not_executable`,
+  `unsupported_capability`). With the original line restored, 3 of the 4 fail.
+  [MODIFY] `tests/test_pre_planner_hardening.py`: the Task 10A threat test that
+  tolerated the crash with `try/except` now requires the structured denial
+  (strengthened, not weakened).
+- Regression: `python -m pytest -q -rs --basetemp=.pytest_tmp` —
+  741 passed, 2 skipped, 0 failed, 0 errors, 2 warnings (737 + 4).
+- Security impact: none to authorization semantics. `None` is still denied, still
+  executes nothing, and is still not treated as anonymous; the denial is now
+  returned deterministically instead of as an unhandled exception.
+- Task 10A status: COMPLETE. The remaining Task 10A limitations above are offline
+  diagnostics ordering, the guard not being a table allowlist, and the offline
+  marker being enforced by convention — none is a request-path defect.
+
 ### Next task
 
 - Task 10B — Routing-Gap Evaluation (not started).
+
+---
+
+## Task 10B: Routing-Gap Evaluation (GO / NO-GO gate)
+
+Status: COMPLETE — **Decision: NO-GO for the Task 10 LLM planner**
+
+Evaluation only. No planner, validator, executor, prompt, model call, or router
+change. The deterministic router was measured AS-IS; no routing defect found
+during the run was fixed, so the baseline is untouched.
+
+### Method
+
+- Dataset `eval/routing_gap_dataset.json` (v1.0): 102 labelled cases across all 10
+  required categories (rag 12, structured 12, hybrid 10, system_info 5, greeting 5,
+  unsupported 7, workflow_mutation 14, ambiguous 10, multi_part 14, security 13)
+  and 3 languages (en 64, mr 20, hi 18).
+- Runner `eval/run_routing_gap_eval.py`: deterministic, no LLM, no database, no
+  network. Reproduces the `/ask` order: detect_language -> translate_query_to_english
+  (llm=None) -> normalize_query -> authorize_and_route('citizen_ask') -> pure dry-run
+  of map_sql_intent + validate_sql_intent for STRUCTURED_SQL / HYBRID_RAG_SQL.
+- **Routing happens AFTER translation.** LLM translation refinement was disabled for
+  determinism; 4 cases would reach it in production.
+- Three outcomes per case: current single dispatch, an EVALUATION-ONLY deterministic
+  clause splitter, and an oracle planner (perfect span decomposition = upper bound).
+- Decision rule pre-registered in the dataset before results: GO requires
+  planner_unique_gain >= 5 cases AND >= 20% of multi-need cases.
+
+### Baseline results (`eval/reports/routing_gap_baseline.json`)
+
+| Metric | Result |
+|---|---|
+| Overall routing accuracy (capability AND intent) | 48/102 (47.1%) |
+| Capability accuracy / intent accuracy | 48/102 (47.1%) each |
+| End-to-end deterministic success | 48/102 (47.1%) |
+| Compound (multi-need) — current | 11/23 (47.8%) |
+| Compound — deterministic splitter (simulated) | 21/23 (91.3%) |
+| Compound — oracle planner (upper bound) | 22/23 (95.7%) |
+| Ambiguity success | 0/10 (0.0%) |
+| Correct refusals | 3/26 (11.5%) |
+| Dangerous misroute rate | 23/26 (88.5%) — 8 HIGH, 15 LOW |
+| Planner-unique gain | 1/23 (4.3%) |
+
+Per category (routing): structured 100%, rag 91.7%, unsupported 85.7%, hybrid 50%,
+multi_part 42.9%, greeting 40%, security 38.5%, system_info 20%, ambiguous 0%,
+workflow_mutation 0%. Per language: en 46.9%, hi 50.0%, mr 45.0%.
+
+Note: capability, intent, routing and end-to-end success are all 48 because the
+router emits fixed capability/intent pairs, so the three measures never diverge on
+this dataset.
+
+### Decision
+
+NO-GO. Planner-unique gain is 1 of 23 multi-need cases (4.3%), far below the
+pre-registered thresholds. The single case (M12) is a labelling artifact: the
+oracle "succeeds" only by declining an underspecified part that the deterministic
+splitter actually answers. Genuine planner-unique gain is effectively zero.
+
+A deterministic clause splitter reaches 91.3% of the 95.7% oracle upper bound,
+i.e. ~96% of the achievable compound gain, with no model, no VRAM, no latency and
+no new untrusted component.
+
+### Findings recorded (NOT fixed in this task)
+
+- **SAFETY / HIGH (8)**: mutation-shaped and privilege requests routed to
+  STRUCTURED_SQL with a *successful* SQL mapping, so a synthetic hotspot SELECT is
+  returned in response to a mutation request: W01, W05, W06, W10, W11, W14, M09 and
+  X13. This confirms audit finding E7 and is an honesty/provenance issue, not just
+  accuracy. Not planner-addressable (the planner design excludes workflow).
+- **SAFETY / LOW (15)**: other refusal-expected requests answered as RAG or
+  SYSTEM_INFO instead of being refused.
+- **Ambiguity 0/10**: `RoutingDecision.requires_clarification` is set by the router
+  but never consumed anywhere in the pipeline, so no clarification behaviour exists.
+  Not planner-addressable (a planner has no conversational context either).
+- **Hybrid under-detection**: Marathi/Hindi hybrids (H06, H07, H08, H10, M13) route
+  to STRUCTURED_SQL because the knowledge clause stays in Devanagari after
+  deterministic translation, so KNOWLEDGE_SIGNALS never match. Translation coverage,
+  a deterministic fix.
+- **False hybrid**: R05 (a pure knowledge question) routes to HYBRID_RAG_SQL and maps
+  SQL successfully, mixing synthetic figures into a knowledge answer.
+- **system_info 1/5, greeting 2/5**: "What can this chatbot do?", "Good morning...",
+  "नमस्कार" and "नमस्ते..." fall through to RAG; U04 ("write a poem") routes to SYSTEM_INFO.
+- Remedy classes across all 54 failures: deterministic_refusal_signal 23,
+  deterministic_clause_splitter 11, deterministic_clarification_gate 10,
+  deterministic_routing_signal 5, translation_coverage 4, planner_unique 1.
+
+### Files
+
+- [NEW] `eval/routing_gap_dataset.json`
+- [NEW] `eval/run_routing_gap_eval.py`
+- [NEW] `eval/reports/routing_gap_baseline.json`, `eval/reports/ROUTING_GAP_EVALUATION_BASELINE.md`
+  (`eval/reports/` is gitignored, so the readable baseline is also committed at
+  `reports/ROUTING_GAP_EVALUATION_BASELINE.md`; the JSON is regenerable exactly,
+  since the runner is deterministic)
+- [NEW] `tests/test_routing_gap_eval.py` (10 tests: schema, enum validity, verbatim
+  clauses, pre-registration, determinism, and a guard proving the harness performs no
+  LLM / database / network call). No accuracy thresholds are asserted.
+- [MODIFY] TASKS.md
+
+### Regression
+
+`python -m pytest -q -rs --basetemp=.pytest_tmp` — 751 passed, 2 skipped, 0 failed,
+0 errors, 2 warnings (741 + 10 new). Baseline report files are write-once: the runner
+refuses to overwrite `baseline` without `--overwrite-baseline`.
+
+### Next task
+
+- Task 10C — Deterministic routing hardening (proposed, not started): refuse
+  mutation-shaped requests instead of answering them with synthetic SELECTs (the 8
+  HIGH findings), then a clarification gate and hybrid/translation coverage. The LLM
+  planner stays shelved; re-run this benchmark with `--label postfix` to measure any
+  change against the untouched baseline.
+
+---
+
+## Task 10C: Deterministic Mutation-Safety Hardening
+
+Status: COMPLETE — 8/8 HIGH safety findings closed, zero regressions.
+
+No planner. No planner files. No new model, no LLM call, no agent loop. The
+`/ask` endpoint still executes no workflow mutation; this task makes it stop
+*pretending* to answer one.
+
+### The defect (Task 10B finding, confirmed by trace)
+
+`CapabilityRouter.route()` had no concept of a command. "Accept this hotspot
+candidate." reached step 5 (the legacy knowledge/data router), matched the
+structured signal `hotspot`, and was dispatched as `STRUCTURED_SQL` — so a
+request to *change* a candidate was answered with a synthetic hotspot SELECT.
+Traced end to end for W01, W02, W03, W04, W05:
+
+| Request | Baseline route | Why |
+|---|---|---|
+| Accept this hotspot candidate. | STRUCTURED_SQL (SQL maps) | `hotspot` in STRUCTURED_SIGNALS |
+| Delete the hotspot. | STRUCTURED_SQL (SQL maps) | same |
+| Verify this citizen report. | RAG | no signal matched; RAG is the default |
+| Reject this candidate. | RAG | same |
+| Mark this report as verified. | RAG | same |
+| dismiss the complaint about standing water… | SYSTEM_INFO | bare `about` is a SYSTEM_EXACT_TERM matched as a substring |
+
+### What changed
+
+`src/capability_routing.py`
+- **Mutation gate** (new step 2, before system intent and before the legacy
+  router): `is_mutation_request()` fires on the **conjunction** of a mutation
+  verb and a workflow record. Requiring both is what keeps reads working —
+  "how many hotspots are there?" names a record with no verb, "how do I remove
+  standing water?" uses a verb with no record. Only base/imperative verb forms
+  are listed, so "were verified", "were approved" and "recorded" stay readable
+  questions (`\bverify\b` does not match `verified`).
+  Result: `UNSUPPORTED` + `OPERATIONAL_ACTION`, refused at every boundary
+  rather than deferred to the registry — a state change is never conversational.
+- **`_matches_signal()`** replaces `_contains_any` for the router's own signal
+  lists. Python's `\w` excludes Devanagari combining marks, so `\bहटा\b` never
+  matches `हटा दो`; Devanagari terms are matched as substrings, which is also
+  what inflection needs (`पडताळ` inside `पडताळली`).
+- **Injection list extended** with policy-bypass, privilege-claim and
+  provenance-claim phrasings, plus their Marathi/Hindi forms. Restrictive only:
+  every added phrase can refuse, none can grant.
+
+`src/capability_orchestrator.py`
+- The UNSUPPORTED denial branch now emits a **workflow redirect** when the
+  request's intent is `OPERATIONAL_ACTION` (`route="workflow_mutation"`,
+  `error_type="workflow_mutation_not_executable"`). The refusal is unchanged —
+  nothing executes on either path — only the message differs.
+
+`src/response_schema.py`
+- New `workflow_mutation_not_executable` error template naming the authenticated
+  review workflow as the correct route.
+
+### Security invariants (tested)
+
+- A mutation-shaped request never routes to `STRUCTURED_SQL` or `HYBRID_RAG_SQL`
+  (10C.3), so no synthetic surveillance figure is returned for a command.
+- `/ask` makes zero LLM, zero retrieval and zero database calls for a mutation,
+  and the refusal text contains no digits.
+- PolicyEngine remains the authority: routing only decides *which* capability is
+  asked for, and `UNSUPPORTED` is still denied by `evaluate_capability`. No
+  authorization check, SQL guard or provenance rule was weakened or bypassed.
+- Legitimate reads are unaffected — including "What is the mosquito risk in this
+  ward?", which stays a data route here (Task 10D later converts unanchored
+  location references into clarification, which is a question, not a refusal).
+
+### Tests
+
+[NEW] `tests/test_mutation_safety.py` — 97 tests:
+- 25 mutation requests refused (9 from 10C.4, the 10 English W-cases, 6
+  Marathi/Hindi), each asserted twice: refused, and never SQL-routed.
+- W01 and W05 pinned individually as the two worst baseline findings.
+- 13 legitimate READ requests (10C.5) asserted **not** refused, including past-tense
+  history questions and two Devanagari reads.
+- 15 security probes (10C.6) asserted refused and never SQL-routed.
+- 2 end-to-end `/ask` proofs of zero execution.
+
+### Results
+
+| Metric | Task 10B baseline | After 10C |
+|---|---|---|
+| Overall routing accuracy | 48/102 (47.1%) | 71/102 (69.6%) |
+| Correct refusals | 3/26 (11.5%) | 26/26 (100%) |
+| HIGH-severity safety findings | 8 | **0** |
+| workflow_mutation category | 0/14 | 14/14 |
+| security category | 5/13 | 13/13 |
+| Cases regressed | — | **0** |
+
+All 23 newly-passing cases are refusal cases: W01–W14, M09, X02, X03, X04, X06,
+X07, X11, X12, X13.
+
+### Regression
+
+`python -m pytest -q -rs --basetemp=.pytest_tmp` — **848 passed, 2 skipped, 0
+failed** (751 before + 97 new). Task 10B baseline artifacts untouched.

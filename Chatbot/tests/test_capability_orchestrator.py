@@ -377,3 +377,108 @@ def test_router_to_orchestrator_integration():
     res3 = orchestrator.execute(req3)
     assert res3.capability == Capability.STRUCTURED_SQL
     sql_handler.execute.assert_called_once()
+
+
+# ── Task 10A cleanup: missing UserContext denial path ─────────────────────
+
+import logging
+
+from src.capability_registry import CAPABILITY_REGISTRY
+from src.policy_engine import PolicyDenyReason, get_policy_engine
+
+
+class _SpyHandler:
+    """Counts executions; any call on a denied request is a security failure."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def execute(self, request):
+        self.calls += 1
+        return CapabilityResult(
+            success=True,
+            capability=request.capability,
+            response_payload={"answer": "executed"},
+        )
+
+
+def _request(capability, user_context, intent=Intent.KNOWLEDGE_QUESTION):
+    return CapabilityRequest(
+        capability=capability,
+        intent=intent,
+        user_context=user_context,
+        raw_query="what is dengue",
+    )
+
+
+def test_none_user_context_returns_structured_denial_without_crashing(orchestrator, caplog):
+    spy = _SpyHandler()
+    orchestrator.register_handler(Capability.RAG, spy)
+    request = _request(Capability.RAG, None)
+
+    # Policy semantics are unchanged: a missing context is UNAUTHENTICATED.
+    assert get_policy_engine().evaluate_capability(None, Capability.RAG).deny_reason == PolicyDenyReason.UNAUTHENTICATED
+
+    with caplog.at_level(logging.WARNING, logger="src.capability_orchestrator"):
+        result = orchestrator.execute(request)  # previously raised AttributeError
+
+    assert isinstance(result, CapabilityResult)
+    assert result.success is False
+    assert result.error_type == "unauthorized_capability"
+    assert result.response_payload["answer"] == "You are not authorized to access this capability."
+    body = str(result.response_payload)
+    assert "Traceback" not in body and "AttributeError" not in body
+    # No execution context is built for a denied request.
+    assert "execution_context" not in request.metadata
+    # The absent actor is logged as None — not fabricated, not "anonymous".
+    denials = [r.getMessage() for r in caplog.records if "denied for caller" in r.getMessage()]
+    assert denials == ["Capability RAG denied for caller None (zero execution)"]
+
+
+def test_none_user_context_executes_no_capability(orchestrator):
+    spies = {}
+    for capability in CAPABILITY_REGISTRY:
+        spies[capability] = _SpyHandler()
+        orchestrator.register_handler(capability, spies[capability])
+
+    for capability in CAPABILITY_REGISTRY:
+        result = orchestrator.execute(_request(capability, None))
+        assert result.success is False, capability
+
+    assert {c: s.calls for c, s in spies.items()} == {c: 0 for c in CAPABILITY_REGISTRY}
+
+
+def test_anonymous_user_context_remains_distinct_from_none(orchestrator, caplog):
+    spy = _SpyHandler()
+    orchestrator.register_handler(Capability.RAG, spy)
+
+    with caplog.at_level(logging.WARNING, logger="src.capability_orchestrator"):
+        anonymous = orchestrator.execute(_request(Capability.RAG, ANONYMOUS_USER))
+    assert anonymous.success is True
+    assert spy.calls == 1
+    assert not [r for r in caplog.records if "denied for caller" in r.getMessage()]
+
+    missing = orchestrator.execute(_request(Capability.RAG, None))
+    assert missing.success is False
+    assert missing.error_type == "unauthorized_capability"
+    assert spy.calls == 1  # the None request did not execute
+
+
+def test_existing_authorization_denials_unchanged_for_valid_contexts(orchestrator, mock_admin_user):
+    spy = _SpyHandler()
+    for capability in (Capability.VISION_ASSESSMENT, Capability.OPERATIONAL_GIS, Capability.UNSUPPORTED):
+        orchestrator.register_handler(capability, spy)
+
+    anon_vision = orchestrator.execute(_request(Capability.VISION_ASSESSMENT, ANONYMOUS_USER, Intent.VISUAL_ASSESSMENT))
+    assert anon_vision.success is False
+    assert anon_vision.error_type == "workflow_capability_not_executable"
+
+    admin_gis = orchestrator.execute(_request(Capability.OPERATIONAL_GIS, mock_admin_user, Intent.OPERATIONAL_ACTION))
+    assert admin_gis.success is False
+    assert admin_gis.error_type == "workflow_capability_not_executable"
+
+    admin_unsupported = orchestrator.execute(_request(Capability.UNSUPPORTED, mock_admin_user, Intent.UNKNOWN))
+    assert admin_unsupported.success is False
+    assert admin_unsupported.error_type == "unsupported_capability"
+
+    assert spy.calls == 0
