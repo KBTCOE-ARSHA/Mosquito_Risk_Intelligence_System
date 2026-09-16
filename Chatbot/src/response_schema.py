@@ -4,7 +4,7 @@ Mosquito RAG Nashik
 
 Canonical data structure returned by all pipeline routes.
 Provides a single source of truth for response shape, ensuring
-consistent keys across RAG, Structured, Hybrid, System, Error,
+consistent keys across Conversational, General, RAG, Structured, Hybrid, System, Error,
 and Refusal responses.
 
 Design:
@@ -77,6 +77,8 @@ class ResponseMetadata:
     intent_ms: Optional[float] = None
     retrieval_performed: Optional[bool] = None
     language: Optional[str] = None
+    answer_mode: Optional[str] = None
+    grounded: Optional[bool] = None
     # Data provenance (Phase 5.2) — set from response_type by UnifiedResponse.
     data_provenance: Optional[str] = None
 
@@ -117,6 +119,10 @@ class ResponseMetadata:
             result["retrieval_performed"] = self.retrieval_performed
         if self.language is not None:
             result["language"] = self.language
+        if self.answer_mode is not None:
+            result["answer_mode"] = self.answer_mode
+        if self.grounded is not None:
+            result["grounded"] = self.grounded
         if self.data_provenance is not None:
             result["data_provenance"] = self.data_provenance
         return result
@@ -127,7 +133,9 @@ class ResponseMetadata:
 # ──────────────────────────────────────────────────────────────────────
 
 # Valid response type identifiers
-RESPONSE_TYPES = {"rag", "structured", "hybrid", "system", "error", "refusal"}
+RESPONSE_TYPES = {
+    "conversational", "general", "rag", "structured", "hybrid", "system", "error", "refusal"
+}
 
 # Standard refusal text (matches prompt_builder guardrail)
 REFUSAL_ANSWER = "I don't have enough information in the provided documents."
@@ -232,6 +240,38 @@ class UnifiedResponse:
         }
 
     # ── Factory classmethods ────────────────────────────────────────
+
+    @classmethod
+    def create_conversational(
+        cls,
+        answer: str,
+        metadata: ResponseMetadata,
+        query: str = "",
+    ) -> UnifiedResponse:
+        """Create a short deterministic conversational response."""
+        return cls(
+            answer=answer,
+            response_type="conversational",
+            sources=[],
+            metadata=metadata,
+            query=query,
+        )
+
+    @classmethod
+    def create_general(
+        cls,
+        answer: str,
+        metadata: ResponseMetadata,
+        query: str = "",
+    ) -> UnifiedResponse:
+        """Create a model-only general knowledge response."""
+        return cls(
+            answer=answer,
+            response_type="general",
+            sources=[],
+            metadata=metadata,
+            query=query,
+        )
 
     @classmethod
     def create_rag(

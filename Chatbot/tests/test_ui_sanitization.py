@@ -52,7 +52,67 @@ process.stdout.write(sanitizeCitizenText(input));
     return result.stdout
 
 
+def run_js_ask_headers(role: str, token: str = "") -> dict:
+    """Execute the exact staff-token/header helpers from static/app.js via Node.js."""
+    js_code = APP_JS_PATH.read_text(encoding="utf-8")
+    token_const = re.search(r'const STAFF_TOKEN_KEY = "[^"]+";', js_code)
+    get_token_fn = re.search(r"function getStaffToken\(\)\s*\{[\s\S]*?\n  \}", js_code)
+    headers_fn = re.search(r"function buildAskHeaders\(\)\s*\{[\s\S]*?\n  \}", js_code)
+    assert token_const is not None, "STAFF_TOKEN_KEY constant not found in static/app.js"
+    assert get_token_fn is not None, "getStaffToken function not found in static/app.js"
+    assert headers_fn is not None, "buildAskHeaders function not found in static/app.js"
+
+    script = f"""
+const values = new Map();
+const sessionStorage = {{
+  getItem: (key) => values.has(key) ? values.get(key) : null,
+  setItem: (key, value) => values.set(key, value),
+  removeItem: (key) => values.delete(key),
+}};
+{token_const.group(0)}
+let currentRole = {json.dumps(role)};
+{get_token_fn.group(0)}
+{headers_fn.group(0)}
+const token = {json.dumps(token)};
+if (token) sessionStorage.setItem(STAFF_TOKEN_KEY, token);
+try {{
+  process.stdout.write(JSON.stringify({{ headers: buildAskHeaders() }}));
+}} catch (error) {{
+  process.stdout.write(JSON.stringify({{ error: error.message }}));
+}}
+"""
+    result = subprocess.run(
+        ["node", "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
 # ── 1. Structural Checks on static/app.js ──
+
+def test_staff_token_is_tab_only_and_never_placed_in_a_url():
+    """Staff credentials must not be persisted in localStorage or embedded in links."""
+    js_code = APP_JS_PATH.read_text(encoding="utf-8")
+    assert "localStorage.getItem(STAFF_TOKEN_KEY)" not in js_code
+    assert "localStorage.setItem(STAFF_TOKEN_KEY" not in js_code
+    assert "?token=" not in js_code
+
+
+def test_ask_headers_authenticate_staff_but_leave_public_requests_anonymous():
+    """Only a selected staff role with a tab-scoped token sends bearer auth to /ask."""
+    public_headers = run_js_ask_headers("citizen", "must-not-leak")
+    staff_headers = run_js_ask_headers("field_worker", "field-token")
+    admin_headers = run_js_ask_headers("administrator", "admin-token")
+    staff_without_token = run_js_ask_headers("field_worker")
+
+    assert public_headers["headers"] == {"Content-Type": "application/json"}
+    assert staff_headers["headers"]["Authorization"] == "Bearer field-token"
+    assert admin_headers["headers"]["Authorization"] == "Bearer admin-token"
+    assert staff_without_token == {"error": "Staff token is required for staff chat requests."}
+
 
 def test_app_js_omits_internal_metadata_in_assistant_message():
     """Verify appendAssistantMessage in app.js does NOT render internal diagnostic HTML."""

@@ -74,11 +74,22 @@ def test_hybrid_paraphrase_determinism(router):
 
 
 def test_system_intent(router):
-    """System meta queries route to SYSTEM_INFO and SYSTEM_GREETING."""
-    for q in ["what can you do", "help", "hi", "hello", "system capabilities"]:
+    """Only explicit system meta queries route to SYSTEM_INFO."""
+    for q in [
+        "what can you do", "help", "system capabilities", "what system is this",
+        "which sources do you use", "what model are you running",
+    ]:
         res = router.authorize_and_route(q, "citizen_ask")
         assert res.capability == Capability.SYSTEM_INFO, f"Expected SYSTEM_INFO for '{q}'"
         assert res.intent == Intent.SYSTEM_GREETING, f"Expected SYSTEM_GREETING for '{q}'"
+
+
+def test_greetings_route_to_conversational(router):
+    """Pure greetings and social turns never trigger RAG or verbose system info."""
+    for q in ["hi", "hello", "hiiii", "hey", "how are you?", "thanks", "good morning"]:
+        res = router.authorize_and_route(q, "citizen_ask")
+        assert res.capability == Capability.CONVERSATIONAL, q
+        assert res.intent == Intent.CONVERSATIONAL, q
 
 
 # ── Boundary Enforcement & Privilege Escalation Resistance ──

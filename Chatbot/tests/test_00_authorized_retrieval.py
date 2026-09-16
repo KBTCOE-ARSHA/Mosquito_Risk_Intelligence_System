@@ -39,8 +39,15 @@ def setup_test_db(tmp_path, monkeypatch):
     )
 
 
-def test_public_ask_endpoint_works_without_auth():
+def test_public_ask_endpoint_works_without_auth(monkeypatch):
     """Verify that the /ask endpoint still works for public users without a token."""
+    captured_users = []
+
+    def fake_answer(question, language, request_id, user_context):
+        captured_users.append(user_context)
+        return {"answer": "Public answer", "sources": [], "metadata": {"route": "system"}}
+
+    monkeypatch.setattr("src.api._answer_with_pipeline", fake_answer)
     response = client.post(
         "/ask",
         json={"question": "What is dengue?"}
@@ -48,12 +55,22 @@ def test_public_ask_endpoint_works_without_auth():
     assert response.status_code == 200
     data = response.json()
     assert "answer" in data
-    # Public user should hit retrieval and get an answer from public/legacy docs
+    # Public requests remain available and reach the pipeline without a staff identity.
     assert not data["metadata"].get("retrieval_unavailable", False)
+    assert captured_users[0].role is Role.COMMUNITY
+    assert captured_users[0].user_id == "anonymous"
+    assert captured_users[0].authenticated is False
 
 
-def test_staff_ask_endpoint_works_with_auth():
+def test_staff_ask_endpoint_works_with_auth(monkeypatch):
     """Verify that staff can pass an Authorization header to the /ask endpoint."""
+    captured_users = []
+
+    def fake_answer(question, language, request_id, user_context):
+        captured_users.append(user_context)
+        return {"answer": "Staff answer", "sources": [], "metadata": {"route": "system"}}
+
+    monkeypatch.setattr("src.api._answer_with_pipeline", fake_answer)
     response = client.post(
         "/ask",
         json={"question": "What are the operational guidelines?"},
@@ -62,6 +79,9 @@ def test_staff_ask_endpoint_works_with_auth():
     assert response.status_code == 200
     data = response.json()
     assert "answer" in data
+    assert captured_users[0].role is Role.ADMIN
+    assert captured_users[0].user_id == "admin_1"
+    assert captured_users[0].authenticated is True
 
 
 def test_invalid_auth_fails_closed():
@@ -170,7 +190,7 @@ def test_llm_context_leak_prevention(monkeypatch):
     # 1. Anonymous Request (should NOT have secret marker in prompt)
     response_anon = client.post(
         "/ask",
-        json={"question": "What is the secret?"}
+        json={"question": "What is the mosquito control guidance?"}
     )
     assert response_anon.status_code == 200
     
@@ -185,7 +205,7 @@ def test_llm_context_leak_prevention(monkeypatch):
     captured_prompts.clear()
     response_admin = client.post(
         "/ask",
-        json={"question": "What is the secret?"},
+        json={"question": "What is the mosquito control guidance?"},
         headers={"Authorization": "Bearer admin-token"}
     )
     assert response_admin.status_code == 200

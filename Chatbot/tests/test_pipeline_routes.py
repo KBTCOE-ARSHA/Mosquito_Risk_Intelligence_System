@@ -72,7 +72,13 @@ def build_fake_pipeline() -> main_mod.RAGPipeline:
 
     fake_doc = _Document(
         page_content="Aedes aegypti breeds in stagnant water containers.",
-        metadata={"chunk_id": 1, "source": "who_guidelines.pdf", "doc_name": "who_guidelines.pdf"},
+        metadata={
+            "chunk_id": 1,
+            "source": "who_guidelines.pdf",
+            "doc_name": "who_guidelines.pdf",
+            "classification": "public",
+            "allowed_roles": "community,field_worker,admin",
+        },
     )
 
     p.system_intent_classifier = MagicMock()
@@ -99,6 +105,7 @@ def build_fake_pipeline() -> main_mod.RAGPipeline:
     p.prompt_builder = MagicMock()
     p.prompt_builder.build.return_value = ("MOCK RAG PROMPT", {})
     p.prompt_builder.build_structured.return_value = ("MOCK STRUCTURED PROMPT", {})
+    p.prompt_builder.build_general.return_value = ("MOCK GENERAL PROMPT", {})
 
     p.llm = MagicMock()
     p.llm.is_available.return_value = True
@@ -124,6 +131,51 @@ def test_system_intent_route():
     assert result["metadata"]["route"] == "system"
     p.hybrid_retriever.search.assert_not_called()
     p.llm.generate.assert_not_called()
+
+
+def test_conversational_route_is_short_and_skips_all_external_execution():
+    """Greetings return a short response without RAG, SQL, LLM, or system metadata."""
+    from src.system_intent import SystemIntentClassifier
+
+    for greeting in ("hello", "hiiii", "how are you?"):
+        p = build_fake_pipeline()
+        p.system_intent_classifier.classify.side_effect = SystemIntentClassifier().classify
+        result = p.answer(greeting)
+
+        assert result["capability"] == "CONVERSATIONAL"
+        assert result["metadata"]["route"] == "conversational"
+        assert result["metadata"]["retrieval_performed"] is False
+        assert len(result["answer"]) < 100
+        assert "System Version" not in result["answer"]
+        assert "KNOWLEDGE SOURCES" not in result["answer"]
+        p.hybrid_retriever.search.assert_not_called()
+        p.structured_engine.execute_structured_query.assert_not_called()
+        p.llm.generate.assert_not_called()
+
+
+def test_general_route_uses_local_model_without_retrieval_or_database():
+    """Clear non-domain questions use GENERAL and skip RAG/SQL dependencies."""
+    p = build_fake_pipeline()
+    p.llm.generate.return_value = {
+        "response": "Photosynthesis converts light energy into chemical energy in plants.",
+        "latency_ms": 0.5,
+        "model": "mock-model",
+        "success": True,
+        "error": None,
+    }
+
+    result = p.answer("What is photosynthesis?")
+
+    assert result["capability"] == "GENERAL"
+    assert result["metadata"]["route"] == "general"
+    assert result["metadata"]["retrieval_performed"] is False
+    assert result["sources"] == []
+    assert result["answer"].startswith("Photosynthesis")
+    p.prompt_builder.build_general.assert_called_once_with(
+        "What is photosynthesis?", language="en"
+    )
+    p.hybrid_retriever.search.assert_not_called()
+    p.structured_engine.execute_structured_query.assert_not_called()
 
 
 def test_structured_route():
@@ -302,6 +354,138 @@ def test_rag_route():
     p.structured_engine.execute_structured_query.assert_not_called()
 
 
+def _configure_no_rag_evidence(p):
+    p.hybrid_retriever.search.return_value = []
+    p.reranker.rerank.return_value = ([], 0.25)
+    p.parent_child.expand_context.return_value = []
+
+
+def test_rag_no_evidence_uses_safe_general_fallback_for_hotspot_concept():
+    p = build_fake_pipeline()
+    _configure_no_rag_evidence(p)
+    p.llm.generate.return_value = {
+        "success": True,
+        "response": "A hotspot is an area where a condition or event is concentrated more than nearby areas.",
+        "latency_ms": 0.5,
+        "model": "mock-model",
+    }
+
+    result = p.answer("what is hotspot")
+
+    assert result["capability"] == "RAG"
+    assert result["metadata"]["route"] == "rag"
+    assert result["metadata"]["answer_mode"] == "general_fallback"
+    assert result["metadata"]["grounded"] is False
+    assert result["metadata"]["retrieval_performed"] is True
+    assert result["sources"] == []
+    assert result["answer"].startswith("A hotspot is")
+    p.hybrid_retriever.search.assert_called_once()
+    p.prompt_builder.build.assert_not_called()
+    p.prompt_builder.build_general.assert_called_once_with(
+        "what is hotspot", language="en"
+    )
+
+
+def test_rag_no_evidence_uses_safe_general_fallback_for_dengue_concept():
+    p = build_fake_pipeline()
+    _configure_no_rag_evidence(p)
+    p.llm.generate.return_value = {
+        "success": True,
+        "response": "Dengue is a viral infection spread mainly by infected Aedes mosquitoes.",
+        "latency_ms": 0.5,
+        "model": "mock-model",
+    }
+
+    result = p.answer("what is dengue")
+
+    assert result["metadata"]["answer_mode"] == "general_fallback"
+    assert result["metadata"]["grounded"] is False
+    assert result["sources"] == []
+    assert result["answer"].startswith("Dengue is")
+    p.prompt_builder.build_general.assert_called_once()
+
+
+def test_rag_canonical_insufficient_answer_retries_with_safe_general_prompt():
+    p = build_fake_pipeline()
+    p.llm.generate.side_effect = [
+        {
+            "success": True,
+            "response": "I don't have enough information in the provided documents.",
+            "latency_ms": 0.5,
+            "model": "mock-model",
+        },
+        {
+            "success": True,
+            "response": "A hotspot is an area with an unusually high concentration of an event or condition.",
+            "latency_ms": 0.5,
+            "model": "mock-model",
+        },
+    ]
+
+    result = p.answer("what is hotspot")
+
+    assert result["metadata"]["answer_mode"] == "general_fallback"
+    assert result["metadata"]["grounded"] is False
+    assert result["sources"] == []
+    assert p.llm.generate.call_count == 2
+    p.prompt_builder.build.assert_called_once()
+    p.prompt_builder.build_general.assert_called_once()
+
+
+def test_structured_hotspot_count_never_uses_general_fallback():
+    p = build_fake_pipeline()
+    _configure_no_rag_evidence(p)
+
+    result = p.answer("how many hotspots are in Nashik?")
+
+    assert result["capability"] == "STRUCTURED_SQL"
+    assert result["metadata"]["route"] == "structured"
+    assert result["metadata"].get("answer_mode") != "general_fallback"
+    p.prompt_builder.build_general.assert_not_called()
+    p.hybrid_retriever.search.assert_not_called()
+
+
+def test_record_lookup_with_no_evidence_never_uses_general_fallback():
+    p = build_fake_pipeline()
+    _configure_no_rag_evidence(p)
+
+    result = p.answer("show complaint 123")
+
+    assert result["capability"] == "RAG"
+    assert result["metadata"]["route"] == "rag"
+    assert result["metadata"]["answer_mode"] == "grounded_insufficient"
+    assert "enough information" in result["answer"].lower()
+    p.prompt_builder.build_general.assert_not_called()
+    p.llm.generate.assert_not_called()
+
+
+def test_rag_with_good_evidence_keeps_existing_grounded_answer():
+    p = build_fake_pipeline()
+
+    result = p.answer("How can mosquito breeding be prevented?")
+
+    assert result["capability"] == "RAG"
+    assert result["metadata"]["route"] == "rag"
+    assert result["metadata"].get("answer_mode") != "general_fallback"
+    assert result["sources"]
+    assert result["answer"] == "Mock LLM answer."
+    p.prompt_builder.build.assert_called_once()
+    p.prompt_builder.build_general.assert_not_called()
+
+
+def test_mutation_still_uses_existing_refusal_without_fallback():
+    p = build_fake_pipeline()
+
+    result = p.answer("Delete hotspot 5")
+
+    assert result["capability"] == "UNSUPPORTED"
+    assert result["metadata"]["route"] == "workflow_mutation"
+    assert result["metadata"].get("answer_mode") != "general_fallback"
+    p.hybrid_retriever.search.assert_not_called()
+    p.prompt_builder.build_general.assert_not_called()
+    p.llm.generate.assert_not_called()
+
+
 def test_hybrid_route():
     """Hybrid queries use retriever + reranker + parent_child + DB + LLM."""
     p = build_fake_pipeline()
@@ -326,14 +510,11 @@ def test_rag_fallback_on_llm_failure():
 
 
 def test_empty_question():
-    """Empty question routes to system info gracefully."""
+    """Empty internal input no longer triggers a verbose system dump."""
     p = build_fake_pipeline()
-    p.system_intent_classifier.classify.return_value = ("SYSTEM_INFO", 0.1)
-    p.system_response_generator.get_formatted_response.return_value = {
-        "answer": "help text", "sources": [], "metadata": {"route": "system", "total_ms": 0.1},
-    }
+    p.system_intent_classifier.classify.return_value = ("CONVERSATIONAL", 0.1)
     result = p.answer("")
-    assert result["metadata"]["route"] == "system"
+    assert result["metadata"]["route"] == "conversational"
 
 
 def test_metadata_schema_consistency():
@@ -386,11 +567,14 @@ def test_system_intent_does_not_intercept_mayor_query():
         "System intent should not intercept general knowledge queries"
 
 
-def test_system_intent_still_intercepts_greeting():
-    """Ensure system intent still correctly intercepts greetings and help queries."""
-    from src.system_intent import is_system_intent
-    assert is_system_intent("hi") is True, "'hi' should be intercepted as system intent"
-    assert is_system_intent("hello") is True, "'hello' should be intercepted as system intent"
+def test_system_and_conversational_intents_are_separate():
+    """Greetings stay conversational while explicit meta questions stay SYSTEM_INFO."""
+    from src.system_intent import is_conversational_intent, is_system_intent
+    assert is_conversational_intent("hi") is True
+    assert is_conversational_intent("hiiii") is True
+    assert is_conversational_intent("how are you?") is True
+    assert is_system_intent("hi") is False
+    assert is_system_intent("hello") is False
     assert is_system_intent("what can you do?") is True, "'what can you do?' should be system intent"
     assert is_system_intent("help") is True, "'help' should be system intent"
 

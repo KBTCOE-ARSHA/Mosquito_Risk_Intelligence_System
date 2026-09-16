@@ -299,7 +299,7 @@ class TestAuthenticationAntiSpoofing:
         monkeypatch.setattr("src.reports.REPORTS_DB_PATH", mock_staff_db)
         resp = client.post(
             "/ask",
-            json={"question": "Hello system"},
+            json={"question": "Hello"},
             headers={
                 "X-Role": "admin",
                 "X-User-Role": "administrator",
@@ -308,9 +308,8 @@ class TestAuthenticationAntiSpoofing:
         )
         assert resp.status_code == 200
         data = resp.json()
-        # Capability is SYSTEM_INFO for greetings
-        assert data["capability"] == "SYSTEM_INFO"
-        # Evidence contains only public system metadata
+        assert data["capability"] == "CONVERSATIONAL"
+        # Any evidence remains public; conversational replies normally have none.
         for ev in data["evidence"]:
             assert ev["classification"] == "public"
 
@@ -335,7 +334,7 @@ class TestAuthenticationAntiSpoofing:
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert data["capability"] == "SYSTEM_INFO"
+        assert data["capability"] == "CONVERSATIONAL"
 
 
 # ── 6. End-to-End HTTP /ask Integration Tests ────────────────────────────
