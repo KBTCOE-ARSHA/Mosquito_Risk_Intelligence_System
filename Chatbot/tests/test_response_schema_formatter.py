@@ -10,43 +10,16 @@ Minimal test suite verifying:
 """
 
 import sys
-import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# ── Stub heavy third-party modules BEFORE src imports ──
-
-class _Document:
-    def __init__(self, page_content="", metadata=None):
-        self.page_content = page_content
-        self.metadata = metadata or {}
-
-lc_docs = types.ModuleType("langchain_core.documents")
-lc_docs.Document = _Document
-lc_docs.__all__ = ["Document"]
-sys.modules["langchain_core.documents"] = lc_docs
-
-lc_core = types.ModuleType("langchain_core")
-lc_core.documents = lc_docs
-sys.modules["langchain_core"] = lc_core
-
-for m_name in [
-    "sentence_transformers", "torch", "rank_bm25",
-    "langchain_community", "langchain_community.embeddings",
-    "langchain_community.vectorstores", "langchain_community.lls",
-    "psutil", "requests",
-]:
-    if m_name not in sys.modules:
-        sys.modules[m_name] = types.ModuleType(m_name)
-
-sys.modules["langchain_community.vectorstores"].Chroma = type("Chroma", (), {"__init__": lambda *a, **kw: None})
-sys.modules["langchain_community.embeddings"].HuggingFaceEmbeddings = type("HFEmb", (), {"__init__": lambda *a, **kw: None})
-sys.modules["rank_bm25"].BM25Okapi = type("BM25", (), {"__init__": lambda *a, **kw: None})
-sys.modules["sentence_transformers"].CrossEncoder = type(
-    "CE", (), {"__init__": lambda *a, **kw: None, "predict": lambda self, pairs: [1.0] * len(pairs)}
-)
+# No sys.modules stubbing. Replacing langchain_core / rank_bm25 /
+# sentence_transformers here (or patching attributes onto the real modules when
+# they were already imported) leaked into every test collected in the same
+# session, so a later real /ask built its pipeline against stubs and failed.
+# The real packages are installed and importing them loads no model.
 
 from src.response_schema import (
     UnifiedResponse, SourceEntry, ResponseMetadata,

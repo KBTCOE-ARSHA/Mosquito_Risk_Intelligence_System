@@ -1,66 +1,30 @@
 """
 Regression test: verify RAGPipeline.answer() succeeds on all three routes.
-Runs without Ollama, ChromaDB, or PyTorch — pure unit test with mocks.
-Stubs imports at the module level before main.py loads.
+Runs without Ollama, ChromaDB, or PyTorch: every IO component of the pipeline
+under test is a MagicMock (see build_fake_pipeline).
 """
 
 import sys
-import types
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# ── Stub heavy third-party modules BEFORE src.main imports them ──
+# No sys.modules stubbing. Replacing langchain_core / rank_bm25 /
+# sentence_transformers here (or patching attributes onto the real modules when
+# they were already imported) leaked into every test collected in the same
+# session, so a later real /ask built its pipeline against stubs and failed.
+# The real packages are installed and importing them loads no model.
 
-# langchain_core.documents — need a proper module with Document class
+
 class _Document:
+    """Minimal document test double for the mocked retriever results."""
+
     def __init__(self, page_content="", metadata=None):
         self.page_content = page_content
         self.metadata = metadata or {}
 
-lc_docs = types.ModuleType("langchain_core.documents")
-lc_docs.Document = _Document
-lc_docs.__all__ = ["Document"]
-sys.modules["langchain_core.documents"] = lc_docs
-
-# langchain_core (must exist so from langchain_core.documents import works)
-lc_core = types.ModuleType("langchain_core")
-lc_core.documents = lc_docs
-sys.modules["langchain_core"] = lc_core
-
-# Other heavy stubs
-for m_name in [
-    "sentence_transformers", "torch", "rank_bm25",
-    "langchain_community", "langchain_community.embeddings",
-    "langchain_community.vectorstores", "langchain_community.lls",
-    "psutil",
-]:
-    if m_name not in sys.modules:
-        sys.modules[m_name] = types.ModuleType(m_name)
-
-# numpy — needs enough shape for pandas to import
-import numpy as np  # use the real numpy (lightweight)
-
-# Chroma + HuggingFace embeddings
-sys.modules["langchain_community.vectorstores"].Chroma = type("Chroma", (), {"__init__": lambda *a, **kw: None})
-sys.modules["langchain_community.embeddings"].HuggingFaceEmbeddings = type("HFEmb", (), {"__init__": lambda *a, **kw: None})
-
-# BM25
-sys.modules["rank_bm25"].BM25Okapi = type("BM25", (), {"__init__": lambda *a, **kw: None})
-
-# CrossEncoder
-sys.modules["sentence_transformers"].CrossEncoder = type(
-    "CE", (), {"__init__": lambda *a, **kw: None, "predict": lambda self, pairs: [1.0] * len(pairs)}
-)
-
-# requests (for llm.py)
-if "requests" not in sys.modules:
-    try:
-        import requests
-    except ImportError:
-        sys.modules["requests"] = types.ModuleType("requests")
 
 import src.main as main_mod
 from src.db import query_db

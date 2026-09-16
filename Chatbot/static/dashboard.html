@@ -585,9 +585,22 @@
       }
     }
 
+    // Server-verified identity for the current token (from GET /auth/session).
+    // Only this, never the typed string, decides what the access-mode banner says.
+    let verifiedSession = null;
+
+    // A token must never travel in a URL (browser history, server access logs).
+    // Older links used ?token=; drop it from the address bar without using it.
+    if (new URLSearchParams(window.location.search).has("token")) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("token");
+      window.history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    }
+
     function updateAuthUI() {
-      if (activeToken) {
-        authStatusText.textContent = "Authenticated. Active staff session.";
+      if (activeToken && verifiedSession) {
+        authStatusText.textContent =
+          `Access mode: STAFF — ${verifiedSession.user_id} (${verifiedSession.role}), verified by server. Protected reports, evidence and candidates enabled.`;
         authStatusText.style.color = "#10b981";
         tokenInput.style.display = "none";
         authBtn.style.display = "none";
@@ -600,7 +613,7 @@
           loadGisData();
         }
       } else {
-        authStatusText.textContent = "Not authenticated. Enter Field Worker or Admin token.";
+        authStatusText.textContent = "Access mode: PUBLIC — no staff session. Protected reports, images and candidates are unavailable. Enter a Field Worker or Admin token.";
         authStatusText.style.color = "var(--text-secondary)";
         tokenInput.style.display = "inline-block";
         authBtn.style.display = "inline-block";
@@ -613,15 +626,40 @@
       }
     }
 
-    authBtn.addEventListener("click", () => {
+    authBtn.addEventListener("click", async () => {
       const val = tokenInput.value.trim();
       if (!val) return;
-      activeToken = val;
-      updateAuthUI();
+      authBtn.disabled = true;
+      try {
+        const resp = await fetch(`${API_BASE}/auth/session`, {
+          headers: { "Authorization": `Bearer ${val}` },
+          cache: "no-store",
+        });
+        const session = resp.ok ? await resp.json() : null;
+        if (!session || !session.authenticated) {
+          activeToken = "";
+          verifiedSession = null;
+          updateAuthUI();
+          authStatusText.textContent = `Token rejected by server (${resp.status}). Access mode remains PUBLIC.`;
+          authStatusText.style.color = "#ef4444";
+          return;
+        }
+        // Held in page memory only: never persisted to browser storage or put in the URL.
+        activeToken = val;
+        verifiedSession = session;
+        tokenInput.value = "";
+        updateAuthUI();
+      } catch (err) {
+        authStatusText.textContent = `Could not verify token: ${err.message}`;
+        authStatusText.style.color = "#ef4444";
+      } finally {
+        authBtn.disabled = false;
+      }
     });
 
     logoutBtn.addEventListener("click", () => {
       activeToken = "";
+      verifiedSession = null;
       releaseProtectedImages();
       tokenInput.value = "";
       updateAuthUI();

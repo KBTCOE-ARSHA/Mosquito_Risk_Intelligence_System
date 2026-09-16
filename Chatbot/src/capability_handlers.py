@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from src.access_policy import filter_authorized_documents
-from src.capability_contracts import CapabilityHandler, CapabilityRequest, CapabilityResult
+from src.capability_contracts import CapabilityHandler, CapabilityRequest, CapabilityResult, DataOutcome
 from src.capability_registry import Capability
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.response_schema import ResponseMetadata, SourceEntry, UnifiedResponse
@@ -296,6 +296,32 @@ PROXIMITY_UNAVAILABLE_NOTICE = {
 }
 
 
+# What the user is told when the surveillance database cannot answer. Selected by
+# DataOutcome, never by parsing an error message.
+STRUCTURED_LIMITATION_NOTICES = {
+    DataOutcome.UNSUPPORTED_SCOPE: {
+        "en": "I don't have verified surveillance records for that area. The available data covers only Nashik's demo wards and zones.",
+        "mr": "त्या भागासाठी सत्यापित सर्वेक्षण नोंदी उपलब्ध नाहीत. उपलब्ध माहिती फक्त नाशिकमधील डेमो वॉर्ड आणि झोनपुरती आहे.",
+        "hi": "उस क्षेत्र के लिए सत्यापित सर्वेक्षण रिकॉर्ड उपलब्ध नहीं हैं। उपलब्ध डेटा केवल नाशिक के डेमो वार्ड और ज़ोन तक सीमित है।",
+    },
+    DataOutcome.NO_DATA: {
+        "en": "I found no matching records for that request in the available surveillance data, so I can't give a figure for it.",
+        "mr": "उपलब्ध सर्वेक्षण माहितीत या विनंतीशी जुळणाऱ्या नोंदी सापडल्या नाहीत, त्यामुळे यासाठी आकडा देता येत नाही.",
+        "hi": "उपलब्ध सर्वेक्षण डेटा में इस अनुरोध से मेल खाने वाले रिकॉर्ड नहीं मिले, इसलिए इसका आंकड़ा नहीं दिया जा सकता।",
+    },
+    DataOutcome.INVALID_REQUEST: {
+        "en": "I couldn't match that to a supported surveillance query. Try naming a Nashik ward or zone and a metric such as dengue cases or the Breteau index.",
+        "mr": "ही विनंती समर्थित सर्वेक्षण प्रश्नाशी जुळवता आली नाही. नाशिकमधील वॉर्ड किंवा झोन आणि डेंग्यू रुग्ण किंवा ब्रेटो इंडेक्स यांसारखे मापक नमूद करून पुन्हा विचारा.",
+        "hi": "यह अनुरोध किसी समर्थित सर्वेक्षण प्रश्न से मेल नहीं खा सका। नाशिक का वार्ड या ज़ोन और डेंगू मामले या ब्रेटो इंडेक्स जैसा मापदंड बताकर फिर से पूछें।",
+    },
+}
+# Short reason handed to the model so it answers generally, not with data.
+STRUCTURED_LIMITATION_REASONS = {
+    DataOutcome.UNSUPPORTED_SCOPE: "the requested area is outside the available Nashik surveillance data",
+    DataOutcome.NO_DATA: "no matching surveillance records exist for this request",
+}
+
+
 class StructuredSQLHandler(CapabilityHandler):
     """
     Handler for structured surveillance queries over SQLite hotspots.db.
@@ -316,9 +342,109 @@ class StructuredSQLHandler(CapabilityHandler):
         self.llm = llm
         self.cost_tracker = cost_tracker
 
+    def _data_limited_result(
+        self,
+        request: CapabilityRequest,
+        outcome: DataOutcome,
+        total_start: float,
+        search_q: str,
+        sql: Optional[str] = None,
+        detail: Optional[str] = None,
+    ) -> CapabilityResult:
+        """Answer honestly when the structured data cannot.
+
+        The limitation is always stated first. UNSUPPORTED_SCOPE and NO_DATA may add
+        safe general information, but only when the deterministic gate allows it and
+        the model's text passes the fabricated-local-facts check; otherwise the user
+        gets the limitation alone. INVALID_REQUEST never reaches the model.
+        """
+        from src.capability_routing import (
+            can_structured_general_fallback,
+            contains_fabricated_local_facts,
+        )
+        from src.evidence import Evidence
+        from src.main import write_log
+
+        lang = request.language if request.language in ("en", "mr", "hi") else "en"
+        notice = STRUCTURED_LIMITATION_NOTICES[outcome][lang]
+        answer = notice
+        answer_mode = "structured_data_unavailable"
+        model = "structured_engine"
+        llm_ms = 0.0
+        evidence: tuple = ()
+        general_rejected = False
+
+        if outcome in STRUCTURED_LIMITATION_REASONS and can_structured_general_fallback(search_q):
+            prompt, _ = self.prompt_builder.build_general(
+                request.raw_query,
+                language=request.language,
+                data_limitation=STRUCTURED_LIMITATION_REASONS[outcome],
+            )
+            llm_result = self.llm.generate(prompt)
+            general = (llm_result.get("response") or "").strip() if llm_result.get("success") else ""
+            if general and contains_fabricated_local_facts(general):
+                general_rejected = True
+            elif general:
+                answer = f"{notice}\n\n{general}"
+                answer_mode = "structured_general_fallback"
+                model = llm_result.get("model", "unknown")
+                llm_ms = llm_result.get("latency_ms", 0.0)
+                evidence = (Evidence.for_model_output(
+                    model_name=model, capability=Capability.GENERAL.value,
+                ),)
+
+        metadata = ResponseMetadata(
+            request_id=request.request_id,
+            model=model,
+            route="structured",
+            llm_ms=round(llm_ms, 2),
+            total_ms=round((time.time() - total_start) * 1000, 2),
+            sql_query=sql,
+            retrieval_performed=False,
+            language=request.language,
+            answer_mode=answer_mode,
+            grounded=False,
+            data_outcome=outcome.value,
+        )
+        if outcome is DataOutcome.INVALID_REQUEST:
+            response = UnifiedResponse.create_error(
+                error_type="general", query=request.raw_query, metadata=metadata,
+            )
+        elif answer_mode == "structured_general_fallback":
+            response = UnifiedResponse.create_general(
+                answer=answer, query=request.raw_query, metadata=metadata,
+            )
+        else:
+            response = UnifiedResponse.create_refusal(query=request.raw_query, metadata=metadata)
+        formatted = response.to_dict()
+        formatted["answer"] = answer
+
+        write_log({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request_id": request.request_id,
+            "question": request.raw_query,
+            "route": "structured",
+            "data_outcome": outcome.value,
+            "answer_mode": answer_mode,
+            "detail": detail,
+            "general_answer_rejected_for_local_facts": general_rejected,
+            "final_response": formatted,
+        })
+        is_invalid = outcome is DataOutcome.INVALID_REQUEST
+        return CapabilityResult(
+            success=not is_invalid,
+            capability=Capability.STRUCTURED_SQL,
+            response_payload=formatted,
+            error_type="invalid_structured_request" if is_invalid else None,
+            evidence=evidence,
+            metadata={"handler": "StructuredSQLHandler", "data_outcome": outcome.value,
+                      "answer_mode": answer_mode, "detail": detail},
+        )
+
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import (
             StructuredIntentError,
+            StructuredScopeError,
             _ensure_structured_facts,
             _format_structured_answer,
             _prepare_structured_data_context,
@@ -337,42 +463,48 @@ class StructuredSQLHandler(CapabilityHandler):
         )
         req_id = request.request_id
         lang = request.language
+        search_q = request.search_query or getattr(norm_obj, "normalized", "") or request.raw_query
+
+        # 0. Coverage: the database holds Nashik only. Another region is told so
+        # rather than answered with Nashik rows (untranslated Devanagari region
+        # names would otherwise leave an unscoped, citywide query).
+        from src.capability_routing import is_out_of_coverage_region
+
+        if is_out_of_coverage_region(request.raw_query, search_q):
+            return self._data_limited_result(
+                request, DataOutcome.UNSUPPORTED_SCOPE, total_start, search_q,
+                detail="region outside Nashik coverage",
+            )
 
         # 1. Map intent to parameterized SQL
         try:
             sql, params = map_sql_intent(norm_obj)
-        except StructuredIntentError as mapping_error:
-            response = UnifiedResponse.create_error(
-                error_type="db_error",
-                query=request.raw_query,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route="structured",
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    language=lang,
-                ),
+        except StructuredScopeError as scope_error:
+            return self._data_limited_result(
+                request, DataOutcome.UNSUPPORTED_SCOPE, total_start, search_q,
+                detail=str(scope_error),
             )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("db_error", lang)
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": request.raw_query,
-                "route": "structured",
-                "semantic_validation_error": str(mapping_error),
-                "final_response": formatted,
-            })
-            return CapabilityResult(
-                success=False,
-                capability=Capability.STRUCTURED_SQL,
-                response_payload=formatted,
-                error_type="db_error",
-                metadata={"validation_error": str(mapping_error)},
+        except StructuredIntentError as mapping_error:
+            return self._data_limited_result(
+                request, DataOutcome.INVALID_REQUEST, total_start, search_q,
+                detail=str(mapping_error),
             )
 
         # 2. Semantic SQL validation
         is_semantically_valid, validation_error = validate_sql_intent(norm_obj, sql, params)
         if not is_semantically_valid:
+            return self._data_limited_result(
+                request, DataOutcome.INVALID_REQUEST, total_start, search_q,
+                sql=sql, detail=validation_error,
+            )
+
+        # 3. Execute parameterized SQL query. A real database failure is a system
+        # error: reported as such, never replaced by a model-written answer.
+        t0 = time.time()
+        try:
+            sql_res = self.structured_engine.execute_structured_query(sql, params)
+        except Exception as db_exc:
+            logger.error("Structured query execution failed (type=%s)", type(db_exc).__name__)
             response = UnifiedResponse.create_error(
                 error_type="db_error",
                 query=request.raw_query,
@@ -382,6 +514,8 @@ class StructuredSQLHandler(CapabilityHandler):
                     total_ms=round((time.time() - total_start) * 1000, 2),
                     sql_query=sql,
                     language=lang,
+                    grounded=False,
+                    data_outcome=DataOutcome.DB_ERROR.value,
                 ),
             )
             formatted = response.to_dict()
@@ -392,7 +526,8 @@ class StructuredSQLHandler(CapabilityHandler):
                 "question": request.raw_query,
                 "route": "structured",
                 "sql_query": sql,
-                "semantic_validation_error": validation_error,
+                "data_outcome": DataOutcome.DB_ERROR.value,
+                "db_error_type": type(db_exc).__name__,
                 "final_response": formatted,
             })
             return CapabilityResult(
@@ -400,15 +535,18 @@ class StructuredSQLHandler(CapabilityHandler):
                 capability=Capability.STRUCTURED_SQL,
                 response_payload=formatted,
                 error_type="db_error",
-                metadata={"validation_error": validation_error},
+                metadata={"data_outcome": DataOutcome.DB_ERROR.value},
             )
-
-        # 3. Execute parameterized SQL query
-        t0 = time.time()
-        sql_res = self.structured_engine.execute_structured_query(sql, params)
         db_ms = (time.time() - t0) * 1000
 
         raw_data = sql_res.get("data", [])
+        # 3b. No rows: say so deterministically. Letting the model phrase an empty
+        # result is how a "how many" question could come back with a number.
+        if not raw_data:
+            return self._data_limited_result(
+                request, DataOutcome.NO_DATA, total_start, search_q, sql=sql,
+                detail="query returned no rows",
+            )
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
 
@@ -451,6 +589,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 cost_usd=cost_usd,
                 sql_query=sql,
                 language=lang,
+                data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
             ),
             query=request.raw_query,
         )
@@ -503,7 +642,11 @@ class StructuredSQLHandler(CapabilityHandler):
             capability=Capability.STRUCTURED_SQL,
             response_payload=formatted,
             evidence=evidence_items,
-            metadata={"sql": sql, "db_ms": db_ms},
+            metadata={
+                "sql": sql,
+                "db_ms": db_ms,
+                "data_outcome": DataOutcome.SUCCESS_WITH_DATA.value,
+            },
         )
 
 
@@ -565,6 +708,12 @@ class RAGHandler(CapabilityHandler):
             return None
 
         answer = llm_result["response"].strip()
+        from src.capability_routing import contains_fabricated_local_facts
+
+        # The prompt forbids local/official claims; this deterministic backstop
+        # prevents a model-only answer from leaking through if the model ignores it.
+        if contains_fabricated_local_facts(answer):
+            return None
         llm_ms = llm_result.get("latency_ms", 0.0)
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -598,6 +747,7 @@ class RAGHandler(CapabilityHandler):
                 language=request.language,
                 answer_mode="general_fallback",
                 grounded=False,
+                data_outcome=DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
             ),
             query=request.raw_query,
         ).to_dict()
@@ -620,7 +770,11 @@ class RAGHandler(CapabilityHandler):
                 model_name=llm_result.get("model", "unknown"),
                 capability=Capability.GENERAL.value,
             ),),
-            metadata={"handler": "RAGHandler", "answer_mode": "general_fallback"},
+            metadata={
+                "handler": "RAGHandler",
+                "answer_mode": "general_fallback",
+                "data_outcome": DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+            },
         )
 
     @staticmethod
@@ -649,6 +803,7 @@ class RAGHandler(CapabilityHandler):
                 retrieval_performed=True,
                 language=request.language,
                 answer_mode="grounded_insufficient",
+                data_outcome=DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
             ),
         ).to_dict()
         formatted["answer"] = get_refusal_answer(request.language)
@@ -665,7 +820,11 @@ class RAGHandler(CapabilityHandler):
             capability=Capability.RAG,
             response_payload=formatted,
             evidence=(),
-            metadata={"handler": "RAGHandler", "answer_mode": "grounded_insufficient"},
+            metadata={
+                "handler": "RAGHandler",
+                "answer_mode": "grounded_insufficient",
+                "data_outcome": DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+            },
         )
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
@@ -713,6 +872,7 @@ class RAGHandler(CapabilityHandler):
                     route="rag",
                     total_ms=round((time.time() - total_start) * 1000, 2),
                     language=lang,
+                    data_outcome=DataOutcome.SYSTEM_ERROR.value,
                 ),
             )
             formatted = response.to_dict()
@@ -730,6 +890,7 @@ class RAGHandler(CapabilityHandler):
                 capability=Capability.RAG,
                 response_payload=formatted,
                 error_type="retrieval_failed",
+                metadata={"data_outcome": DataOutcome.SYSTEM_ERROR.value},
             )
 
         candidate_docs = [doc for doc, _, _ in hybrid_results]
@@ -811,6 +972,9 @@ class RAGHandler(CapabilityHandler):
                 )
                 if fallback is not None:
                     return fallback
+            return self._insufficient_evidence_result(
+                request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
+            )
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -854,6 +1018,7 @@ class RAGHandler(CapabilityHandler):
             top_rrf_score=top_rrf_score,
             top_rerank_score=top_rerank_score,
             language=lang,
+            data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
         )
 
         response = UnifiedResponse.create_rag(
@@ -921,7 +1086,10 @@ class RAGHandler(CapabilityHandler):
             capability=Capability.RAG,
             response_payload=formatted,
             evidence=evidence_items,
-            metadata={"num_chunks": len(expanded_docs)},
+            metadata={
+                "num_chunks": len(expanded_docs),
+                "data_outcome": DataOutcome.SUCCESS_WITH_DATA.value,
+            },
         )
 
 

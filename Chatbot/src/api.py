@@ -507,6 +507,35 @@ async def root() -> Dict[str, Any]:
     }
 
 
+@app.get("/auth/session")
+async def get_auth_session(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=LEGACY_STAFF_HEADER),
+) -> Dict[str, Any]:
+    """Report the caller's own server-verified access mode.
+
+    Lets the UI show what the server actually granted instead of what the user
+    selected. It echoes only the caller's own identity and grants nothing: every
+    protected endpoint still authorizes independently. A supplied token that does
+    not verify is a 401, the same as on /ask, so a wrong token can never be shown
+    as a staff session.
+    """
+    user, token_supplied = resolve_user_from_headers(
+        authorization=authorization, legacy_token=legacy_token
+    )
+    if token_supplied and not user.authenticated:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid authorization token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.authenticated:
+        return {"access_mode": "citizen", "authenticated": False, "role": user.role.value,
+                "user_id": None, "permissions": sorted(p.value for p in user.permissions)}
+    return {"access_mode": "staff", "authenticated": True, "role": user.role.value,
+            "user_id": user.user_id, "permissions": sorted(p.value for p in user.permissions)}
+
+
 @app.get("/health/live")
 async def health_live() -> Dict[str, Any]:
     """Process liveness only — no dependency or pipeline initialization."""

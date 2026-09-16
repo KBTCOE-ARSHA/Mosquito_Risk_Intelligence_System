@@ -15,28 +15,17 @@ Verifies:
 import sys
 import pytest
 from pathlib import Path
-from unittest.mock import MagicMock
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# Mock heavy pipeline dependencies so tests run fast without Ollama/Pinecone
-for mod in [
-    "src.llm", "src.vectorstore",
-    "langchain", "langchain_community", "chromadb", "pinecone",
-    "sentence_transformers", "rank_bm25",
-]:
-    sys.modules.setdefault(mod, MagicMock())
-
-# Stub only a mock this module installed itself. Another test module may already
-# have imported the real src.vectorstore, and mutating that module would leak a
-# fake Pinecone key into every later test in the session.
-_vectorstore = sys.modules["src.vectorstore"]
-if isinstance(_vectorstore, MagicMock):
-    _vectorstore.PINECONE_API_KEY = "fake"
-    _vectorstore.PINECONE_INDEX_NAME = "fake-index"
-    _vectorstore.get_vectorstore = MagicMock()
+# No sys.modules mocking here. These tests only call /hotspots, /api/hotspots,
+# / and /openapi.json, none of which build the RAG pipeline (it is created
+# lazily on the first /ask). Replacing modules such as chromadb or langchain at
+# collection time leaked MagicMocks into every test collected afterwards: when
+# nothing earlier had imported the real package, a later real /ask built its
+# vector store against the mock and failed with ImportError (HTTP 500).
 
 from fastapi.testclient import TestClient
 from src.api import app

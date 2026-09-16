@@ -9,10 +9,27 @@ from individual capability domain implementations.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Dict, Optional, Protocol, Tuple, runtime_checkable
 
 from src.auth import UserContext, ANONYMOUS_USER
 from src.capability_registry import Capability, Intent
+
+
+class DataOutcome(str, Enum):
+    """What the authorized data source could actually do for a request.
+
+    Fallback decisions branch on this value, never on user-visible error text.
+    """
+
+    SUCCESS_WITH_DATA = "success_with_data"
+    NO_DATA = "no_data"
+    UNSUPPORTED_SCOPE = "unsupported_scope"
+    INSUFFICIENT_RAG_EVIDENCE = "insufficient_rag_evidence"
+    AUTH_DENIED = "auth_denied"
+    INVALID_REQUEST = "invalid_request"
+    SYSTEM_ERROR = "system_error"
+    DB_ERROR = "db_error"
 
 
 @dataclass(frozen=True)

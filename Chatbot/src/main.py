@@ -129,6 +129,14 @@ class StructuredIntentError(ValueError):
     """Raised when deterministic intent extraction cannot preserve user semantics."""
 
 
+class StructuredScopeError(StructuredIntentError):
+    """The question names a place the structured dataset does not cover.
+
+    A subclass, so every existing ``except StructuredIntentError`` still applies;
+    callers that care can tell "outside our data" from "malformed request".
+    """
+
+
 @dataclass(frozen=True)
 class StructuredIntent:
     """Minimal internal representation for deterministic structured-query intent."""
@@ -213,7 +221,7 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     """Reject unresolved geographic scope instead of widening to the whole city."""
     numeric_zone = re.search(r"\bzone\s+(\d+)\b", question_lower)
     if numeric_zone:
-        raise StructuredIntentError(
+        raise StructuredScopeError(
             f"Zone {numeric_zone.group(1)} is not a named zone in the structured dataset."
         )
 
@@ -224,14 +232,14 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     ):
         requested_zone = match.group(1).strip()
         if requested_zone not in known_zone_phrases:
-            raise StructuredIntentError(
+            raise StructuredScopeError(
                 f"Cannot safely resolve requested zone '{requested_zone}'."
             )
 
     if " zone" in question_lower and not zones and re.search(
         r"\b(?:in|from|within|across|for)\s+.+?\s+zone\b", question_lower
     ):
-        raise StructuredIntentError("Cannot safely resolve the requested zone scope.")
+        raise StructuredScopeError("Cannot safely resolve the requested zone scope.")
 
     # The structured database has ward IDs, six named zones, and citywide
     # Nashik coverage. A location such as "in Mumbai" must never degrade to
@@ -250,7 +258,7 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     for match in re.finditer(r"\b(?:in|from|within|across|for)\s+(?:the\s+)?([a-z]+)\b", question_lower):
         scope_starter = match.group(1)
         if scope_starter not in allowed_scope_starters:
-            raise StructuredIntentError(
+            raise StructuredScopeError(
                 f"Cannot safely resolve requested geographic scope '{scope_starter}'."
             )
 

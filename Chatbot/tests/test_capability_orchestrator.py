@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.auth import ANONYMOUS_USER, Role, UserContext
-from src.capability_contracts import CapabilityRequest, CapabilityResult
+from src.capability_contracts import CapabilityRequest, CapabilityResult, DataOutcome
 from src.capability_handlers import (
     HybridHandler,
     RAGHandler,
@@ -432,6 +432,8 @@ def test_none_user_context_returns_structured_denial_without_crashing(orchestrat
     assert result.success is False
     assert result.error_type == "unauthorized_capability"
     assert result.response_payload["answer"] == "You are not authorized to access this capability."
+    assert result.response_payload["metadata"]["data_outcome"] == DataOutcome.AUTH_DENIED.value
+    assert result.metadata["data_outcome"] == DataOutcome.AUTH_DENIED.value
     body = str(result.response_payload)
     assert "Traceback" not in body and "AttributeError" not in body
     # No execution context is built for a denied request.
