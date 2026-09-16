@@ -64,10 +64,15 @@ def test_synthetic_demo_label_is_unchanged():
 
 def test_citizen_report_status_values_unchanged():
     # The report status vocabulary lives in src.reports and must not have been
-    # touched by the provenance refactor.
+    # touched by the provenance refactor. It was deliberately extended with the
+    # human review decisions (rejected, needs_inspection, duplicate); the original
+    # three values keep their exact spelling and meaning.
     from src.reports import ALLOWED_REPORT_STATUSES
 
-    assert ALLOWED_REPORT_STATUSES == {"pending_verification", "verified", "dismissed"}
+    assert ALLOWED_REPORT_STATUSES == {
+        "pending_verification", "verified", "dismissed",
+        "rejected", "needs_inspection", "duplicate",
+    }
 
 
 # ── 4. Existing AI-assessment semantics unchanged ──────────────────────

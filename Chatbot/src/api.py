@@ -46,6 +46,7 @@ from src.reports import (
     REPORT_STATUS_TO_VERIFICATION,
     ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_BYTES,
+    ReportConflictError,
     ReportValidationError,
     get_report_image_path,
     get_report_scope_data,
@@ -64,6 +65,7 @@ from src.operations import (
     CandidateError,
     CandidateNotFoundError,
     CandidateSourceIneligibleError,
+    candidates_by_source_report,
     create_candidate,
     decide_candidate,
     get_candidate,
@@ -617,6 +619,12 @@ async def ask(
 
 
 # ── Citizen Hotspot & Photo Reporting Endpoints (Phase 4) ──
+# Human review vocabulary. ``dismissed`` is the legacy disposition, still accepted.
+ReportStatus = Literal[
+    "pending_verification", "verified", "rejected", "needs_inspection", "duplicate", "dismissed"
+]
+
+
 @app.post("/reports")
 async def create_citizen_report(
     user_query: Optional[str] = Form(None),
@@ -675,18 +683,30 @@ async def create_citizen_report(
 
 @app.get("/reports")
 async def get_reports(
-    status: Optional[Literal["pending_verification", "verified", "dismissed"]] = Query(None),
+    status: Optional[ReportStatus] = Query(None),
     limit: int = Query(50, ge=1, le=100),
     user: UserContext = Depends(require_staff_view),
 ) -> Dict[str, Any]:
     """List citizen reports for an authorized staff caller only, filtered by jurisdiction scope."""
     reports = list_reports(status_filter=status, scope_zones=user.scope_zones, limit=limit)
+    # Link each report to its hotspot candidate (if any) so the review queue shows
+    # an existing promotion instead of offering a duplicate one. Only for staff who
+    # may see candidates; reports are already scope-filtered, and a candidate lives
+    # in its source report's zone, so this reveals nothing beyond that scope.
+    if user.has_permission(Permission.VIEW_HOTSPOT_CANDIDATES):
+        links = candidates_by_source_report([r["report_id"] for r in reports])
+        for report in reports:
+            report["hotspot_candidate"] = links.get(report["report_id"])
     return {"reports": reports, "count": len(reports)}
 
 
 class ReportStatusUpdate(BaseModel):
-    status: Literal["verified", "dismissed", "pending_verification"]
+    status: ReportStatus
     admin_notes: Optional[str] = Field(None, max_length=2000, description="Optional officer inspection notes")
+    expected_status: Optional[ReportStatus] = Field(
+        None,
+        description="Status the reviewer was looking at; a stale decision is refused with 409.",
+    )
 
 
 class HotspotCandidateCreate(BaseModel):
@@ -754,7 +774,10 @@ async def update_report(
             update.admin_notes,
             verified_by=user.user_id,
             actor_type=user.actor_type,
+            expected_status=update.expected_status,
         )
+    except ReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -924,7 +947,6 @@ async def create_hotspot_candidate(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    candidate["current_source_report_status"] = "verified"
     candidate["evidence"] = build_workflow_evidence(
         capability=Capability.HOTSPOT_CANDIDATE,
         intent=Intent.OPERATIONAL_ACTION,
@@ -1003,7 +1025,6 @@ async def decide_hotspot_candidate(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    candidate["current_source_report_status"] = "verified"
     # A human decision about a candidate is not an AI assessment and is not official
     # surveillance: the candidate stays source_kind=CITIZEN_REPORT at OPERATIONAL.
     candidate["evidence"] = build_workflow_evidence(
