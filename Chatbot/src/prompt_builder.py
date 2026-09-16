@@ -365,3 +365,27 @@ GENERAL ANSWER
             "language": language,
         }
 
+    def build_general_review(
+        self,
+        question: str,
+        answer: str,
+        language: str = "en",
+    ) -> str:
+        """Build the single optional, local-only GENERAL self-review prompt."""
+        return f"""Review this proposed general-knowledge answer.
+
+Check only these points:
+- it directly answers the question;
+- it contains no obvious contradiction;
+- it invents no NMC, Nashik, Maharashtra, local, current, official, ward, zone, hotspot, count, case, GPS, complaint, report, or operational fact;
+- it does not claim government or official authority.
+
+Reply with exactly PASS if all checks pass.
+Otherwise reply with exactly REJECT.
+Do not rewrite the answer and do not add an explanation.
+
+Language requested: {language}
+Question: {question}
+Proposed answer: {answer}
+"""
+

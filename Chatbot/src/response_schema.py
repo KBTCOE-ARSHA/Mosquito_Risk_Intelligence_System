@@ -82,6 +82,7 @@ class ResponseMetadata:
     grounded: Optional[bool] = None
     # DataOutcome value: what the authorized data source could answer.
     data_outcome: Optional[str] = None
+    verification_result: Optional[str] = None
     # Data provenance (Phase 5.2) — set from response_type by UnifiedResponse.
     data_provenance: Optional[str] = None
 
@@ -128,6 +129,8 @@ class ResponseMetadata:
             result["grounded"] = self.grounded
         if self.data_outcome is not None:
             result["data_outcome"] = self.data_outcome
+        if self.verification_result is not None:
+            result["verification_result"] = self.verification_result
         if self.data_provenance is not None:
             result["data_provenance"] = self.data_provenance
         return result

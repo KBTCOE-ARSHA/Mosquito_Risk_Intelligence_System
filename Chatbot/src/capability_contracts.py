@@ -32,6 +32,18 @@ class DataOutcome(str, Enum):
     DB_ERROR = "db_error"
 
 
+class VerificationResult(str, Enum):
+    """Internal post-answer verification outcome; never user-facing prose."""
+
+    VERIFIED = "verified"
+    REJECTED_GROUNDING = "rejected_grounding"
+    DETERMINISTIC_SQL_FALLBACK = "deterministic_sql_fallback"
+    SELF_REVIEW_PASSED = "self_review_passed"
+    SELF_REVIEW_REJECTED = "self_review_rejected"
+    SELF_REVIEW_DISABLED = "self_review_disabled"
+    SELF_REVIEW_UNAVAILABLE = "self_review_unavailable"
+
+
 @dataclass(frozen=True)
 class CapabilityRequest:
     """

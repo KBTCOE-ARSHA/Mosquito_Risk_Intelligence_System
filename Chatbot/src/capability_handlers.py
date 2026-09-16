@@ -11,12 +11,19 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from src.access_policy import filter_authorized_documents
-from src.capability_contracts import CapabilityHandler, CapabilityRequest, CapabilityResult, DataOutcome
+from src.capability_contracts import (
+    CapabilityHandler,
+    CapabilityRequest,
+    CapabilityResult,
+    DataOutcome,
+    VerificationResult,
+)
 from src.capability_registry import Capability
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.response_schema import ResponseMetadata, SourceEntry, UnifiedResponse
@@ -160,10 +167,22 @@ class ConversationalHandler(CapabilityHandler):
 class GeneralHandler(CapabilityHandler):
     """Model-only handler for clear questions outside the mosquito/NMC domain."""
 
-    def __init__(self, prompt_builder: Any, llm: Any, cost_tracker: Any) -> None:
+    def __init__(
+        self,
+        prompt_builder: Any,
+        llm: Any,
+        cost_tracker: Any,
+        self_review_enabled: Optional[bool] = None,
+    ) -> None:
         self.prompt_builder = prompt_builder
         self.llm = llm
         self.cost_tracker = cost_tracker
+        self.self_review_enabled = (
+            self_review_enabled
+            if self_review_enabled is not None
+            else os.getenv("GENERAL_SELF_REVIEW_ENABLED", "").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import get_error_answer, write_log
@@ -218,6 +237,29 @@ class GeneralHandler(CapabilityHandler):
             llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
         )
         answer = llm_result["response"].strip()
+        verification_result = VerificationResult.SELF_REVIEW_DISABLED
+        if self.self_review_enabled:
+            try:
+                review_prompt = self.prompt_builder.build_general_review(
+                    request.raw_query, answer, language=request.language
+                )
+                review = self.llm.generate(review_prompt)
+                verdict = (review.get("response") or "").strip().upper()
+                verdict_token = verdict.split(maxsplit=1)[0].rstrip(":") if verdict else ""
+                if review.get("success") and verdict_token == "PASS":
+                    verification_result = VerificationResult.SELF_REVIEW_PASSED
+                elif review.get("success") and verdict_token == "REJECT":
+                    verification_result = VerificationResult.SELF_REVIEW_REJECTED
+                    rejection = {
+                        "en": "I can't verify that as reliable general information.",
+                        "hi": "मैं इसे भरोसेमंद सामान्य जानकारी के रूप में सत्यापित नहीं कर सकता।",
+                        "mr": "ही माहिती विश्वसनीय सामान्य माहिती म्हणून पडताळता येत नाही.",
+                    }
+                    answer = rejection.get(request.language, rejection["en"])
+                else:
+                    verification_result = VerificationResult.SELF_REVIEW_UNAVAILABLE
+            except Exception:
+                verification_result = VerificationResult.SELF_REVIEW_UNAVAILABLE
         response = UnifiedResponse.create_general(
             answer=answer,
             metadata=ResponseMetadata(
@@ -233,6 +275,7 @@ class GeneralHandler(CapabilityHandler):
                 cost_usd=cost_usd,
                 retrieval_performed=False,
                 language=request.language,
+                verification_result=verification_result.value,
             ),
             query=request.raw_query,
         )
@@ -267,7 +310,10 @@ class GeneralHandler(CapabilityHandler):
             capability=Capability.GENERAL,
             response_payload=formatted,
             evidence=evidence_items,
-            metadata={"handler": "GeneralHandler"},
+            metadata={
+                "handler": "GeneralHandler",
+                "verification_result": verification_result.value,
+            },
         )
 
 
@@ -567,6 +613,13 @@ class StructuredSQLHandler(CapabilityHandler):
             norm_obj,
             strict_numeric_fidelity=True,
         )
+        verification_result = (
+            VerificationResult.DETERMINISTIC_SQL_FALLBACK
+            if deterministic_answer
+            and raw_response == deterministic_answer
+            and (llm_response or "").strip() != deterministic_answer.strip()
+            else VerificationResult.VERIFIED
+        )
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -592,6 +645,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 sql_query=sql,
                 language=lang,
                 data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
+                verification_result=verification_result.value,
             ),
             query=request.raw_query,
         )
@@ -648,6 +702,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 "sql": sql,
                 "db_ms": db_ms,
                 "data_outcome": DataOutcome.SUCCESS_WITH_DATA.value,
+                "verification_result": verification_result.value,
             },
         )
 
@@ -696,6 +751,7 @@ class RAGHandler(CapabilityHandler):
         rerank_ms: float,
         top_rrf_score: Optional[float],
         top_rerank_score: Optional[float],
+        verification_result: VerificationResult = VerificationResult.VERIFIED,
     ) -> Optional[CapabilityResult]:
         """Generate an ungrounded educational answer after RAG is exhausted."""
         from src.evidence import Evidence
@@ -750,6 +806,7 @@ class RAGHandler(CapabilityHandler):
                 answer_mode="general_fallback",
                 grounded=False,
                 data_outcome=DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+                verification_result=verification_result.value,
             ),
             query=request.raw_query,
         ).to_dict()
@@ -776,6 +833,7 @@ class RAGHandler(CapabilityHandler):
                 "handler": "RAGHandler",
                 "answer_mode": "general_fallback",
                 "data_outcome": DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+                "verification_result": verification_result.value,
             },
         )
 
@@ -786,6 +844,7 @@ class RAGHandler(CapabilityHandler):
         rerank_ms: float,
         top_rrf_score: Optional[float],
         top_rerank_score: Optional[float],
+        verification_result: Optional[VerificationResult] = None,
     ) -> CapabilityResult:
         """Fail closed when no authorized evidence exists and fallback is unsafe."""
         from src.main import get_refusal_answer, write_log
@@ -806,6 +865,7 @@ class RAGHandler(CapabilityHandler):
                 language=request.language,
                 answer_mode="grounded_insufficient",
                 data_outcome=DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+                verification_result=(verification_result.value if verification_result else None),
             ),
         ).to_dict()
         formatted["answer"] = get_refusal_answer(request.language)
@@ -826,6 +886,7 @@ class RAGHandler(CapabilityHandler):
                 "handler": "RAGHandler",
                 "answer_mode": "grounded_insufficient",
                 "data_outcome": DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
+                **({"verification_result": verification_result.value} if verification_result else {}),
             },
         )
 
@@ -978,6 +1039,32 @@ class RAGHandler(CapabilityHandler):
                 request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
             )
 
+        # Verify only against the already-authorized, post-filter context. No
+        # rejected chunk is available to this check.
+        from src.answer_verification import verify_grounded_answer
+        from src.capability_routing import can_general_fallback
+
+        if not verify_grounded_answer(raw_response, expanded_docs):
+            if can_general_fallback(search_q):
+                fallback = self._general_fallback(
+                    request,
+                    retrieval_ms,
+                    rerank_ms,
+                    top_rrf_score,
+                    top_rerank_score,
+                    verification_result=VerificationResult.REJECTED_GROUNDING,
+                )
+                if fallback is not None:
+                    return fallback
+            return self._insufficient_evidence_result(
+                request,
+                retrieval_ms,
+                rerank_ms,
+                top_rrf_score,
+                top_rerank_score,
+                verification_result=VerificationResult.REJECTED_GROUNDING,
+            )
+
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
@@ -1021,6 +1108,7 @@ class RAGHandler(CapabilityHandler):
             top_rerank_score=top_rerank_score,
             language=lang,
             data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
+            verification_result=VerificationResult.VERIFIED.value,
         )
 
         response = UnifiedResponse.create_rag(
@@ -1091,6 +1179,7 @@ class RAGHandler(CapabilityHandler):
             metadata={
                 "num_chunks": len(expanded_docs),
                 "data_outcome": DataOutcome.SUCCESS_WITH_DATA.value,
+                "verification_result": VerificationResult.VERIFIED.value,
             },
         )
 
@@ -1311,9 +1400,11 @@ class HybridHandler(CapabilityHandler):
         # 6. LLM Synthesis
         llm_result = self.llm.generate(prompt)
         llm_ms = llm_result.get("latency_ms", 0.0)
+        verification_result = VerificationResult.VERIFIED
 
         if llm_result.get("success"):
-            raw_response = llm_result["response"]
+            generated_response = llm_result["response"]
+            raw_response = generated_response
             if deterministic_db_answer:
                 raw_response = _ensure_structured_facts(
                     raw_response,
@@ -1321,6 +1412,8 @@ class HybridHandler(CapabilityHandler):
                     enriched_data,
                     norm_obj,
                 )
+                if raw_response == deterministic_db_answer and generated_response.strip() != deterministic_db_answer.strip():
+                    verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
         else:
             chunk_texts = [d.page_content.strip() for d in expanded_docs[:3]]
             fallback_rag = "Retrieved Technical Guidance:\n\n" + "\n\n---\n\n".join(
@@ -1330,6 +1423,37 @@ class HybridHandler(CapabilityHandler):
                 raw_response = f"{deterministic_db_answer}\n\n{fallback_rag}"
             else:
                 raw_response = fallback_rag
+
+        # Verify the guidance only against the authorized post-filter documents.
+        # A failed guidance check drops only the guidance; deterministic DB facts
+        # remain available and authoritative.
+        if deterministic_db_answer and verification_result is VerificationResult.VERIFIED:
+            from src.answer_verification import (
+                guidance_only_text,
+                structured_only_text,
+                verify_grounded_answer,
+            )
+
+            structured_prose = structured_only_text(
+                raw_response, deterministic_db_answer, enriched_data
+            )
+            checked_structured = _ensure_structured_facts(
+                structured_prose,
+                deterministic_db_answer,
+                enriched_data,
+                norm_obj,
+                strict_numeric_fidelity=True,
+            )
+            if checked_structured == deterministic_db_answer and structured_prose.strip() != deterministic_db_answer.strip():
+                raw_response = deterministic_db_answer
+                verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
+
+            guidance = guidance_only_text(raw_response, deterministic_db_answer, enriched_data)
+            if verification_result is VerificationResult.VERIFIED and not verify_grounded_answer(
+                guidance, expanded_docs, require_lexical_support=True
+            ):
+                raw_response = deterministic_db_answer
+                verification_result = VerificationResult.REJECTED_GROUNDING
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -1377,6 +1501,7 @@ class HybridHandler(CapabilityHandler):
             top_rrf_score=top_rrf_score,
             top_rerank_score=top_rerank_score,
             language=lang,
+            verification_result=verification_result.value,
         )
 
         response = UnifiedResponse.create_hybrid(
@@ -1449,5 +1574,9 @@ class HybridHandler(CapabilityHandler):
             capability=Capability.HYBRID_RAG_SQL,
             response_payload=formatted,
             evidence=evidence_items,
-            metadata={"db_ms": db_ms, "num_chunks": len(expanded_docs)},
+            metadata={
+                "db_ms": db_ms,
+                "num_chunks": len(expanded_docs),
+                "verification_result": verification_result.value,
+            },
         )
