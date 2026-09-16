@@ -1178,7 +1178,14 @@ def _entity_mentioned(answer_lower: str, entity: str) -> bool:
     return any(form in answer_lower for form in localized_entity_forms(entity))
 
 
-def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, records: list[dict], norm_obj: Any) -> str:
+def _ensure_structured_facts(
+    llm_answer: str,
+    deterministic_answer: str | None,
+    records: list[dict],
+    norm_obj: Any,
+    *,
+    strict_numeric_fidelity: bool = False,
+) -> str:
     """
     Validate the LLM-generated answer contains all critical structured facts.
 
@@ -1200,6 +1207,82 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
 
     # Devanagari digits are folded so ward numbers match however they were written.
     answer_lower = convert_devanagari_digits(llm_answer).lower()
+
+    # Every deterministic number must survive byte-for-value (commas are only
+    # display separators). Structured-only answers may not introduce any other
+    # number; hybrid guidance may contain additional numbers grounded in chunks.
+    def numeric_tokens(value: str) -> set[str]:
+        converted = convert_devanagari_digits(value or "")
+        converted = re.sub(r"(?m)^\s*\d+[.)]\s+", "", converted)
+        return {
+            token.replace(",", "")
+            for token in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", converted)
+        }
+
+    if strict_numeric_fidelity:
+        required_numbers = numeric_tokens(deterministic_answer)
+        answer_numbers = numeric_tokens(llm_answer)
+        if required_numbers != answer_numbers:
+            return deterministic_answer
+
+        deterministic_lower = deterministic_answer.casefold()
+        allowed_zones = {
+            str(row.get("zone")).casefold()
+            for row in records
+            if isinstance(row.get("zone"), str) and row.get("zone")
+        }
+        for zone_phrase, canonical_zone in ZONE_NAMES:
+            canonical = canonical_zone.casefold()
+            mentioned = zone_phrase.casefold() in answer_lower or any(
+                form in answer_lower for form in localized_entity_forms(canonical_zone)
+            )
+            if mentioned and canonical not in allowed_zones:
+                return deterministic_answer
+
+        for row in records:
+            ward_name = row.get("ward_name")
+            if (
+                isinstance(ward_name, str)
+                and ward_name.casefold() in deterministic_lower
+                and ward_name.casefold() not in answer_lower
+            ):
+                return deterministic_answer
+            zone = row.get("zone")
+            if (
+                isinstance(zone, str)
+                and zone.casefold() in deterministic_lower
+                and not _entity_mentioned(answer_lower, zone)
+            ):
+                return deterministic_answer
+            for key, value in row.items():
+                if key in {"zone", "ward_name"} or not isinstance(value, str):
+                    continue
+                normalized_value = value.strip().casefold()
+                if (
+                    len(normalized_value) >= 2
+                    and normalized_value in deterministic_lower
+                    and normalized_value not in answer_lower
+                ):
+                    return deterministic_answer
+
+        status_fields = ("risk_level", "status", "candidate_status", "verification_status")
+        allowed_statuses = {
+            str(row.get(key)).replace("_", " ").casefold()
+            for row in records
+            for key in status_fields
+            if isinstance(row.get(key), str) and row.get(key)
+        }
+        known_statuses = {
+            "high", "medium", "low", "pending verification", "verified", "rejected",
+            "needs inspection", "duplicate", "dismissed", "accepted",
+        }
+        mentioned_statuses = {
+            status
+            for status in known_statuses
+            if re.search(rf"\b{re.escape(status)}\b", answer_lower)
+        }
+        if mentioned_statuses - allowed_statuses:
+            return deterministic_answer
 
     # Check: do critical entity identifiers appear in the LLM answer?
     entities_present = True

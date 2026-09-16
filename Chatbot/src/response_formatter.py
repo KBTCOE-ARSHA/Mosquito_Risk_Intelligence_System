@@ -46,6 +46,15 @@ def sanitize_answer_text(text: str) -> str:
 
     sanitized = text
 
+    # Remove common model preambles while preserving any factual sentence that
+    # follows them. These phrases describe prompt mechanics, not the answer.
+    sanitized = re.sub(
+        r'(?im)^\s*(?:based on|according to)\s+(?:the\s+)?(?:provided|retrieved|available)\s+'
+        r'(?:context|data|documents?|information)\s*[,;:]?\s*',
+        '',
+        sanitized,
+    )
+
     # Remove chunk metadata headers that leaked into the answer
     # e.g., "[Chunk 1] | Source: who_guidelines.pdf | Chunk ID: 5"
     sanitized = re.sub(
@@ -80,8 +89,53 @@ def sanitize_answer_text(text: str) -> str:
         flags=re.MULTILINE | re.IGNORECASE,
     )
 
+    # Strip prompt/fallback headings and internal result labels if a model echoes
+    # them. Provenance remains in response metadata, not in user-facing prose.
+    sanitized = re.sub(
+        r'^\s*(?:GENERAL ANSWER|ANSWER|RETRIEVED TECHNICAL GUIDANCE|'
+        r'DATABASE RESULT(?:\s*\(VERIFIED\))?|DATABASE FACTS|DATABASE METRICS|'
+        r'RELEVANT GUIDANCE CHUNKS|GUIDANCE CONTEXT)\s*:?\s*$',
+        '',
+        sanitized,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+    sanitized = re.sub(
+        r'^\s*(?:CAPABILITY|ANSWER_MODE|DATA_OUTCOME|ROUTE|INTERNAL STATUS)\s*:.*$',
+        '',
+        sanitized,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+
     # Clean up empty chunk divider artifacts ("---") left by fallback blocks
     sanitized = re.sub(r'^\s*---\s*$', '', sanitized, flags=re.MULTILINE)
+
+    # Remove exact repeated lines/sentences without paraphrasing or changing any
+    # grounded facts. This catches small-model repetition deterministically.
+    seen_lines = set()
+    cleaned_lines = []
+    for line in sanitized.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            cleaned_lines.append("")
+            continue
+        line_key = re.sub(r'\s+', ' ', stripped).casefold()
+        if line_key in seen_lines:
+            continue
+        seen_lines.add(line_key)
+        if not re.match(r'^(?:[-*]|\d+[.)])\s+', stripped):
+            seen_sentences = set()
+            sentences = []
+            for sentence in re.split(r'(?<=[.!?।])\s+', stripped):
+                sentence_key = re.sub(r'\s+', ' ', sentence).casefold()
+                if sentence_key and sentence_key not in seen_sentences:
+                    seen_sentences.add(sentence_key)
+                    sentences.append(sentence)
+            stripped = " ".join(sentences)
+        cleaned_lines.append(stripped)
+    sanitized = "\n".join(cleaned_lines)
+
+    # Repair spaces left after inline citation removal.
+    sanitized = re.sub(r'\s+([,.;:!?।])', r'\1', sanitized)
 
     # Collapse multiple blank lines into at most two
     sanitized = re.sub(r'\n{3,}', '\n\n', sanitized)

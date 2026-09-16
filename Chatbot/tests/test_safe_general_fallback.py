@@ -90,7 +90,7 @@ def test_maharashtra_scope_gets_limitation_then_safe_general_information():
     ))
 
     answer = result.response_payload["answer"]
-    assert answer.startswith("I don't have verified surveillance records for that area.")
+    assert answer.startswith("Verified surveillance data for that area isn't available;")
     assert "stagnant water" in answer
     assert result.response_payload["metadata"]["answer_mode"] == "structured_general_fallback"
     assert result.response_payload["metadata"]["data_provenance"] == "general"
@@ -137,7 +137,7 @@ def test_exact_official_count_with_no_rows_never_calls_general_model():
     result = handler.execute(_structured_request("how many hotspots in Ward 99"))
 
     assert result.response_payload["metadata"]["data_outcome"] == DataOutcome.NO_DATA.value
-    assert "can't give a figure" in result.response_payload["answer"]
+    assert "can't provide an official figure" in result.response_payload["answer"]
     engine.execute_structured_query.assert_called_once()
     builder.build_general.assert_not_called()
     llm.generate.assert_not_called()
@@ -160,8 +160,8 @@ def test_real_database_exception_is_not_replaced_by_general_answer():
 @pytest.mark.parametrize(
     ("language", "question", "general_text", "notice_fragment"),
     [
-        ("hi", "महाराष्ट्र में मच्छर हॉटस्पॉट दिखाएं", "आम तौर पर रुका हुआ पानी जोखिम बढ़ाता है।", "सत्यापित सर्वेक्षण"),
-        ("mr", "महाराष्ट्रातील डासांचे हॉटस्पॉट दाखवा", "साधारणपणे साचलेले पाणी धोका वाढवते.", "सत्यापित सर्वेक्षण"),
+        ("hi", "महाराष्ट्र में मच्छर हॉटस्पॉट दिखाएं", "आम तौर पर रुका हुआ पानी जोखिम बढ़ाता है।", "verified survey data"),
+        ("mr", "महाराष्ट्रातील डासांचे हॉटस्पॉट दाखवा", "साधारणपणे साचलेले पाणी धोका वाढवते.", "verified survey data"),
     ],
 )
 def test_structured_fallback_preserves_hindi_and_marathi(language, question, general_text, notice_fragment):

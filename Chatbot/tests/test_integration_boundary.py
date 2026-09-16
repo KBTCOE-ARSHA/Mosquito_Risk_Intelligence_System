@@ -271,7 +271,7 @@ class TestBackendResponseSanitization:
             "[Chunk 2] Introduce larvivorous fish."
         )
         clean = sanitize_answer_text(raw)
-        assert "Retrieved Technical Guidance:" in clean
+        assert "Retrieved Technical Guidance:" not in clean
         assert "[Chunk 1]" not in clean
         assert "[Chunk 2]" not in clean
         assert "Cover water tanks tightly." in clean
@@ -406,7 +406,7 @@ class TestEndToEndIntegrationBoundary:
             data = resp.json()
 
             assert "[Chunk 1]" not in data["answer"]
-            assert "Retrieved Technical Guidance:" in data["answer"]
+            assert "Retrieved Technical Guidance:" not in data["answer"]
             assert "Apply Abate at 1 ppm." in data["answer"]
             assert data["capability"] == "RAG"
             assert len(data["evidence"]) == 2
