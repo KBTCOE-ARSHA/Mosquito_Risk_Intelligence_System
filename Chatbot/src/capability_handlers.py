@@ -278,20 +278,16 @@ class GeneralHandler(CapabilityHandler):
 # the honest answer to "hotspots near me"; guessing a nearest ward is not.
 PROXIMITY_UNAVAILABLE_NOTICE = {
     "en": (
-        "I cannot sort hotspots by distance from you: this system holds no map "
-        "coordinates for hotspot records and receives no location from your device, "
-        "so proximity ranking is unavailable. Here is the ward-level surveillance "
-        "data I do have — search by your ward or zone name for a local answer."
+        "The proximity ranking is unavailable because location coordinates aren't available. "
+        "Here is the available ward-level surveillance data."
     ),
     "mr": (
-        "तुमच्या ठिकाणापासूनच्या अंतरानुसार हॉटस्पॉट क्रमवारी लावता येत नाही: या प्रणालीकडे "
-        "हॉटस्पॉट नोंदींचे नकाशा-निर्देशांक नाहीत, त्यामुळे जवळीकनुसार क्रमवारी उपलब्ध नाही. "
-        "खाली वॉर्डनिहाय सर्वेक्षण माहिती दिली आहे — स्थानिक उत्तरासाठी तुमच्या वॉर्डाचे नाव विचारा."
+        "ठिकाणांचे coordinates उपलब्ध नसल्यामुळे अंतरानुसार hotspot क्रमवारी देता येत नाही. "
+        "उपलब्ध ward-level survey माहिती खाली दिली आहे."
     ),
     "hi": (
-        "मैं आपकी दूरी के अनुसार हॉटस्पॉट क्रमबद्ध नहीं कर सकता: इस प्रणाली के पास हॉटस्पॉट "
-        "रिकॉर्ड के नक्शा-निर्देशांक नहीं हैं, इसलिए निकटता के अनुसार क्रम उपलब्ध नहीं है। "
-        "नीचे वार्ड-स्तरीय सर्वेक्षण डेटा है — स्थानीय उत्तर के लिए अपने वार्ड का नाम पूछें।"
+        "Location coordinates उपलब्ध नहीं हैं, इसलिए hotspots को दूरी के अनुसार नहीं दिखाया जा सकता। "
+        "उपलब्ध ward-level survey data नीचे दिया गया है।"
     ),
 }
 
@@ -300,14 +296,14 @@ PROXIMITY_UNAVAILABLE_NOTICE = {
 # DataOutcome, never by parsing an error message.
 STRUCTURED_LIMITATION_NOTICES = {
     DataOutcome.UNSUPPORTED_SCOPE: {
-        "en": "I don't have verified surveillance records for that area. The available data covers only Nashik's demo wards and zones.",
-        "mr": "त्या भागासाठी सत्यापित सर्वेक्षण नोंदी उपलब्ध नाहीत. उपलब्ध माहिती फक्त नाशिकमधील डेमो वॉर्ड आणि झोनपुरती आहे.",
-        "hi": "उस क्षेत्र के लिए सत्यापित सर्वेक्षण रिकॉर्ड उपलब्ध नहीं हैं। उपलब्ध डेटा केवल नाशिक के डेमो वार्ड और ज़ोन तक सीमित है।",
+        "en": "Verified surveillance data for that area isn't available; the current dataset covers only Nashik demo wards and zones.",
+        "mr": "त्या भागासाठी verified survey data उपलब्ध नाही; सध्याचा dataset फक्त नाशिकच्या demo wards आणि zonesपुरता आहे.",
+        "hi": "उस क्षेत्र का verified survey data उपलब्ध नहीं है; मौजूदा dataset केवल नाशिक के demo wards और zones तक सीमित है।",
     },
     DataOutcome.NO_DATA: {
-        "en": "I found no matching records for that request in the available surveillance data, so I can't give a figure for it.",
-        "mr": "उपलब्ध सर्वेक्षण माहितीत या विनंतीशी जुळणाऱ्या नोंदी सापडल्या नाहीत, त्यामुळे यासाठी आकडा देता येत नाही.",
-        "hi": "उपलब्ध सर्वेक्षण डेटा में इस अनुरोध से मेल खाने वाले रिकॉर्ड नहीं मिले, इसलिए इसका आंकड़ा नहीं दिया जा सकता।",
+        "en": "No matching surveillance records are available, so I can't provide an official figure.",
+        "mr": "जुळणाऱ्या survey records उपलब्ध नाहीत, त्यामुळे अधिकृत आकडा देता येत नाही.",
+        "hi": "मिलते-जुलते survey records उपलब्ध नहीं हैं, इसलिए आधिकारिक आंकड़ा नहीं दिया जा सकता।",
     },
     DataOutcome.INVALID_REQUEST: {
         "en": "I couldn't match that to a supported surveillance query. Try naming a Nashik ward or zone and a metric such as dengue cases or the Breteau index.",
@@ -564,7 +560,13 @@ class StructuredSQLHandler(CapabilityHandler):
             llm_response = deterministic_answer or f"Structured Surveillance Query Result:\n{data_str}"
 
         # 6. Fact reinjection / protection
-        raw_response = _ensure_structured_facts(llm_response, deterministic_answer, enriched_data, norm_obj)
+        raw_response = _ensure_structured_facts(
+            llm_response,
+            deterministic_answer,
+            enriched_data,
+            norm_obj,
+            strict_numeric_fidelity=True,
+        )
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -1123,7 +1125,6 @@ class HybridHandler(CapabilityHandler):
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import (
-            MAX_LISTED_RECORDS,
             StructuredIntentError,
             _ensure_structured_facts,
             _format_structured_answer,
@@ -1299,17 +1300,11 @@ class HybridHandler(CapabilityHandler):
         data_str = json.dumps(enriched_data, indent=2)
 
         deterministic_db_answer = _format_structured_answer(enriched_data, norm_obj, request.raw_query)
-        if deterministic_db_answer:
-            db_section = f"DATABASE RESULT (VERIFIED):\n{deterministic_db_answer}"
-            if len(enriched_data) <= MAX_LISTED_RECORDS:
-                db_section += f"\n\nRaw data: {data_str}"
-        else:
-            db_section = f"DATABASE METRICS:\n{data_str}"
-
-        guidance_text = "\n---\n".join(d.page_content for d in expanded_docs)
-        prompt, _ = self.prompt_builder.build_structured(
+        database_facts = deterministic_db_answer or data_str
+        prompt, _ = self.prompt_builder.build_hybrid(
             request.raw_query,
-            f"{db_section}\n\nRELEVANT GUIDANCE CHUNKS:\n{guidance_text}",
+            database_facts,
+            expanded_docs,
             language=lang,
         )
 
@@ -1321,7 +1316,10 @@ class HybridHandler(CapabilityHandler):
             raw_response = llm_result["response"]
             if deterministic_db_answer:
                 raw_response = _ensure_structured_facts(
-                    raw_response, deterministic_db_answer, enriched_data, norm_obj
+                    raw_response,
+                    deterministic_db_answer,
+                    enriched_data,
+                    norm_obj,
                 )
         else:
             chunk_texts = [d.page_content.strip() for d in expanded_docs[:3]]

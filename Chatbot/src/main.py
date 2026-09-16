@@ -1178,7 +1178,14 @@ def _entity_mentioned(answer_lower: str, entity: str) -> bool:
     return any(form in answer_lower for form in localized_entity_forms(entity))
 
 
-def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, records: list[dict], norm_obj: Any) -> str:
+def _ensure_structured_facts(
+    llm_answer: str,
+    deterministic_answer: str | None,
+    records: list[dict],
+    norm_obj: Any,
+    *,
+    strict_numeric_fidelity: bool = False,
+) -> str:
     """
     Validate the LLM-generated answer contains all critical structured facts.
 
@@ -1200,6 +1207,22 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
 
     # Devanagari digits are folded so ward numbers match however they were written.
     answer_lower = convert_devanagari_digits(llm_answer).lower()
+
+    # Every deterministic number must survive byte-for-value (commas are only
+    # display separators). Structured-only answers may not introduce any other
+    # number; hybrid guidance may contain additional numbers grounded in chunks.
+    def numeric_tokens(value: str) -> set[str]:
+        converted = convert_devanagari_digits(value or "")
+        return {
+            token.replace(",", "")
+            for token in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", converted)
+        }
+
+    if strict_numeric_fidelity:
+        required_numbers = numeric_tokens(deterministic_answer)
+        answer_numbers = numeric_tokens(llm_answer)
+        if required_numbers != answer_numbers:
+            return deterministic_answer
 
     # Check: do critical entity identifiers appear in the LLM answer?
     entities_present = True

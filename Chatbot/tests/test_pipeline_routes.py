@@ -69,6 +69,7 @@ def build_fake_pipeline() -> main_mod.RAGPipeline:
     p.prompt_builder = MagicMock()
     p.prompt_builder.build.return_value = ("MOCK RAG PROMPT", {})
     p.prompt_builder.build_structured.return_value = ("MOCK STRUCTURED PROMPT", {})
+    p.prompt_builder.build_hybrid.return_value = ("MOCK HYBRID PROMPT", {})
     p.prompt_builder.build_general.return_value = ("MOCK GENERAL PROMPT", {})
 
     p.llm = MagicMock()
@@ -470,7 +471,8 @@ def test_rag_fallback_on_llm_failure():
     }
     result = p.answer("What is the lifecycle of Aedes aegypti?")
     assert result["metadata"]["route"] == "rag"
-    assert "Retrieved Technical Guidance" in result["answer"]
+    assert "Retrieved Technical Guidance" not in result["answer"]
+    assert "Aedes aegypti breeds in stagnant water containers." in result["answer"]
 
 
 def test_empty_question():
