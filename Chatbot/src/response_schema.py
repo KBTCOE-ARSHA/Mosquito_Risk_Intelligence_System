@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
 from src.provenance import (
+    GENERAL_MODEL_KNOWLEDGE,
     REFERENCE_GUIDELINE_CORPUS,
     SYNTHETIC_DEMO_SURVEILLANCE_DATABASE,
     SYSTEM_CAPABILITIES_METADATA,
@@ -79,6 +80,8 @@ class ResponseMetadata:
     language: Optional[str] = None
     answer_mode: Optional[str] = None
     grounded: Optional[bool] = None
+    # DataOutcome value: what the authorized data source could answer.
+    data_outcome: Optional[str] = None
     # Data provenance (Phase 5.2) — set from response_type by UnifiedResponse.
     data_provenance: Optional[str] = None
 
@@ -123,6 +126,8 @@ class ResponseMetadata:
             result["answer_mode"] = self.answer_mode
         if self.grounded is not None:
             result["grounded"] = self.grounded
+        if self.data_outcome is not None:
+            result["data_outcome"] = self.data_outcome
         if self.data_provenance is not None:
             result["data_provenance"] = self.data_provenance
         return result
@@ -158,6 +163,7 @@ PROVENANCE_REFERENCE_CORPUS = REFERENCE_GUIDELINE_CORPUS
 PROVENANCE_SYSTEM_METADATA = SYSTEM_CAPABILITIES_METADATA
 
 PROVENANCE_BY_RESPONSE_TYPE = {
+    "general": GENERAL_MODEL_KNOWLEDGE,
     "structured": PROVENANCE_SYNTHETIC_DEMO,
     "hybrid": PROVENANCE_SYNTHETIC_DEMO,
     "rag": PROVENANCE_REFERENCE_CORPUS,

@@ -110,6 +110,16 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeConversationId = null;
   let currentRole = localStorage.getItem(ROLE_STORAGE_KEY) || "citizen";
 
+  // An earlier build persisted the staff token in localStorage; never leave it there.
+  localStorage.removeItem(STAFF_TOKEN_KEY);
+  // The token lives only for the browser session, the remembered role does not.
+  // A staff role with no token would show a staff badge for what the server
+  // treats as an anonymous citizen, so fall back to the truthful mode.
+  if (currentRole !== "citizen" && !sessionStorage.getItem(STAFF_TOKEN_KEY)) {
+    currentRole = "citizen";
+    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+  }
+
   function getStaffToken() {
     return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
   }
@@ -230,10 +240,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (currentRoleBadge) {
       currentRoleBadge.className = `role-badge ${currentRole}`;
       currentRoleBadge.textContent = currentRole === "field_worker"
-        ? "Field Worker"
+        ? "Staff: Field Worker"
         : currentRole === "administrator"
-        ? "Administrator"
-        : "Citizen";
+        ? "Staff: Administrator"
+        : "Citizen (public access)";
+      currentRoleBadge.title = currentRole === "citizen"
+        ? "No staff token: public questions and report submission only."
+        : "Server-verified staff token for this browser session only.";
     }
 
     if (!roleNavList) return;
@@ -353,17 +366,39 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (saveRoleBtn) {
-    saveRoleBtn.addEventListener("click", () => {
+    saveRoleBtn.addEventListener("click", async () => {
       const selected = roleModal.querySelector("input[name='userRoleChoice']:checked");
-      const nextRole = selected ? selected.value : currentRole;
+      let nextRole = selected ? selected.value : currentRole;
       const tok = staffTokenInput ? staffTokenInput.value.trim() : "";
-      if (nextRole !== "citizen" && !tok) {
+      const rejectToken = (message) => {
         if (staffTokenInput) {
-          staffTokenInput.setCustomValidity("Enter a staff token before selecting a staff role.");
+          staffTokenInput.setCustomValidity(message);
           staffTokenInput.reportValidity();
           staffTokenInput.focus();
         }
+      };
+      if (nextRole !== "citizen" && !tok) {
+        rejectToken("Enter a staff token before selecting a staff role.");
         return;
+      }
+
+      if (nextRole !== "citizen") {
+        // The badge must reflect what the server granted, not the radio button.
+        let session = null;
+        try {
+          const resp = await fetch("/auth/session", {
+            headers: { "Authorization": `Bearer ${tok}` },
+            cache: "no-store",
+          });
+          session = resp.ok ? await resp.json() : null;
+        } catch (_error) {
+          session = null;
+        }
+        if (!session || !session.authenticated) {
+          rejectToken("The server rejected this staff token. You remain in citizen mode.");
+          return;
+        }
+        nextRole = session.role === "admin" ? "administrator" : "field_worker";
       }
 
       if (staffTokenInput) staffTokenInput.setCustomValidity("");
@@ -374,6 +409,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } else {
         sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
       }
+      if (staffTokenInput) staffTokenInput.value = "";
       updateRoleUI();
       closeRoleModal();
       announceToScreenReader(`Role switched to ${currentRole}`);

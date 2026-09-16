@@ -16,6 +16,7 @@ from src.capability_contracts import (
     CapabilityHandler,
     CapabilityRequest,
     CapabilityResult,
+    DataOutcome,
 )
 from src.capability_registry import (
     CAPABILITY_REGISTRY,
@@ -135,6 +136,7 @@ class CapabilityOrchestrator:
                         request_id=request.request_id,
                         route="unauthorized",
                         language=request.language,
+                        data_outcome=DataOutcome.AUTH_DENIED.value,
                     ),
                 ).to_dict()
                 payload["answer"] = "You are not authorized to access this capability."
@@ -144,7 +146,10 @@ class CapabilityOrchestrator:
                     capability=cap,
                     response_payload=payload,
                     error_type="unauthorized_capability",
-                    metadata={"reason": f"Capability {cap.value} requires staff authorization"},
+                    metadata={
+                        "reason": f"Capability {cap.value} requires staff authorization",
+                        "data_outcome": DataOutcome.AUTH_DENIED.value,
+                    },
                 )
 
             else:

@@ -55,6 +55,9 @@ class VerificationStatus(Enum):
 SYNTHETIC_DEMO_SURVEILLANCE_DATABASE = "synthetic_demo_surveillance_database"
 REFERENCE_GUIDELINE_CORPUS = "reference_guideline_corpus"
 SYSTEM_CAPABILITIES_METADATA = "system_capabilities_metadata"
+# Ungrounded local-model knowledge. This is intentionally distinct from the
+# reference corpus and every municipal/operational source.
+GENERAL_MODEL_KNOWLEDGE = "general"
 
 # Proposed labels for categories with no emitted value yet. Defined for forward
 # reference only — no endpoint returns these today.

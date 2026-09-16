@@ -201,6 +201,117 @@ GENERAL_FALLBACK_CONCEPT_PATTERNS = (
 )
 
 
+# ──────────────────────────────────────────────────────────────────────────
+# Structured-data coverage and fallback safety
+#
+# The surveillance database covers Nashik only. A question about another region
+# must be told the data is unavailable, never answered with Nashik rows. This
+# matters most for Devanagari: deterministic translation leaves "महाराष्ट्र"
+# untranslated, and without this check "महाराष्ट्रातील हॉटस्पॉट" silently became
+# a citywide Nashik listing.
+# ──────────────────────────────────────────────────────────────────────────
+
+# ponytail: fixed region list, not a gazetteer. It only needs the names people
+# actually ask about; an unlisted city still fails closed in map_sql_intent's
+# own scope check (English) or at worst returns labelled Nashik data.
+OUT_OF_COVERAGE_REGION_SIGNALS = (
+    "maharashtra", "india", "indian", "nationwide", "country", "statewide", "state wide",
+    "all over the state", "across the state", "whole state", "entire state",
+    "mumbai", "pune", "thane", "nagpur", "aurangabad", "kolhapur", "solapur",
+    "delhi", "bangalore", "bengaluru", "chennai", "kolkata", "hyderabad", "ahmedabad",
+    "महाराष्ट्र", "भारत", "देश", "राज्य", "मुंबई", "पुणे", "ठाणे", "नागपूर", "नागपुर",
+    "दिल्ली",
+)
+
+NASHIK_COVERAGE_SIGNALS = (
+    "nashik", "nmc", "panchavati", "cidco", "satpur", "nashik east", "nashik west",
+    "nashik road", "ward", "wards", "zone", "zones",
+    "नाशिक", "नासिक", "पंचवटी", "सिडको", "सातपूर", "सातपुर", "वॉर्ड", "वार्ड", "प्रभाग",
+)
+
+# Requests that must never be answered from model memory, even as "general
+# information": protected records, operational/workflow data and official claims.
+STRUCTURED_FALLBACK_DENY_SIGNALS = (
+    "citizen report", "citizen reports", "report", "reports", "complaint", "complaints",
+    "candidate", "candidates", "operational", "restricted", "private", "confidential",
+    "staff", "admin", "exact location", "exact locations", "address", "coordinates",
+    "coordinate", "gps", "latitude", "longitude", "status", "decision", "inspection",
+    "work order", "field team", "assigned team", "official", "nmc", "government decision",
+    "verify", "verified", "approve", "approved",
+    "तक्रार", "अहवाल", "रिपोर्ट", "शिकायत", "गोपनीय", "प्रतिबंधित", "अधिकृत", "आधिकारिक",
+)
+
+
+def is_out_of_coverage_region(*texts: Any) -> bool:
+    """True when a question names a region outside Nashik and nowhere inside it."""
+    values = [t for t in texts if isinstance(t, str) and t]
+    if not values:
+        return False
+    combined = " ".join(value.lower() for value in values)
+    return _matches_signal(combined, OUT_OF_COVERAGE_REGION_SIGNALS) and not _matches_signal(
+        combined, NASHIK_COVERAGE_SIGNALS
+    )
+
+
+def can_structured_general_fallback(query: Any) -> bool:
+    """Whether a structured request the data cannot answer may get general information.
+
+    Allowed only for informational questions. Denied for mutations, protected or
+    operational records, official claims, and anything asking for an exact value
+    (a count, total, rate or statistic), where a generic answer would misrepresent
+    the missing figure.
+    """
+    if not isinstance(query, str) or not query.strip():
+        return False
+    normalized = normalize_query(query).normalized
+    if not normalized or is_mutation_request(normalized):
+        return False
+    if _matches_signal(normalized, STRUCTURED_FALLBACK_DENY_SIGNALS):
+        return False
+    if _matches_signal(normalized, GENERAL_FALLBACK_QUANTITATIVE_SIGNALS):
+        return False
+    # A record identifier ("hotspot 5", "ward 12") asks for that specific record.
+    if re.search(r"\b\d+\b", normalized) and _matches_signal(
+        normalized, ("hotspot", "hotspots", "ward", "zone", "case", "cases", "record", "ticket")
+    ):
+        return False
+    return True
+
+
+# Named places the model might "helpfully" list. Region-level words
+# (Maharashtra, India) are allowed in prose; specific cities and zones are not.
+_LOCAL_PLACE_NAMES = (
+    "mumbai", "pune", "thane", "nagpur", "aurangabad", "kolhapur", "solapur", "nashik",
+    "panchavati", "cidco", "satpur", "nashik road", "dharavi",
+    "मुंबई", "पुणे", "ठाणे", "नागपूर", "नागपुर", "नाशिक", "पंचवटी", "सिडको", "सातपूर",
+)
+_FABRICATED_FACT_PATTERNS = (
+    re.compile(r"\b(?:ward|zone|prabhag)\s*(?:no\.?\s*|#\s*)?\d+", re.IGNORECASE),
+    re.compile(r"-?\b\d{1,3}\.\d{3,}\b"),                     # decimal coordinates
+    re.compile(r"\d+(?:\.\d+)?\s*°"),                           # degree coordinates
+    re.compile(
+        r"\b\d[\d,]*\s+(?:hotspots?|cases|complaints?|reports?|patients|deaths|wards|zones|breeding sites)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"(?:वॉर्ड|वार्ड|प्रभाग)\s*[\d०-९]+"),
+    re.compile(r"[\d०-९][\d०-९,]*\s*(?:रुग्ण|मामले|मामलों|हॉटस्पॉट|तक्रारी|शिकायतें|मृत्यू|मौतें)"),
+)
+
+
+def contains_fabricated_local_facts(text: Any) -> bool:
+    """True when a model-only answer states local specifics it cannot know.
+
+    Deterministic backstop behind the prompt: a fallback answer naming wards,
+    specific places, coordinates or counted hotspots/cases is discarded and the
+    user gets the plain data limitation instead.
+    """
+    if not isinstance(text, str) or not text:
+        return False
+    if any(pattern.search(text) for pattern in _FABRICATED_FACT_PATTERNS):
+        return True
+    return _matches_signal(text.lower(), _LOCAL_PLACE_NAMES)
+
+
 def can_general_fallback(query: Any) -> bool:
     """Return whether an evidence-poor RAG query is safe for model knowledge.
 
