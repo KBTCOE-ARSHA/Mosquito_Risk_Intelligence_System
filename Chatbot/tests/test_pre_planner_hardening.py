@@ -158,9 +158,8 @@ def test_e2_threat_1_missing_context_through_the_orchestrator_executes_nothing()
     """Simulate a future executor building a request with no identity.
 
     The security property is zero execution: no handler runs and nothing is
-    retrieved. (Known gap, not changed in Task 10A: the orchestrator's denial
-    branch logs ``request.user_context.user_id`` and raises instead of returning
-    a structured denial. That is still fail-closed.)
+    retrieved, and the denial is returned as a structured result (Task 10A
+    cleanup removed the AttributeError in the orchestrator's denial branch).
     """
     from src.capability_contracts import CapabilityRequest
     from src.capability_orchestrator import CapabilityOrchestrator
@@ -174,18 +173,15 @@ def test_e2_threat_1_missing_context_through_the_orchestrator_executes_nothing()
 
     orchestrator = CapabilityOrchestrator()
     orchestrator.register_handler(Capability.RAG, _Handler())
-    result = None
-    try:
-        result = orchestrator.execute(CapabilityRequest(
-            capability=Capability.RAG,
-            intent=Intent.KNOWLEDGE_QUESTION,
-            user_context=None,
-            raw_query="sensitive outbreak memo",
-        ))
-    except Exception:
-        pass
+    result = orchestrator.execute(CapabilityRequest(
+        capability=Capability.RAG,
+        intent=Intent.KNOWLEDGE_QUESTION,
+        user_context=None,
+        raw_query="sensitive outbreak memo",
+    ))
     assert executed == []
-    assert result is None or result.success is False
+    assert result.success is False
+    assert result.error_type == "unauthorized_capability"
 
 
 # ═════════════════════════════════════════════════════════════════════════════

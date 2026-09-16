@@ -177,6 +177,12 @@ ERROR_TEMPLATES = {
     "unsupported_capability": (
         "I cannot perform that action or access that capability from this interface."
     ),
+    "workflow_mutation_not_executable": (
+        "I cannot change records from this interface. Accepting, rejecting, verifying, "
+        "dismissing or deleting reports and hotspot candidates is done only by authorised "
+        "staff in the dedicated review workflow. I can answer questions about mosquito "
+        "risk, surveillance statistics and prevention guidance instead."
+    ),
 }
 
 

@@ -20,6 +20,7 @@ from src.capability_contracts import (
 from src.capability_registry import (
     CAPABILITY_REGISTRY,
     Capability,
+    Intent,
 )
 from src.response_schema import ResponseMetadata, UnifiedResponse
 
@@ -120,10 +121,12 @@ class CapabilityOrchestrator:
                 PolicyDenyReason.MISSING_PERMISSION,
                 PolicyDenyReason.INSUFFICIENT_CLASSIFICATION,
             ):
+                # A missing UserContext is logged as an absent actor (None), never
+                # as a fabricated or anonymous identity, and must not crash here.
                 logger.warning(
                     "Capability %s denied for caller %s (zero execution)",
                     cap.value,
-                    request.user_context.user_id,
+                    getattr(request.user_context, "user_id", None),
                 )
                 payload = UnifiedResponse.create_error(
                     error_type="unauthorized_capability",
@@ -145,24 +148,29 @@ class CapabilityOrchestrator:
                 )
 
             else:
-                # Unsupported or unrecognized capability
+                # Unsupported or unrecognized capability.
+                # Task 10C: a request the router classified as a workflow state
+                # change is refused with a redirect to the authenticated
+                # workflow, not with the generic capability message. The
+                # refusal itself is unchanged — nothing executes either way.
+                is_mutation = request.intent == Intent.OPERATIONAL_ACTION
+                error_type = "workflow_mutation_not_executable" if is_mutation else "unsupported_capability"
                 payload = UnifiedResponse.create_error(
-                    error_type="unsupported_capability",
+                    error_type=error_type,
                     query=request.raw_query,
                     metadata=ResponseMetadata(
                         request_id=request.request_id,
-                        route="unsupported",
+                        route="workflow_mutation" if is_mutation else "unsupported",
                         language=request.language,
                     ),
                 ).to_dict()
-                payload["answer"] = "I cannot perform that action or access that capability from this interface."
                 if cap_def:
                     payload["metadata"]["capability"] = cap.value
                 return CapabilityResult(
                     success=False,
                     capability=cap,
                     response_payload=payload,
-                    error_type="unsupported_capability",
+                    error_type=error_type,
                     metadata={"reason": decision.message},
                 )
 
