@@ -6,6 +6,7 @@ import re
 from typing import Iterable
 
 from src.capability_routing import contains_fabricated_local_facts
+from src.provenance import SYNTHETIC_DEMO_ANSWER_NOTICE
 
 
 _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
@@ -98,6 +99,13 @@ def verify_grounded_answer(
 
 def guidance_only_text(answer: str, deterministic_db_answer: str, records: list[dict]) -> str:
     """Remove sentences that visibly carry DB facts before RAG verification."""
+    # The preferred HYBRID shape is the exact server-authored SQL block followed
+    # by model guidance. Remove that block atomically: line-oriented ranking and
+    # comparison headers are not standalone facts, but they are still part of
+    # the immutable structured section and must never be checked as guidance.
+    if deterministic_db_answer and (answer or "").startswith(deterministic_db_answer):
+        return (answer or "")[len(deterministic_db_answer):].strip()
+
     markers = _normalized_numbers(deterministic_db_answer)
     for row in records:
         for key in ("ward_name", "zone", "risk_level", "status", "candidate_status"):
@@ -119,6 +127,8 @@ def guidance_only_text(answer: str, deterministic_db_answer: str, records: list[
             lowered,
         ))
         carries_db_fact = has_named_marker or has_structured_number
+        if sentence.strip().startswith(SYNTHETIC_DEMO_ANSWER_NOTICE):
+            carries_db_fact = True
         if sentence.strip() and not carries_db_fact:
             kept.append(sentence.strip())
     return " ".join(kept)
@@ -126,6 +136,9 @@ def guidance_only_text(answer: str, deterministic_db_answer: str, records: list[
 
 def structured_only_text(answer: str, deterministic_db_answer: str, records: list[dict]) -> str:
     """Return sentences that visibly state DB facts, excluding guidance prose."""
+    if deterministic_db_answer and (answer or "").startswith(deterministic_db_answer):
+        return deterministic_db_answer
+
     guidance = guidance_only_text(answer, deterministic_db_answer, records)
     guidance_parts = {
         part.strip().casefold()

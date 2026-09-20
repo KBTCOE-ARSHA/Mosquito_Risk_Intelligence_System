@@ -26,6 +26,12 @@ from src.capability_contracts import (
 )
 from src.capability_registry import Capability
 from src.hybrid_retriever import RetrievalUnavailableError
+from src.provenance import (
+    SourceType,
+    VerificationStatus,
+    is_synthetic_structured_provenance,
+    structured_result_provenance,
+)
 from src.response_schema import ResponseMetadata, SourceEntry, UnifiedResponse
 
 logger = logging.getLogger(__name__)
@@ -489,6 +495,7 @@ class StructuredSQLHandler(CapabilityHandler):
             StructuredScopeError,
             _ensure_structured_facts,
             _format_structured_answer,
+            _label_structured_answer,
             _prepare_structured_data_context,
             get_error_answer,
             map_sql_intent,
@@ -582,6 +589,7 @@ class StructuredSQLHandler(CapabilityHandler):
         db_ms = (time.time() - t0) * 1000
 
         raw_data = sql_res.get("data", [])
+        structured_provenance = structured_result_provenance(sql_res)
         # 3b. No rows: say so deterministically. Letting the model phrase an empty
         # result is how a "how many" question could come back with a number.
         if not raw_data:
@@ -593,7 +601,16 @@ class StructuredSQLHandler(CapabilityHandler):
         data_str = json.dumps(enriched_data, indent=2)
 
         # 4. Build deterministic answer from validated DB records (zero LLM dependency)
-        deterministic_answer = _format_structured_answer(enriched_data, norm_obj, request.raw_query)
+        deterministic_answer = _format_structured_answer(
+            enriched_data,
+            norm_obj,
+            request.raw_query,
+            structured_provenance,
+        )
+        deterministic_answer = deterministic_answer or _label_structured_answer(
+            f"Structured Surveillance Query Result:\n{data_str}",
+            structured_provenance,
+        )
 
         prompt, _ = self.prompt_builder.build_structured(request.raw_query, data_str, language=lang)
 
@@ -612,7 +629,13 @@ class StructuredSQLHandler(CapabilityHandler):
             enriched_data,
             norm_obj,
             strict_numeric_fidelity=True,
+            structured_provenance=structured_provenance,
         )
+        if is_synthetic_structured_provenance(structured_provenance):
+            # Synthetic values are always rendered by deterministic server code.
+            # The model may explain them in its prompt, but cannot author, remove,
+            # or rewrite their provenance label in the API response.
+            raw_response = deterministic_answer
         verification_result = (
             VerificationResult.DETERMINISTIC_SQL_FALLBACK
             if deterministic_answer
@@ -646,6 +669,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 language=lang,
                 data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
                 verification_result=verification_result.value,
+                data_provenance=structured_provenance["origin"],
             ),
             query=request.raw_query,
         )
@@ -686,6 +710,8 @@ class StructuredSQLHandler(CapabilityHandler):
                 source_id="hotspots.db",
                 summary=f"SQL query: {sql}",
                 record_count=len(raw_data),
+                source_kind=SourceType(structured_provenance["source_type"]),
+                verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
             Evidence.for_model_output(
                 model_name=llm_result.get("model", "structured_engine"),
@@ -703,6 +729,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 "db_ms": db_ms,
                 "data_outcome": DataOutcome.SUCCESS_WITH_DATA.value,
                 "verification_result": verification_result.value,
+                "structured_provenance": structured_provenance,
             },
         )
 
@@ -1217,6 +1244,7 @@ class HybridHandler(CapabilityHandler):
             StructuredIntentError,
             _ensure_structured_facts,
             _format_structured_answer,
+            _label_structured_answer,
             _hybrid_rag_clause,
             _prepare_structured_data_context,
             _union_candidates,
@@ -1385,10 +1413,20 @@ class HybridHandler(CapabilityHandler):
         sql_res = self.structured_engine.execute_structured_query(sql, params)
         db_ms = (time.time() - t0) * 1000
         raw_data = sql_res.get("data", [])
+        structured_provenance = structured_result_provenance(sql_res)
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
 
-        deterministic_db_answer = _format_structured_answer(enriched_data, norm_obj, request.raw_query)
+        deterministic_db_answer = _format_structured_answer(
+            enriched_data,
+            norm_obj,
+            request.raw_query,
+            structured_provenance,
+        )
+        deterministic_db_answer = deterministic_db_answer or _label_structured_answer(
+            f"Structured Surveillance Query Result:\n{data_str}",
+            structured_provenance,
+        )
         database_facts = deterministic_db_answer or data_str
         prompt, _ = self.prompt_builder.build_hybrid(
             request.raw_query,
@@ -1411,6 +1449,7 @@ class HybridHandler(CapabilityHandler):
                     deterministic_db_answer,
                     enriched_data,
                     norm_obj,
+                    structured_provenance=structured_provenance,
                 )
                 if raw_response == deterministic_db_answer and generated_response.strip() != deterministic_db_answer.strip():
                     verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
@@ -1426,16 +1465,27 @@ class HybridHandler(CapabilityHandler):
 
         # Verify the guidance only against the authorized post-filter documents.
         # A failed guidance check drops only the guidance; deterministic DB facts
-        # remain available and authoritative.
-        if deterministic_db_answer and verification_result is VerificationResult.VERIFIED:
+        # remain available with their actual (synthetic or authoritative) provenance.
+        if deterministic_db_answer:
             from src.answer_verification import (
                 guidance_only_text,
                 structured_only_text,
                 verify_grounded_answer,
             )
 
+            verification_source = raw_response
+            if (
+                llm_result.get("success")
+                and is_synthetic_structured_provenance(structured_provenance)
+            ):
+                # The model cannot author the synthetic SQL block, but grounded
+                # guidance remains useful even when it omitted or rewrote that
+                # block. Split guidance from the original generation, verify it,
+                # then append it to the canonical server-authored facts below.
+                verification_source = generated_response
+
             structured_prose = structured_only_text(
-                raw_response, deterministic_db_answer, enriched_data
+                verification_source, deterministic_db_answer, enriched_data
             )
             checked_structured = _ensure_structured_facts(
                 structured_prose,
@@ -1443,17 +1493,29 @@ class HybridHandler(CapabilityHandler):
                 enriched_data,
                 norm_obj,
                 strict_numeric_fidelity=True,
+                structured_provenance=structured_provenance,
             )
             if checked_structured == deterministic_db_answer and structured_prose.strip() != deterministic_db_answer.strip():
                 raw_response = deterministic_db_answer
                 verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
 
-            guidance = guidance_only_text(raw_response, deterministic_db_answer, enriched_data)
-            if verification_result is VerificationResult.VERIFIED and not verify_grounded_answer(
+            guidance = guidance_only_text(
+                verification_source, deterministic_db_answer, enriched_data
+            )
+            if not verify_grounded_answer(
                 guidance, expanded_docs, require_lexical_support=True
             ):
                 raw_response = deterministic_db_answer
                 verification_result = VerificationResult.REJECTED_GROUNDING
+            elif (
+                is_synthetic_structured_provenance(structured_provenance)
+            ):
+                # Reassemble outside the model: the SQL section is always the
+                # canonical deterministic block, while only verified RAG guidance
+                # may follow it.
+                raw_response = deterministic_db_answer
+                if guidance.strip():
+                    raw_response = f"{deterministic_db_answer}\n\n{guidance.strip()}"
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -1502,6 +1564,7 @@ class HybridHandler(CapabilityHandler):
             top_rerank_score=top_rerank_score,
             language=lang,
             verification_result=verification_result.value,
+            data_provenance=structured_provenance["origin"],
         )
 
         response = UnifiedResponse.create_hybrid(
@@ -1562,6 +1625,8 @@ class HybridHandler(CapabilityHandler):
                 source_id="hotspots.db",
                 summary=f"SQL query: {sql}",
                 record_count=len(raw_data),
+                source_kind=SourceType(structured_provenance["source_type"]),
+                verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
             Evidence.for_model_output(
                 model_name=llm_result.get("model", "unknown"),
@@ -1578,5 +1643,6 @@ class HybridHandler(CapabilityHandler):
                 "db_ms": db_ms,
                 "num_chunks": len(expanded_docs),
                 "verification_result": verification_result.value,
+                "structured_provenance": structured_provenance,
             },
         )

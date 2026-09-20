@@ -13,7 +13,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import pandas as pd
 from dotenv import load_dotenv
 
-from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
+from src.provenance import (
+    SYNTHETIC_DEMO_SURVEILLANCE_DATABASE,
+    SourceType,
+    VerificationStatus,
+    structured_query_provenance,
+)
 
 # Load environment variables
 load_dotenv()
@@ -237,12 +242,24 @@ class StructuredDataEngine:
     and formats raw query outputs into deterministic JSON structures.
     """
 
-    def __init__(self, db_path: Optional[Union[str, Path]] = None):
+    def __init__(
+        self,
+        db_path: Optional[Union[str, Path]] = None,
+        *,
+        source_type: SourceType = SourceType.SYNTHETIC_DEMO,
+        verification_status: VerificationStatus = VerificationStatus.SYNTHETIC,
+        origin: Optional[str] = None,
+    ):
         if db_path:
             _p = Path(db_path)
             self.db_path = (_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve()
         else:
             self.db_path = SQLITE_DB_PATH
+        self.provenance = structured_query_provenance(
+            source_type=source_type,
+            verification_status=verification_status,
+            origin=origin,
+        )
 
     def get_table_schema(self, table_name: str = "hotspots") -> List[Dict[str, str]]:
         """Return table column metadata."""
@@ -269,6 +286,7 @@ class StructuredDataEngine:
             "row_count": len(records),
             "columns": list(df.columns),
             "data": records,
+            "provenance": dict(self.provenance),
         }
 
 

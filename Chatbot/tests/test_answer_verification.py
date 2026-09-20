@@ -9,7 +9,8 @@ from src.capability_contracts import CapabilityRequest, VerificationResult
 from src.capability_handlers import GeneralHandler
 from src.capability_orchestrator import CapabilityOrchestrator
 from src.capability_registry import Capability, Intent
-from src.main import _ensure_structured_facts
+from src.main import _ensure_structured_facts, _format_structured_answer
+from src.provenance import structured_query_provenance
 from src.query_normalizer import normalize_query
 from tests.test_pipeline_routes import build_fake_pipeline
 
@@ -90,10 +91,20 @@ def test_unauthorized_chunk_cannot_make_rag_verification_pass():
 
 def test_sql_exact_value_passes_and_changed_or_extra_number_falls_back():
     pipeline = build_fake_pipeline()
+    provenance = structured_query_provenance()
     pipeline.structured_engine.execute_structured_query.return_value = {
-        "status": "success", "data": [{"total_dengue": 289, "ward_id": 12}],
+        "status": "success",
+        "data": [{"total_dengue": 289, "ward_id": 12}],
+        "provenance": provenance,
     }
-    pipeline.llm.generate.return_value = _model_response("Ward 12 has 289 dengue cases.")
+    normalized = normalize_query("total dengue cases in ward 12")
+    exact_answer = _format_structured_answer(
+        [{"total_dengue": 289, "ward_id": 12}],
+        normalized,
+        "total dengue cases in ward 12",
+        provenance,
+    )
+    pipeline.llm.generate.return_value = _model_response(exact_answer)
     exact = pipeline.answer("total dengue cases in ward 12")
     assert exact["metadata"]["verification_result"] == VerificationResult.VERIFIED.value
     assert pipeline.llm.generate.call_count == 1
@@ -105,7 +116,9 @@ def test_sql_exact_value_passes_and_changed_or_extra_number_falls_back():
     ):
         pipeline = build_fake_pipeline()
         pipeline.structured_engine.execute_structured_query.return_value = {
-            "status": "success", "data": [{"total_dengue": 289, "ward_id": 12}],
+            "status": "success",
+            "data": [{"total_dengue": 289, "ward_id": 12}],
+            "provenance": provenance,
         }
         pipeline.llm.generate.return_value = _model_response(prose)
         result = pipeline.answer("total dengue cases in ward 12")
@@ -130,17 +143,25 @@ def test_sql_changed_zone_and_status_are_rejected():
 
 def test_hybrid_bad_guidance_drops_only_guidance_and_keeps_db_fact():
     pipeline = build_fake_pipeline()
+    provenance = structured_query_provenance()
+    records = [{"ward_id": 5, "ward_name": "Ward 5", "zone": "Satpur", "total_dengue": 42}]
     pipeline.structured_engine.execute_structured_query.return_value = {
         "status": "success",
-        "data": [{"ward_id": 5, "ward_name": "Ward 5", "zone": "Satpur", "total_dengue": 42}],
+        "data": records,
+        "provenance": provenance,
     }
+    question = "Which ward has the highest dengue cases and what prevention measures are recommended?"
+    deterministic = _format_structured_answer(
+        records,
+        normalize_query(question),
+        question,
+        provenance,
+    )
     pipeline.llm.generate.return_value = _model_response(
-        "Ward 5 in Satpur has 42 dengue cases. Apply kerosene every day."
+        f"{deterministic}\n\nApply kerosene every day."
     )
 
-    result = pipeline.answer(
-        "Which ward has the highest dengue cases and what prevention measures are recommended?"
-    )
+    result = pipeline.answer(question)
 
     assert "42" in result["answer"]
     assert "kerosene" not in result["answer"]
