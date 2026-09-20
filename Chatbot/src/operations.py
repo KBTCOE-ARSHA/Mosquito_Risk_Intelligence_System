@@ -7,6 +7,7 @@ data in ``hotspots.db``.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -78,6 +79,10 @@ class CandidateAuthorityError(CandidateError):
     """
 
 
+class CandidatePromotionConflictError(CandidateConflictError):
+    """Raised when promotion is duplicate, stale, or not currently eligible."""
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -126,6 +131,29 @@ def init_operations_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_candidate_events_candidate_id "
             "ON candidate_events(candidate_id, event_id)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS operational_hotspots (
+                hotspot_id TEXT PRIMARY KEY,
+                candidate_id TEXT NOT NULL UNIQUE,
+                source_report_id TEXT NOT NULL,
+                decision TEXT NOT NULL CHECK(decision = 'promoted'),
+                promotion_reason TEXT NOT NULL,
+                candidate_decision_reason TEXT,
+                promoted_by TEXT NOT NULL,
+                promoted_at TEXT NOT NULL,
+                latitude REAL,
+                longitude REAL,
+                location_accuracy REAL,
+                data_classification TEXT NOT NULL CHECK(data_classification = 'authoritative'),
+                FOREIGN KEY(candidate_id) REFERENCES hotspot_candidates(candidate_id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_operational_hotspots_source_report "
+            "ON operational_hotspots(source_report_id)"
         )
 
 
@@ -225,6 +253,33 @@ def get_source_report_gis_data(source_report_id: str) -> Optional[Dict[str, Any]
     if not row:
         return None
     return dict(row)
+
+
+def _validated_source_coordinates(source: Dict[str, Any]) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """Return only a complete, finite WGS84 pair already present on the source report."""
+    latitude = source.get("latitude")
+    longitude = source.get("longitude")
+    if (
+        isinstance(latitude, bool)
+        or isinstance(longitude, bool)
+        or not isinstance(latitude, (int, float))
+        or not isinstance(longitude, (int, float))
+        or not math.isfinite(latitude)
+        or not math.isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+    ):
+        return None, None, None
+
+    accuracy = source.get("location_accuracy")
+    if (
+        isinstance(accuracy, bool)
+        or not isinstance(accuracy, (int, float))
+        or not math.isfinite(accuracy)
+        or not 0 <= accuracy <= 100000
+    ):
+        accuracy = None
+    return float(latitude), float(longitude), float(accuracy) if accuracy is not None else None
 
 
 def _require_eligible_source(source_report_id: str) -> None:
@@ -389,6 +444,136 @@ def list_candidate_events(candidate_id: str) -> List[Dict[str, Any]]:
             (candidate_id,),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def get_operational_hotspot_for_candidate(candidate_id: str) -> Optional[Dict[str, Any]]:
+    """Return the persisted authoritative record for a candidate, if promoted."""
+    init_operations_db()
+    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT * FROM operational_hotspots WHERE candidate_id = ?", (candidate_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    hotspot = dict(row)
+    hotspot["reason"] = hotspot["promotion_reason"]
+    return hotspot
+
+
+def promote_candidate(
+    candidate_id: str,
+    promotion_reason: str,
+    *,
+    promoted_by: str,
+    actor_type: str,
+    expected_status: str = ACCEPTED,
+    hotspot_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Explicitly promote one accepted candidate into a separate authoritative record.
+
+    The candidate remains ``accepted``; promotion is a distinct, append-only human
+    action. Candidate state, source-report eligibility, and duplicate protection are
+    all rechecked immediately before the insert. The public/demo hotspot database is
+    never opened by this workflow.
+    """
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise CandidateAuthorityError("Hotspot promotion requires a human staff actor.")
+    if not isinstance(promoted_by, str) or not promoted_by.strip():
+        raise CandidateAuthorityError("Hotspot promotion requires an attributable actor identity.")
+
+    reason = promotion_reason.strip()
+    if not reason:
+        raise CandidateError("Hotspot promotion reason is required.")
+    if len(reason) > 2000:
+        raise CandidateError("Hotspot promotion reason must be 2000 characters or fewer.")
+    if expected_status not in ALLOWED_CANDIDATE_STATUSES:
+        raise CandidateError("Invalid expected hotspot candidate status.")
+
+    init_operations_db()
+    promoted_at = _utc_now()
+    hotspot_id = hotspot_id or f"ophs_{uuid.uuid4().hex}"
+    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("BEGIN IMMEDIATE")
+        candidate = conn.execute(
+            "SELECT * FROM hotspot_candidates WHERE candidate_id = ?", (candidate_id,)
+        ).fetchone()
+        if candidate is None:
+            raise CandidateNotFoundError("Hotspot candidate not found.")
+
+        current_status = candidate["status"]
+        if current_status != expected_status:
+            raise CandidatePromotionConflictError(
+                f"Candidate is now '{current_status}', not '{expected_status}'; reload before promoting."
+            )
+        if current_status != ACCEPTED:
+            raise CandidatePromotionConflictError(
+                "Only an accepted hotspot candidate can be promoted."
+            )
+
+        if conn.execute(
+            "SELECT 1 FROM operational_hotspots WHERE candidate_id = ?", (candidate_id,)
+        ).fetchone():
+            raise CandidatePromotionConflictError(
+                "This hotspot candidate has already been promoted."
+            )
+
+        # Re-read the canonical report at promotion time. A candidate's historical
+        # acceptance is insufficient if its source was later rejected or removed.
+        source = get_source_report_gis_data(candidate["source_report_id"])
+        if source is None or source.get("status") != "verified":
+            raise CandidatePromotionConflictError(
+                "Candidate source report must currently be human-verified."
+            )
+        latitude, longitude, location_accuracy = _validated_source_coordinates(source)
+
+        try:
+            conn.execute(
+                """
+                INSERT INTO operational_hotspots (
+                    hotspot_id, candidate_id, source_report_id, decision,
+                    promotion_reason, candidate_decision_reason, promoted_by,
+                    promoted_at, latitude, longitude, location_accuracy,
+                    data_classification
+                ) VALUES (?, ?, ?, 'promoted', ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    hotspot_id,
+                    candidate_id,
+                    candidate["source_report_id"],
+                    reason,
+                    candidate["review_reason"],
+                    promoted_by,
+                    promoted_at,
+                    latitude,
+                    longitude,
+                    location_accuracy,
+                    DataClassification.AUTHORITATIVE.value,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise CandidatePromotionConflictError(
+                "This hotspot candidate has already been promoted."
+            ) from exc
+
+        _record_event(
+            conn,
+            candidate_id=candidate_id,
+            event_type="candidate_promoted",
+            previous_status=ACCEPTED,
+            new_status=ACCEPTED,
+            actor_id=promoted_by,
+            reason=reason,
+            timestamp=promoted_at,
+        )
+        row = conn.execute(
+            "SELECT * FROM operational_hotspots WHERE hotspot_id = ?", (hotspot_id,)
+        ).fetchone()
+
+    hotspot = dict(row)
+    hotspot["reason"] = hotspot["promotion_reason"]
+    return hotspot
 
 
 def decide_candidate(
