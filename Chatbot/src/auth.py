@@ -94,6 +94,7 @@ class Permission(Enum):
 
     # ── Admin capabilities ──
     REVIEW_HOTSPOT_CANDIDATE = "review_hotspot_candidate"
+    PROMOTE_HOTSPOT_CANDIDATE = "promote_hotspot_candidate"
     MANAGE_REPORTS = "manage_reports"
     VIEW_SENSITIVE_DATA = "view_sensitive_data"
     MANAGE_USERS = "manage_users"
@@ -132,6 +133,7 @@ _FIELD_WORKER_PERMISSIONS: Set[Permission] = _COMMUNITY_PERMISSIONS | {
 
 _ADMIN_PERMISSIONS: Set[Permission] = _FIELD_WORKER_PERMISSIONS | {
     Permission.REVIEW_HOTSPOT_CANDIDATE,
+    Permission.PROMOTE_HOTSPOT_CANDIDATE,
     Permission.MANAGE_REPORTS,
     Permission.VIEW_SENSITIVE_DATA,
     Permission.MANAGE_USERS,

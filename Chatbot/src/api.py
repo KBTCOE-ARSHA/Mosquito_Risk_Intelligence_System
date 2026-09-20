@@ -64,6 +64,7 @@ from src.operations import (
     CandidateConflictError,
     CandidateError,
     CandidateNotFoundError,
+    CandidatePromotionConflictError,
     CandidateSourceIneligibleError,
     candidates_by_source_report,
     create_candidate,
@@ -72,6 +73,7 @@ from src.operations import (
     list_candidate_events,
     list_candidates,
     list_candidates_gis,
+    promote_candidate,
     source_report_status,
     source_report_zone,
 )
@@ -396,6 +398,7 @@ def _require_candidate_permission(
         Permission.VIEW_HOTSPOT_CANDIDATES: PolicyAction.READ_HOTSPOT_CANDIDATE,
         Permission.CREATE_HOTSPOT_CANDIDATE: PolicyAction.CREATE_HOTSPOT_CANDIDATE,
         Permission.REVIEW_HOTSPOT_CANDIDATE: PolicyAction.REVIEW_HOTSPOT_CANDIDATE,
+        Permission.PROMOTE_HOTSPOT_CANDIDATE: PolicyAction.PROMOTE_HOTSPOT_CANDIDATE,
     }
     action = action_map.get(permission, PolicyAction.READ_HOTSPOT_CANDIDATE)
     decision = policy.evaluate_resource(user, action)
@@ -427,6 +430,13 @@ def require_candidate_review(
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     return _require_candidate_permission(Permission.REVIEW_HOTSPOT_CANDIDATE, authorization, legacy_token)
+
+
+def require_candidate_promotion(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_candidate_permission(Permission.PROMOTE_HOTSPOT_CANDIDATE, authorization, legacy_token)
 
 
 def require_operational_gis(
@@ -748,6 +758,14 @@ class HotspotCandidateDecision(BaseModel):
     review_reason: str = Field(..., min_length=1, max_length=2000)
 
 
+class HotspotCandidatePromotion(BaseModel):
+    promotion_reason: str = Field(..., min_length=1, max_length=2000)
+    expected_status: Literal["accepted", "pending_operational_review", "rejected", "closed"] = Field(
+        "accepted",
+        description="Candidate state the officer reviewed; stale requests are refused with 409.",
+    )
+
+
 @app.get("/reports/{report_id}/image")
 async def get_report_image(
     report_id: str,
@@ -892,7 +910,11 @@ def _candidate_for_authorized_user(
         resource_type=ResourceType.HOTSPOT_CANDIDATE,
         resource_id=candidate_id,
         zone=source_zone,
-        classification=DataClassification.OPERATIONAL,
+        classification=(
+            DataClassification.AUTHORITATIVE
+            if action == PolicyAction.PROMOTE_HOTSPOT_CANDIDATE
+            else DataClassification.OPERATIONAL
+        ),
         source_status=current_source_status,
     )
     decision = get_policy_engine().evaluate_resource(user, action, target)
@@ -1064,6 +1086,32 @@ async def decide_hotspot_candidate(
         policy_decision=decision,
     )
     return candidate
+
+
+@app.post("/hotspot-candidates/{candidate_id}/promote", status_code=201)
+async def promote_hotspot_candidate(
+    candidate_id: str,
+    request: HotspotCandidatePromotion,
+    user: UserContext = Depends(require_candidate_promotion),
+) -> Dict[str, Any]:
+    """Explicitly create an authoritative operational hotspot from an accepted candidate."""
+    _candidate_for_authorized_user(
+        candidate_id, user, PolicyAction.PROMOTE_HOTSPOT_CANDIDATE
+    )
+    try:
+        return promote_candidate(
+            candidate_id,
+            request.promotion_reason,
+            promoted_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_status=request.expected_status,
+        )
+    except CandidateNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
+    except CandidatePromotionConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/hotspot-candidates/{candidate_id}/events")

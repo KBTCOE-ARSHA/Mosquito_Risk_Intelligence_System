@@ -63,6 +63,7 @@ class PolicyAction(Enum):
     READ_HOTSPOT_CANDIDATE = "read_hotspot_candidate"
     CREATE_HOTSPOT_CANDIDATE = "create_hotspot_candidate"
     REVIEW_HOTSPOT_CANDIDATE = "review_hotspot_candidate"
+    PROMOTE_HOTSPOT_CANDIDATE = "promote_hotspot_candidate"
     READ_CANDIDATE_EVENTS = "read_candidate_events"
 
     # Operational GIS
@@ -81,6 +82,7 @@ class ResourceType(Enum):
     REPORT_EVENT = "report_event"
     HOTSPOT_CANDIDATE = "hotspot_candidate"
     CANDIDATE_EVENT = "candidate_event"
+    OPERATIONAL_HOTSPOT = "operational_hotspot"
     OPERATIONAL_GIS = "operational_gis"
     OFFICIAL_HOTSPOTS = "official_hotspots"
 
@@ -212,6 +214,7 @@ ACTION_PERMISSION_REQUIREMENTS: Dict[PolicyAction, Tuple[Permission, ...]] = {
     PolicyAction.READ_HOTSPOT_CANDIDATE: (Permission.VIEW_HOTSPOT_CANDIDATES, Permission.VIEW_REPORTS),
     PolicyAction.CREATE_HOTSPOT_CANDIDATE: (Permission.CREATE_HOTSPOT_CANDIDATE, Permission.VIEW_REPORTS),
     PolicyAction.REVIEW_HOTSPOT_CANDIDATE: (Permission.REVIEW_HOTSPOT_CANDIDATE, Permission.VIEW_REPORTS),
+    PolicyAction.PROMOTE_HOTSPOT_CANDIDATE: (Permission.PROMOTE_HOTSPOT_CANDIDATE, Permission.VIEW_REPORTS),
     PolicyAction.READ_CANDIDATE_EVENTS: (Permission.VIEW_HOTSPOT_CANDIDATES, Permission.VIEW_REPORTS),
     PolicyAction.READ_OPERATIONAL_GIS: (Permission.VIEW_OPERATIONAL_GIS, Permission.VIEW_REPORTS),
 }
@@ -229,6 +232,7 @@ ACTION_MIN_CLASSIFICATION: Dict[PolicyAction, DataClassification] = {
     PolicyAction.READ_HOTSPOT_CANDIDATE: DataClassification.OPERATIONAL,
     PolicyAction.CREATE_HOTSPOT_CANDIDATE: DataClassification.OPERATIONAL,
     PolicyAction.REVIEW_HOTSPOT_CANDIDATE: DataClassification.OPERATIONAL,
+    PolicyAction.PROMOTE_HOTSPOT_CANDIDATE: DataClassification.AUTHORITATIVE,
     PolicyAction.READ_CANDIDATE_EVENTS: DataClassification.OPERATIONAL,
     PolicyAction.READ_OPERATIONAL_GIS: DataClassification.OPERATIONAL,
 }
@@ -238,6 +242,7 @@ HUMAN_AUTHORITY_ACTIONS: Set[PolicyAction] = {
     PolicyAction.VERIFY_REPORT,
     PolicyAction.CREATE_HOTSPOT_CANDIDATE,
     PolicyAction.REVIEW_HOTSPOT_CANDIDATE,
+    PolicyAction.PROMOTE_HOTSPOT_CANDIDATE,
 }
 
 # Workflow-only capabilities (explicitly blocked from conversational /ask pipeline)
