@@ -14,6 +14,7 @@ Steps explained for beginners:
 """
 
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -23,13 +24,17 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 import uuid
 
+# Support the documented ``python src/ingest.py`` entry point.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.corpus_metadata import govern_documents_for_index
 
 # Load environment configuration
 load_dotenv()
 
 # Configuration paths
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _raw_env = os.getenv("RAW_DOCS_DIR")
 if _raw_env:
     _p = Path(_raw_env)
