@@ -284,18 +284,26 @@ def test_audit_attribution_validation(community_user, field_worker_user):
 def test_document_retrieval_policy_evaluation(policy_engine, community_user, admin_user):
     # Public document
     public_doc = {
+        "document_id": "public",
+        "version_id": "1",
         "classification": "public",
         "allowed_roles": ["community", "field_worker", "admin"],
         "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
     }
     dec_pub = policy_engine.evaluate_document(community_user, public_doc)
     assert dec_pub.is_allowed
 
     # Sensitive internal SOP document
     sensitive_doc = {
+        "document_id": "sensitive",
+        "version_id": "1",
         "classification": "sensitive",
         "allowed_roles": ["admin"],
         "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
     }
     dec_anon = policy_engine.evaluate_document(community_user, sensitive_doc)
     assert not dec_anon.is_allowed

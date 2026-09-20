@@ -42,6 +42,11 @@ def build_fake_pipeline() -> main_mod.RAGPipeline:
             "doc_name": "who_guidelines.pdf",
             "classification": "public",
             "allowed_roles": "community,field_worker,admin",
+            "document_id": "who-guidelines",
+            "version_id": "1",
+            "lifecycle_status": "active",
+            "indexing_status": "indexed",
+            "source_type": "reference_document",
         },
     )
 

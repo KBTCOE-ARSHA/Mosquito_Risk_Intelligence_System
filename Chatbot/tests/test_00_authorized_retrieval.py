@@ -18,6 +18,18 @@ from src.reports import init_reports_db
 
 client = TestClient(app)
 
+
+def _metadata(document_id, classification, role):
+    return {
+        "document_id": document_id,
+        "version_id": "1",
+        "classification": classification,
+        "allowed_roles": [role],
+        "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
+    }
+
 @pytest.fixture(autouse=True)
 def setup_test_db(tmp_path, monkeypatch):
     import src.reports
@@ -106,8 +118,8 @@ def test_hybrid_retriever_filters_results(monkeypatch):
 
     # Create dummy documents
     docs = [
-        Document(page_content="public info", metadata={"classification": "public", "allowed_roles": ["community"]}),
-        Document(page_content="secret info", metadata={"classification": "sensitive", "allowed_roles": ["admin"]}),
+        Document(page_content="public info", metadata=_metadata("public", "public", "community")),
+        Document(page_content="secret info", metadata=_metadata("secret", "sensitive", "admin")),
     ]
 
     # Mock the internal fusion to just return our docs
@@ -161,8 +173,8 @@ def test_llm_context_leak_prevention(monkeypatch):
     secret_marker = "SECRET_RESTRICTED_MARKER_123"
     
     docs = [
-        Document(page_content="This is public information.", metadata={"classification": "public", "allowed_roles": ["community"]}),
-        Document(page_content=f"This is sensitive. {secret_marker}", metadata={"classification": "sensitive", "allowed_roles": ["admin"]}),
+        Document(page_content="This is public information.", metadata=_metadata("public-leak", "public", "community")),
+        Document(page_content=f"This is sensitive. {secret_marker}", metadata=_metadata("secret-leak", "sensitive", "admin")),
     ]
 
     # Mock the internal hybrid search to return our docs

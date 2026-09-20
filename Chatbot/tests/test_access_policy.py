@@ -13,6 +13,20 @@ from src.access_policy import (
 from src.auth import ANONYMOUS_USER, DataClassification, Role, UserContext
 
 
+def governed_meta(document_id="doc", **overrides):
+    metadata = {
+        "document_id": document_id,
+        "version_id": "1",
+        "classification": "public",
+        "allowed_roles": ["community"],
+        "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
+    }
+    metadata.update(overrides)
+    return metadata
+
+
 @pytest.fixture
 def field_worker():
     return UserContext(
@@ -34,95 +48,55 @@ def admin_user():
 
 
 def test_anonymous_user_can_access_public_community_docs():
-    doc_meta = {
-        "document_id": "doc_1",
-        "classification": "public",
-        "allowed_roles": ["community"],
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_1")
     decision, reason = evaluate_access(ANONYMOUS_USER, doc_meta)
     assert decision == CorpusAccessDecision.ALLOW
     assert reason is None
 
 
 def test_anonymous_user_denied_operational_doc():
-    doc_meta = {
-        "document_id": "doc_2",
-        "classification": "operational",
-        "allowed_roles": ["community"],  # Even if role allows, classification denies
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_2", classification="operational")
     decision, reason = evaluate_access(ANONYMOUS_USER, doc_meta)
     assert decision == CorpusAccessDecision.DENY
     assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
 
 
 def test_field_worker_can_access_operational_doc(field_worker):
-    doc_meta = {
-        "document_id": "doc_3",
-        "classification": "operational",
-        "allowed_roles": ["field_worker"],
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_3", classification="operational", allowed_roles=["field_worker"])
     decision, reason = evaluate_access(field_worker, doc_meta)
     assert decision == CorpusAccessDecision.ALLOW
 
 
 def test_field_worker_denied_admin_doc(field_worker):
-    doc_meta = {
-        "document_id": "doc_4",
-        "classification": "operational",
-        "allowed_roles": ["admin"],  # Field worker not in allowed roles
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_4", classification="operational", allowed_roles=["admin"])
     decision, reason = evaluate_access(field_worker, doc_meta)
     assert decision == CorpusAccessDecision.DENY
     assert reason == DenyReason.ROLE_NOT_ALLOWED
 
 
 def test_admin_can_access_everything_below(admin_user):
-    doc_meta = {
-        "document_id": "doc_5",
-        "classification": "operational",
-        "allowed_roles": ["field_worker"],  # Admin inherits field_worker access
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_5", classification="operational", allowed_roles=["field_worker"])
     decision, reason = evaluate_access(admin_user, doc_meta)
     assert decision == CorpusAccessDecision.ALLOW
 
 
 def test_missing_metadata_denied_by_default(field_worker):
-    doc_meta = {
-        "document_id": "doc_6",
-        # Missing classification
-        "allowed_roles": ["field_worker"],
-    }
-    # GovernedDocument.from_legacy_metadata() will treat missing metadata
-    # as legacy, falling back to UNKNOWN which fails classification checks.
+    doc_meta = governed_meta("doc_6", allowed_roles=["field_worker"])
+    del doc_meta["classification"]
     decision, reason = evaluate_access(field_worker, doc_meta)
     assert decision == CorpusAccessDecision.DENY
-    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
+    assert reason == DenyReason.MISSING_POLICY_METADATA
 
 
 def test_explicit_empty_roles_denied(admin_user):
-    doc_meta = {
-        "document_id": "doc_7",
-        "classification": "public",
-        "allowed_roles": [],  # Explicitly empty roles
-        "lifecycle_status": "active",
-    }
+    doc_meta = governed_meta("doc_7", allowed_roles=[])
     decision, reason = evaluate_access(admin_user, doc_meta)
     assert decision == CorpusAccessDecision.DENY
     assert reason == DenyReason.MISSING_POLICY_METADATA
 
 
 def test_inactive_document_denied(admin_user):
-    doc_meta = {
-        "document_id": "doc_8",
-        "classification": "public",
-        "allowed_roles": ["community"],
-        "lifecycle_status": "deprecated",
-    }
+    doc_meta = governed_meta("doc_8", lifecycle_status="deprecated")
     decision, reason = evaluate_access(admin_user, doc_meta)
     assert decision == CorpusAccessDecision.DENY
     assert reason == DenyReason.INACTIVE_DOCUMENT
@@ -136,23 +110,23 @@ def test_legacy_document_treated_as_unknown_and_denied(admin_user):
     }
     decision, reason = evaluate_access(admin_user, doc_meta)
     assert decision == CorpusAccessDecision.DENY
-    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
+    assert reason == DenyReason.MISSING_POLICY_METADATA
 
     # Anonymous user should also be denied
     decision, reason = evaluate_access(ANONYMOUS_USER, doc_meta)
     assert decision == CorpusAccessDecision.DENY
-    assert reason == DenyReason.INSUFFICIENT_CLASSIFICATION
+    assert reason == DenyReason.MISSING_POLICY_METADATA
 
 
 def test_filter_authorized_documents(field_worker):
     from langchain_core.documents import Document
 
     docs = [
-        Document(page_content="public doc", metadata={"classification": "public", "allowed_roles": ["community"]}),
-        Document(page_content="op doc", metadata={"classification": "operational", "allowed_roles": ["field_worker"]}),
-        Document(page_content="admin doc", metadata={"classification": "sensitive", "allowed_roles": ["admin"]}),
+        Document(page_content="public doc", metadata=governed_meta("public")),
+        Document(page_content="op doc", metadata=governed_meta("op", classification="operational", allowed_roles=["field_worker"])),
+        Document(page_content="admin doc", metadata=governed_meta("admin", classification="sensitive", allowed_roles=["admin"])),
         Document(page_content="legacy doc", metadata={"source": "legacy.pdf"}),
-        Document(page_content="deprecated", metadata={"classification": "public", "allowed_roles": ["community"], "lifecycle_status": "deprecated"}),
+        Document(page_content="deprecated", metadata=governed_meta("deprecated", lifecycle_status="deprecated")),
     ]
 
     filtered = filter_authorized_documents(field_worker, docs)

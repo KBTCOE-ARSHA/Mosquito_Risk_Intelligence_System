@@ -16,8 +16,7 @@ The evaluator is independent of:
 Design invariants:
 1. Authorization occurs server-side before documents enter the reranker or LLM.
 2. Missing or ambiguous metadata → DENY (UNKNOWN ≠ PUBLIC).
-3. Legacy documents are handled via GovernedDocument.from_legacy_metadata()
-   which explicitly marks current corpus as PUBLIC/community.
+3. Legacy or partially governed chunks are denied until they are re-ingested.
 4. Operational scope (scope_zones) is NOT applied to corpus documents —
    knowledge corpus authorization and operational resource scope are separate.
 """
@@ -29,12 +28,14 @@ from enum import Enum
 from typing import Optional, Tuple
 
 from src.auth import (
-    ANONYMOUS_USER,
-    DataClassification,
     Role,
     UserContext,
 )
-from src.corpus_metadata import GovernedDocument
+from src.corpus_metadata import (
+    DocumentLifecycleStatus,
+    GovernedDocument,
+    IndexingStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,53 +56,20 @@ class DenyReason(Enum):
     ROLE_NOT_ALLOWED = "role_not_allowed"
     MISSING_POLICY_METADATA = "missing_policy_metadata"
     INACTIVE_DOCUMENT = "inactive_document"
+    INDEX_NOT_READY = "index_not_ready"
     MISSING_USER_CONTEXT = "missing_user_context"
 
 
-def _resolve_governed_metadata(doc_metadata: dict) -> GovernedDocument:
-    """Resolve a chunk's flat metadata dict into a GovernedDocument.
+def _resolve_governed_metadata(doc_metadata: dict) -> Optional[GovernedDocument]:
+    """Strictly resolve a vector chunk's complete governance contract.
 
-    If the metadata contains governance fields (``classification``,
-    ``allowed_roles``), they are used directly.  Otherwise the chunk is
-    treated as a legacy document via ``from_legacy_metadata()``.
+    Retrieval never invents defaults. Missing, partial, invalid, UNKNOWN, or
+    legacy metadata returns ``None`` and is denied by the caller.
     """
-    has_classification = "classification" in doc_metadata
-    has_allowed_roles = "allowed_roles" in doc_metadata
-
-    if has_classification and has_allowed_roles:
-        # Governed document — parse the flat index metadata
-        try:
-            classification = DataClassification(doc_metadata["classification"])
-        except (ValueError, KeyError):
-            # Unrecognized classification → treat as missing
-            return None  # type: ignore[return-value]
-
-        raw_roles = doc_metadata["allowed_roles"]
-        if isinstance(raw_roles, str):
-            allowed_roles = [r.strip() for r in raw_roles.split(",") if r.strip()]
-        elif isinstance(raw_roles, (list, tuple)):
-            allowed_roles = list(raw_roles)
-        else:
-            allowed_roles = []
-
-        from src.corpus_metadata import AccessPolicy, DocumentLifecycleStatus
-        lifecycle_str = doc_metadata.get("lifecycle_status", "active")
-        try:
-            lifecycle = DocumentLifecycleStatus(lifecycle_str)
-        except (ValueError, KeyError):
-            lifecycle = DocumentLifecycleStatus.ACTIVE
-
-        return GovernedDocument(
-            document_id=doc_metadata.get("document_id", "unknown"),
-            title=doc_metadata.get("title", "unknown"),
-            source=doc_metadata.get("source", "unknown"),
-            classification=classification,
-            access_policy=AccessPolicy(allowed_roles=allowed_roles),
-            lifecycle_status=lifecycle,
-        )
-
-    # Legacy document — no governance metadata present
-    return GovernedDocument.from_legacy_metadata(doc_metadata)
+    try:
+        return GovernedDocument.from_index_metadata(doc_metadata)
+    except (TypeError, ValueError):
+        return None
 
 
 def evaluate_access(
@@ -143,14 +111,22 @@ def evaluate_access(
         return CorpusAccessDecision.DENY, DenyReason.MISSING_POLICY_METADATA
 
     # 1. Lifecycle check — only ACTIVE documents are retrievable
-    from src.corpus_metadata import DocumentLifecycleStatus
-    if governed.lifecycle_status == DocumentLifecycleStatus.DEPRECATED:
+    if governed.lifecycle_status is not DocumentLifecycleStatus.ACTIVE:
         logger.debug(
             "DENY: inactive_document %s (status=%s)",
             governed.document_id,
             governed.lifecycle_status.value,
         )
         return CorpusAccessDecision.DENY, DenyReason.INACTIVE_DOCUMENT
+
+    # Only chunks confirmed present in the active index may be retrieved.
+    if governed.indexing_status is not IndexingStatus.INDEXED:
+        logger.debug(
+            "DENY: index_not_ready %s (status=%s)",
+            governed.document_id,
+            governed.indexing_status.value,
+        )
+        return CorpusAccessDecision.DENY, DenyReason.INDEX_NOT_READY
 
     # 2. Classification check — does the user's role allow this sensitivity?
     if not user.can_access_classification(governed.classification):

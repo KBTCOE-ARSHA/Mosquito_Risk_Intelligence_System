@@ -137,7 +137,12 @@ def test_policy_engine_ownership_and_boundaries():
     # Document check
     doc_dec = engine.evaluate_document(
         user,
-        {"classification": "public", "allowed_roles": ["field_worker"], "lifecycle_status": "active"},
+        {
+            "document_id": "field-doc", "version_id": "1",
+            "classification": "public", "allowed_roles": ["field_worker"],
+            "lifecycle_status": "active", "indexing_status": "indexed",
+            "source_type": "reference_document",
+        },
     )
     assert doc_dec.is_allowed
 
@@ -158,9 +163,13 @@ def test_defense_in_depth_rag_capability_allowed_but_restricted_doc_denied():
 
     # Restricted document denied
     sensitive_doc = {
+        "document_id": "sensitive-doc",
+        "version_id": "1",
         "classification": "sensitive",
         "allowed_roles": ["admin"],
         "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
     }
     doc_dec = engine.evaluate_document(community, sensitive_doc)
     assert not doc_dec.is_allowed

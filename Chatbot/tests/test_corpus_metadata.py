@@ -50,8 +50,8 @@ def test_governed_document_from_legacy_metadata():
     assert doc.source_type == SourceType.REFERENCE_DOCUMENT
     assert doc.classification == DataClassification.UNKNOWN
     assert len(doc.access_policy.allowed_roles) == 0
-    assert doc.lifecycle_status == DocumentLifecycleStatus.ACTIVE
-    assert doc.indexing_status == IndexingStatus.INDEXED
+    assert doc.lifecycle_status == DocumentLifecycleStatus.UNKNOWN
+    assert doc.indexing_status == IndexingStatus.UNKNOWN
 
 def test_governed_document_serialization():
     doc = GovernedDocument(

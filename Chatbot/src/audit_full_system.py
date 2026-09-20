@@ -25,6 +25,7 @@ from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 from src.parent_child_retriever import ParentChildRetriever
 from src.reranker import CrossEncoderReranker
 from src.audit_baseline import parse_evaluation_questions, check_keyword_match, OOD_QUESTIONS, HARD_QUERIES
+from src.auth import ANONYMOUS_USER
 
 
 def run_full_system_evaluation():
@@ -76,7 +77,9 @@ def run_full_system_evaluation():
         top5_docs = [doc for doc, score in reranked_pairs]
         
         # Step C: Parent-Child Window Expansion
-        expanded_top5 = parent_child.expand_context(top5_docs, window_size=1)
+        expanded_top5 = parent_child.expand_context(
+            top5_docs, window_size=1, user_context=ANONYMOUS_USER
+        )
         
         query_latency = (time.time() - start_time) * 1000
         latencies.append(query_latency)

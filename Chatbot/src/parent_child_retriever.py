@@ -11,6 +11,9 @@ from typing import Iterable, List
 from pathlib import Path
 from langchain_core.documents import Document
 
+from src.access_policy import CorpusAccessDecision, evaluate_access
+from src.auth import UserContext
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -32,15 +35,27 @@ class ParentChildRetriever:
                 cid = meta["chunk_id"]
                 self._all_docs_by_id[cid] = doc
 
-    def expand_context(self, retrieved_docs: List[Document], window_size: int = 1) -> List[Document]:
+    def expand_context(
+        self,
+        retrieved_docs: List[Document],
+        window_size: int = 1,
+        *,
+        user_context: UserContext,
+    ) -> List[Document]:
         """
-        Given a list of retrieved documents, attaches adjacent sibling chunks [chunk_id-1, chunk_id, chunk_id+1]
-        if they belong to the same document.
+        Attach adjacent sibling chunks only after authorizing every seed and sibling.
+
+        Authorization before merging is essential: merged text inherits the seed
+        metadata, so post-merge filtering alone cannot detect a restricted sibling.
         """
         expanded = []
         seen_chunk_ids = set()
 
         for doc in retrieved_docs:
+            decision, _ = evaluate_access(user_context, doc.metadata or {})
+            if decision is not CorpusAccessDecision.ALLOW:
+                continue
+
             cid = doc.metadata.get("chunk_id")
             doc_name = doc.metadata.get("doc_name")
 
@@ -55,8 +70,15 @@ class ParentChildRetriever:
                 target_cid = cid + delta
                 if target_cid in self._all_docs_by_id:
                     cand = self._all_docs_by_id[target_cid]
-                    if cand.metadata.get("doc_name") == doc_name:
+                    sibling_decision, _ = evaluate_access(user_context, cand.metadata or {})
+                    if (
+                        cand.metadata.get("doc_name") == doc_name
+                        and sibling_decision is CorpusAccessDecision.ALLOW
+                    ):
                         window_chunks.append(cand)
+
+            if not window_chunks:
+                continue
 
             # Sort window chunks by chunk_id
             window_chunks.sort(key=lambda x: x.metadata.get("chunk_id", 0))

@@ -57,6 +57,7 @@ from src.vectorstore import get_vectorstore
 from src.prompt_builder import PromptBuilder
 from src.llm import OllamaLLM
 from src.answer_formatter import AnswerFormatter
+from src.auth import ANONYMOUS_USER
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 REPORTS_DIR.mkdir(exist_ok=True)
@@ -323,7 +324,11 @@ def run_evaluation():
         reranked_docs = [doc for doc, _ in reranked]
 
         # Stage 3: Parent-child expansion
-        expanded_docs = parent_child.expand_context(retrieved_docs=reranked_docs, window_size=1)
+        expanded_docs = parent_child.expand_context(
+            retrieved_docs=reranked_docs,
+            window_size=1,
+            user_context=ANONYMOUS_USER,
+        )
 
         # Stage 4: Build prompt
         prompt, prompt_meta = prompt_builder.build(question=question, chunks=expanded_docs)

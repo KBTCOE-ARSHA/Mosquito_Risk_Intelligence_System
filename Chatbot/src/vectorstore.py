@@ -23,6 +23,8 @@ from dotenv import load_dotenv
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
+from src.corpus_metadata import GovernedDocument
+
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +40,14 @@ PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
 # ── ChromaDB fallback paths (temporary, for migration) ──
 ENHANCED_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma_enhanced"
 BASE_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma"
+
+
+def _validated_vector_metadata(metadata: dict) -> dict:
+    """Return a flat, backend-safe copy of a complete governance contract."""
+    governed = GovernedDocument.from_index_metadata(dict(metadata or {}))
+    result = dict(metadata or {})
+    result.update(governed.to_index_metadata())
+    return result
 
 
 def _get_embedding_model():
@@ -97,7 +107,7 @@ class PineconeVectorStore:
         )
         docs = []
         for match in result.get("matches", []):
-            meta = match.get("metadata", {}) or {}
+            meta = dict(match.get("metadata", {}) or {})
             text = meta.pop("text", "")
             score = match.get("score", 0.0)  # cosine similarity (higher = better)
             distance = 1.0 - score  # convert to distance (lower = better)
@@ -120,7 +130,7 @@ class PineconeVectorStore:
                 fetched = self._index.fetch(ids=vector_ids)
                 vectors = fetched.get("vectors", {})
                 for vid, vec_data in vectors.items():
-                    meta = vec_data.get("metadata", {}) or {}
+                    meta = dict(vec_data.get("metadata", {}) or {})
                     text = meta.pop("text", "")
                     all_docs.append(Document(page_content=text, metadata=meta))
             # Pinecone SDK v5: pagination token is at result.pagination.next
@@ -141,7 +151,7 @@ class PineconeVectorStore:
         """Batch-upsert vectors with metadata."""
         vectors = []
         for i in range(len(ids)):
-            meta = (metadatas[i] or {}).copy()
+            meta = _validated_vector_metadata(metadatas[i])
             meta["text"] = texts[i]
             vectors.append({"id": ids[i], "values": embeddings[i], "metadata": meta})
         self._index.upsert(vectors=vectors)
@@ -202,6 +212,19 @@ class _ChromaBackendCompat:
         ):
             docs.append(Document(page_content=text, metadata=meta or {}))
         return docs
+
+    def upsert_from_documents(self, documents: List[Document], ids: Optional[List[str]] = None):
+        """Validate governed metadata before adding documents to Chroma."""
+        validated = [
+            Document(
+                page_content=doc.page_content,
+                metadata=_validated_vector_metadata(doc.metadata),
+            )
+            for doc in documents
+        ]
+        if ids is None:
+            ids = [f"doc_{i}" for i in range(len(validated))]
+        return self._store.add_documents(documents=validated, ids=ids)
 
     def count(self):
         collection = getattr(self._store, "_collection", None)

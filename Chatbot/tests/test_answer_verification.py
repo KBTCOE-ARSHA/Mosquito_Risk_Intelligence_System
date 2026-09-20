@@ -14,6 +14,19 @@ from src.query_normalizer import normalize_query
 from tests.test_pipeline_routes import build_fake_pipeline
 
 
+def _metadata(document_id, classification, role, source):
+    return {
+        "document_id": document_id,
+        "version_id": "1",
+        "classification": classification,
+        "allowed_roles": [role],
+        "lifecycle_status": "active",
+        "indexing_status": "indexed",
+        "source_type": "reference_document",
+        "source": source,
+    }
+
+
 def _model_response(text, *, success=True):
     return {
         "success": success,
@@ -55,11 +68,11 @@ def test_unauthorized_chunk_cannot_make_rag_verification_pass():
     pipeline = build_fake_pipeline()
     public = Document(
         page_content="Dengue is spread by Aedes mosquitoes.",
-        metadata={"classification": "public", "allowed_roles": ["community"], "source": "public.pdf"},
+        metadata=_metadata("public", "public", "community", "public.pdf"),
     )
     restricted = Document(
         page_content="Mumbai Ward 99 has 42 current cases.",
-        metadata={"classification": "sensitive", "allowed_roles": ["admin"], "source": "secret.pdf"},
+        metadata=_metadata("secret", "sensitive", "admin", "secret.pdf"),
     )
     pipeline.hybrid_retriever.search.return_value = [(public, 0.9, 0.1), (restricted, 0.8, 0.2)]
     pipeline.reranker.rerank.return_value = ([(public, 0.9), (restricted, 0.8)], 1.0)
