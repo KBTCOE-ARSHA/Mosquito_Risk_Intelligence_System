@@ -163,6 +163,8 @@ class Evidence:
         source_id: str = "hotspots.db",
         summary: Optional[str] = None,
         record_count: Optional[int] = None,
+        source_kind: SourceType = SourceType.SYNTHETIC_DEMO,
+        verification_status: VerificationStatus = VerificationStatus.SYNTHETIC,
     ) -> Evidence:
         """Create evidence for a structured SQL query result."""
         meta: Dict[str, Any] = {}
@@ -171,8 +173,8 @@ class Evidence:
         return cls(
             evidence_type=EvidenceType.STRUCTURED_QUERY_RESULT,
             source_id=source_id,
-            source_kind=SourceType.SYNTHETIC_DEMO,
-            verification_status=VerificationStatus.SYNTHETIC,
+            source_kind=source_kind,
+            verification_status=verification_status,
             classification=DataClassification.PUBLIC,
             summary=summary or "Structured surveillance query result",
             metadata=meta,

@@ -51,6 +51,10 @@ from src.cost_tracker import CostTracker
 from src.answer_formatter import AnswerFormatter
 from src.response_schema import UnifiedResponse, SourceEntry, ResponseMetadata
 from src.response_formatter import ResponseFormatter
+from src.provenance import (
+    SYNTHETIC_DEMO_ANSWER_NOTICE,
+    is_synthetic_structured_provenance,
+)
 from src.multilingual import (
     detect_language,
     translate_query_to_english,
@@ -989,7 +993,19 @@ def _row_entity_label(row: dict) -> str:
     return "Record"
 
 
-def _format_structured_answer(records: list[dict], norm_obj: Any, question: str) -> str | None:
+def _label_structured_answer(answer: str | None, provenance: Optional[dict]) -> str | None:
+    """Attach immutable server-authored provenance to deterministic SQL prose."""
+    if answer and provenance is not None and is_synthetic_structured_provenance(provenance):
+        return f"{SYNTHETIC_DEMO_ANSWER_NOTICE}\n\n{answer}"
+    return answer
+
+
+def _format_structured_answer(
+    records: list[dict],
+    norm_obj: Any,
+    question: str,
+    structured_provenance: Optional[dict] = None,
+) -> str | None:
     """
     Construct a deterministic, fact-complete answer string from DB records.
 
@@ -1023,14 +1039,19 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
             formatted_val = f"{value:,.2f}" if isinstance(value, float) and not value.is_integer() else f"{int(value):,}"
             parts.append(f"the {op_word} {_metric_display_name(col)} is **{formatted_val}**")
         if parts:
-            return f"In {scope_label}, {'; '.join(parts)}."
+            return _label_structured_answer(
+                f"In {scope_label}, {'; '.join(parts)}.", structured_provenance
+            )
 
     # ── COUNT(DISTINCT ward_id) ──
     if intent.operation == "count_wards" and len(records) == 1:
         row = records[0]
         count_val = row.get("ward_count")
         if count_val is not None:
-            return f"There are {int(count_val)} wards in {scope_label}."
+            return _label_structured_answer(
+                f"There are {int(count_val)} wards in {scope_label}.",
+                structured_provenance,
+            )
 
     # ── Ranking / Risk list ──
     if intent.operation in ("ranking", "risk_list") and records:
@@ -1054,7 +1075,9 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
             risk_label = f" [{risk} risk]" if risk else ""
             lines.append(f"{i}. {entity}{risk_label}: {_metric_display_name(metric_col)} = {formatted_val}")
         header = f"{'Top' if intent.ranking_direction == 'DESC' else 'Bottom'} {_metric_display_name(metric_col)} in {scope_label}:"
-        return f"{header}\n" + "\n".join(lines)
+        return _label_structured_answer(
+            f"{header}\n" + "\n".join(lines), structured_provenance
+        )
 
     # ── Comparison ──
     if intent.operation == "comparison" and records:
@@ -1073,7 +1096,10 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
                 formatted_val = f"{value:,.2f}" if isinstance(value, float) and not float(value).is_integer() else f"{int(value):,}" if isinstance(value, (int, float)) else str(value)
                 metrics_parts.append(f"{_metric_display_name(col)} = {formatted_val}")
             parts.append(f"{entity}: {', '.join(metrics_parts)}")
-        return "Comparison:\n" + "\n".join(f"- {p}" for p in parts)
+        return _label_structured_answer(
+            "Comparison:\n" + "\n".join(f"- {p}" for p in parts),
+            structured_provenance,
+        )
 
     # ── Trend: one row per period, already ordered chronologically by the SQL ──
     if intent.operation == "trend" and records:
@@ -1087,7 +1113,9 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
                 lines.append(f"{period}: {pairs}")
         if lines:
             header = f"{scope_label} by period ({len(lines)} periods recorded):"
-            return f"{header}\n{_bounded_record_lines(lines)}"
+            return _label_structured_answer(
+                f"{header}\n{_bounded_record_lines(lines)}", structured_provenance
+            )
 
     # ── Raw observation listing: no aggregation was requested, so none is applied ──
     if intent.operation == "raw" and records:
@@ -1103,7 +1131,9 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
         if lines:
             record_word = "record" if len(lines) == 1 else "records"
             header = f"{scope_label}: {len(lines)} matching survey {record_word}."
-            return f"{header}\n{_bounded_record_lines(lines)}"
+            return _label_structured_answer(
+                f"{header}\n{_bounded_record_lines(lines)}", structured_provenance
+            )
 
     return None
 
@@ -1185,6 +1215,7 @@ def _ensure_structured_facts(
     norm_obj: Any,
     *,
     strict_numeric_fidelity: bool = False,
+    structured_provenance: Optional[dict] = None,
 ) -> str:
     """
     Validate the LLM-generated answer contains all critical structured facts.
@@ -1199,6 +1230,21 @@ def _ensure_structured_facts(
     """
     if not deterministic_answer:
         return llm_answer
+
+    if structured_provenance is not None and is_synthetic_structured_provenance(structured_provenance):
+        # The exact server-authored notice is part of the structured fact contract.
+        # Missing, moved, or rewritten provenance falls back to deterministic prose.
+        if not (llm_answer or "").startswith(SYNTHETIC_DEMO_ANSWER_NOTICE):
+            return deterministic_answer
+        remainder = (llm_answer or "")[len(SYNTHETIC_DEMO_ANSWER_NOTICE):]
+        contradictory_authority = re.search(
+            r"\b(?:current|official)\b.{0,32}\bNMC\b|"
+            r"\bNMC\b.{0,32}\b(?:current|official|reports?|confirms?)\b",
+            remainder,
+            re.IGNORECASE,
+        )
+        if contradictory_authority:
+            return deterministic_answer
 
     try:
         intent = extract_structured_intent(norm_obj)
