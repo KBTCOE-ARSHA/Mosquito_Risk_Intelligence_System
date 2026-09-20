@@ -4,9 +4,9 @@ This document defines the foundational metadata model and validation rules for t
 
 ## 1. Objective
 
-A document existing on the server does not automatically mean that every user is allowed to retrieve it. This specification lays the groundwork for Authorization-Aware Retrieval (to be implemented in a subsequent phase) by ensuring every piece of information is properly labeled with identity, classification, and provenance.
+A document existing on the server does not automatically mean that every user is allowed to retrieve it. Active ingestion labels every chunk with identity, classification, lifecycle, indexing state, access roles, and provenance for retrieval-time authorization.
 
-**Important**: This metadata representation is decoupled from the current retrieval pipeline. The LLM is **never** the authorization layer.
+**Important**: The retrieval policy consumes this metadata before reranking and LLM context construction. The LLM is **never** the authorization layer.
 
 ## 2. Document Identity
 
@@ -72,15 +72,14 @@ The architecture ensures that metadata dictates retrieval policy prior to contex
 ```
 metadata -> access policy -> retrieval authorization
 ```
-**The LLM does NOT make access decisions.** Context is filtered at the retriever level based on user identity (to be implemented). 
+**The LLM does NOT make access decisions.** Context is filtered at the retriever level based on server-derived user identity.
 
 **Legacy Document Handling**:
 Existing vectors in the Pinecone/Chroma index may not possess governance metadata. 
-- The `GovernedDocument.from_legacy_metadata()` method safely interprets legacy Pinecone chunks.
-- Missing values are explicitly mapped:
-  - Missing ID is safely hashed from `doc_name`.
-  - Unclassified legacy knowledge is marked as `PUBLIC` with a `reference_document` source type, as the current repository exclusively contains WHO/NCVBDC public guidelines.
-  - This guarantees that legacy public data doesn't accidentally escalate, nor do we falsely claim it is `AUTHORITATIVE`.
+- Retrieval requires all seven governance fields and validates their controlled vocabularies.
+- Legacy, partial, malformed, or `UNKNOWN` metadata is denied rather than interpreted as public.
+- `GovernedDocument.from_legacy_metadata()` is available only for inspection/migration and produces non-retrievable `UNKNOWN` state.
+- Public legacy source material must be re-ingested by the governed ingestion pipeline before it is retrievable.
 
 ## 8. Pinecone / Vector Index Impact
 
@@ -99,4 +98,4 @@ Vector stores require flat dictionaries for metadata. The `GovernedDocument.to_i
   "governance_created_at": "2026-09-03T10:00:00Z"
 }
 ```
-Existing RAG behavior and pipeline retrieval (`hybrid_retriever.py`, `parent_child_retriever.py`) remains completely unchanged.
+Both Chroma and Pinecone preserve this flat contract. Parent/adjacent chunks are individually authorized before their text is merged, preventing metadata inheritance from bypassing policy.

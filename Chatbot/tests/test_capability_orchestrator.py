@@ -217,8 +217,18 @@ def test_rag_handler_preserves_document_authorization():
     from langchain_core.documents import Document
 
     mock_retriever = MagicMock()
-    doc_public = Document(page_content="Public prevention guidance", metadata={"classification": "public", "allowed_roles": ["community"]})
-    doc_sensitive = Document(page_content="SECRET_STAFF_RECORD", metadata={"classification": "sensitive", "allowed_roles": ["admin"]})
+    common = {
+        "version_id": "1", "lifecycle_status": "active",
+        "indexing_status": "indexed", "source_type": "reference_document",
+    }
+    doc_public = Document(
+        page_content="Public prevention guidance",
+        metadata={**common, "document_id": "public", "classification": "public", "allowed_roles": ["community"]},
+    )
+    doc_sensitive = Document(
+        page_content="SECRET_STAFF_RECORD",
+        metadata={**common, "document_id": "secret", "classification": "sensitive", "allowed_roles": ["admin"]},
+    )
 
     # Hybrid retriever returns candidates
     mock_retriever.search.return_value = [(doc_public, 0.9, 0.1), (doc_sensitive, 0.8, 0.2)]

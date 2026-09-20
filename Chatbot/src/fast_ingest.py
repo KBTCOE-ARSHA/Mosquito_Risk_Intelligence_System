@@ -16,6 +16,8 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 import uuid
 
+from src.corpus_metadata import govern_documents_for_index
+
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -160,7 +162,9 @@ def main():
     for idx, chunk in enumerate(chunks):
         chunk.metadata["chunk_id"] = idx
         chunk.metadata["parent_id"] = f"{chunk.metadata.get('doc_name')}_{chunk.metadata.get('page')}_{chunk.metadata.get('section')}"
-        
+
+    govern_documents_for_index(chunks)
+
     print(f"Generated {len(chunks)} section-aware chunks.", flush=True)
     
     embeddings = HuggingFaceEmbeddings(

@@ -43,13 +43,23 @@ SENSITIVE_TEXT = "mosquito breeding sensitive outbreak memo"
 
 
 def _governed_documents():
+    def metadata(document_id, classification, role):
+        return {
+            "document_id": document_id,
+            "version_id": "1",
+            "classification": classification,
+            "allowed_roles": [role],
+            "lifecycle_status": "active",
+            "indexing_status": "indexed",
+            "source_type": "reference_document",
+        }
     return [
         Document(page_content=PUBLIC_TEXT,
-                 metadata={"document_id": "pub", "classification": "public", "allowed_roles": ["community"]}),
+                 metadata=metadata("pub", "public", "community")),
         Document(page_content=OPERATIONAL_TEXT,
-                 metadata={"document_id": "ops", "classification": "operational", "allowed_roles": ["field_worker"]}),
+                 metadata=metadata("ops", "operational", "field_worker")),
         Document(page_content=SENSITIVE_TEXT,
-                 metadata={"document_id": "sec", "classification": "sensitive", "allowed_roles": ["admin"]}),
+                 metadata=metadata("sec", "sensitive", "admin")),
     ]
 
 

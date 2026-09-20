@@ -22,6 +22,8 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 import uuid
 
+from src.corpus_metadata import govern_documents_for_index
+
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -178,13 +180,15 @@ def section_aware_chunking(documents):
     for idx, chunk in enumerate(chunks):
         chunk.metadata["chunk_id"] = idx
         chunk.metadata["parent_id"] = f"{chunk.metadata.get('doc_name')}_{chunk.metadata.get('page')}_{chunk.metadata.get('section')}"
-        
+
+    govern_documents_for_index(chunks)
     print(f"Total section-aware chunks generated: {len(chunks)}", flush=True)
     return chunks
 
 
 def build_enhanced_vectorstore(chunks, persist_dir: str):
     """Embeds and persists chunks. Uses Pinecone if PINECONE_API_KEY is set, else ChromaDB."""
+    govern_documents_for_index(chunks)
     print(f"Initializing embedding model '{EMBEDDING_MODEL_NAME}' on CPU...", flush=True)
     embeddings = HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL_NAME,
