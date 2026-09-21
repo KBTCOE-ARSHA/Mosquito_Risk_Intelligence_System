@@ -74,7 +74,6 @@ from src.operations import (
     list_candidates,
     list_operational_hotspots,
     promote_candidate,
-    public_operational_hotspot_view,
     source_report_status,
     source_report_zone,
 )
@@ -1203,24 +1202,25 @@ async def get_operational_hotspots_gis(
 
 
 @app.get("/public/operational-hotspots/gis")
-async def get_public_operational_hotspots_gis(
-    limit: int = Query(100, ge=1, le=500, description="Maximum number of public-safe hotspot records"),
-) -> Dict[str, Any]:
-    """Public-safe projection of explicitly promoted operational hotspots.
+async def get_public_operational_hotspots_gis() -> Dict[str, Any]:
+    """Return no operational records until explicit publication governance exists.
 
-    The allowlist deliberately excludes candidate/report identifiers, staff actors,
-    decision reasons, accuracy, zones, protected report fields, and workflow state.
+    Promotion establishes an authoritative *operational* hotspot only. It is not a
+    publication decision. The current schema has no public-visibility state or
+    separately audited publication action, so this boundary fails closed without
+    reading or projecting operational_hotspots at all.
     """
-    hotspots = [
-        public_operational_hotspot_view(item)
-        for item in list_operational_hotspots(limit=limit, include_scope_zone=False)
-    ]
     return {
-        "hotspots": hotspots,
-        "count": len(hotspots),
-        "mapped_count": sum(1 for item in hotspots if item.get("has_coordinates")),
-        "unmapped_count": sum(1 for item in hotspots if not item.get("has_coordinates")),
+        "hotspots": [],
+        "count": 0,
+        "mapped_count": 0,
+        "unmapped_count": 0,
         "source": "operational_hotspots_public",
+        "publication_status": "not_configured",
+        "detail": (
+            "Operational hotspot promotion does not publish records to public GIS. "
+            "A separate explicit publication decision is required."
+        ),
     }
 
 

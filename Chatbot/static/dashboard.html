@@ -572,9 +572,26 @@
       }
 
       if (activeToken) {
-        if (tab === "reports") loadReports();
-        else if (tab === "candidates") loadCandidates();
-        else if (tab === "gis") loadGisData();
+        if (tab === "reports") return loadReports();
+        if (tab === "candidates") return loadCandidates();
+        if (tab === "gis") return loadGisData();
+      }
+      return Promise.resolve();
+    }
+
+    async function followProvenance(tab, recordId) {
+      if (!activeToken || !recordId) return;
+      if (tab === "reports") currentFilter = "";
+      if (tab === "candidates") currentCandidateFilter = "";
+      if (tab === "gis") selectedCandidateId = recordId;
+
+      await switchTab(tab);
+      const elementId = tab === "reports"
+        ? `card-${recordId}`
+        : (tab === "candidates" ? `candidate-card-${recordId}` : "gisInspectorCard");
+      const target = document.getElementById(elementId);
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }
 
@@ -737,14 +754,29 @@
         ? `<div class="protected-image-container"><img id="report-image-${reportId}" alt="Report Photo" hidden style="width:100%; border-radius:4px; max-height:160px; object-fit:cover; border:1px solid var(--border-color);"></div>`
         : `<div style="font-size:0.75rem; color:var(--text-secondary); text-align:center; padding: 20px; background:var(--bg-main); border-radius:4px;">No photo attached</div>`;
       const description = r.user_query ? escapeHtml(r.user_query) : "<em>(No text query)</em>";
-      const verifiedHtml = r.reviewed_by
-        ? `<div class="report-meta-text" style="margin-top:6px;">Reviewed by: <code>${escapeHtml(r.reviewed_by)}</code> at ${formatTimestamp(r.reviewed_at)} (${escapeHtml(REVIEW_STATUS_LABELS[r.status] || r.status)})</div>`
-        : (r.verified_by
-          ? `<div class="report-meta-text" style="margin-top:6px;">Verified by: <code>${escapeHtml(r.verified_by)}</code> at ${formatTimestamp(r.verified_at)}</div>`
-          : "");
+      const reviewActor = r.reviewed_by || r.verified_by || "Not recorded";
+      const reviewAt = r.reviewed_at || r.verified_at;
+      const humanReviewHtml = `
+        <section class="report-provenance">
+          <strong>Human Review Decision</strong>
+          <div>Status/decision: <code>${escapeHtml(REVIEW_STATUS_LABELS[r.status] || r.status || "Not recorded")}</code></div>
+          <div>Reviewed by: <code>${escapeHtml(reviewActor)}</code></div>
+          <div>Reviewed at: ${reviewAt ? formatTimestamp(reviewAt) : "Not recorded"}</div>
+          <div>Admin notes: ${r.admin_notes ? escapeHtml(r.admin_notes) : "None recorded"}</div>
+        </section>`;
       const timing = reviewTiming(r);
 
       const linkedCandidate = r.hotspot_candidate || null;
+      const linkedPromotionHtml = linkedCandidate && linkedCandidate.operational_hotspot_id ? `
+        <div class="report-meta-text" style="margin-top:6px;">
+          Operational hotspot: <code>${escapeHtml(linkedCandidate.operational_hotspot_id)}</code>
+          — ${escapeHtml(linkedCandidate.promotion_status || "promoted")}; promoted by
+          <code>${escapeHtml(linkedCandidate.promoted_by || "Not recorded")}</code>
+          at ${linkedCandidate.promoted_at ? formatTimestamp(linkedCandidate.promoted_at) : "Not recorded"}.
+          Reason: ${escapeHtml(linkedCandidate.promotion_reason || "None recorded")}
+        </div>
+        <button class="admin-btn-dismiss" data-action="view-operational-hotspot" data-hotspot-id="${escapeHtml(linkedCandidate.operational_hotspot_id)}">View operational hotspot →</button>
+      ` : "";
       const candidateLinkHtml = linkedCandidate ? `
         <div class="candidate-proposal-box">
           <div style="font-weight: 600; font-size: 0.82rem; margin-bottom: 4px;">🎯 Hotspot Candidate Exists</div>
@@ -752,6 +784,13 @@
             <code>${escapeHtml(linkedCandidate.candidate_id)}</code> — ${escapeHtml(linkedCandidate.status)}
             (proposed by <code>${escapeHtml(linkedCandidate.created_by)}</code>). Only one candidate per report.
           </div>
+          <div class="report-meta-text" style="margin-top:4px;">
+            Candidate decision by <code>${escapeHtml(linkedCandidate.reviewed_by || "Not recorded")}</code>
+            at ${linkedCandidate.reviewed_at ? formatTimestamp(linkedCandidate.reviewed_at) : "Not recorded"}.
+            Reason: ${escapeHtml(linkedCandidate.review_reason || "None recorded")}
+          </div>
+          <button class="admin-btn-dismiss" data-action="view-candidate" data-candidate-id="${escapeHtml(linkedCandidate.candidate_id)}">View candidate →</button>
+          ${linkedPromotionHtml}
           ${!isVerified ? `<div class="report-disclaimer" style="margin-top:6px;">⚠️ This report is no longer human-verified, so its candidate cannot progress operationally. It can only be rejected or closed.</div>` : ""}
         </div>
       ` : "";
@@ -788,7 +827,7 @@
                 </div>
                 ${renderReviewEvidence(r)}
                 ${renderProvenance(r)}
-                ${verifiedHtml}
+                ${humanReviewHtml}
                 ${candidateLinkHtml}
                 ${proposalHtml}
               </div>
@@ -830,6 +869,10 @@
         toggleEvents(reportId);
       } else if (button.dataset.action === "propose-candidate") {
         proposeCandidate(reportId);
+      } else if (button.dataset.action === "view-candidate") {
+        followProvenance("candidates", button.dataset.candidateId);
+      } else if (button.dataset.action === "view-operational-hotspot") {
+        followProvenance("gis", button.dataset.hotspotId);
       }
     });
 
@@ -1023,12 +1066,24 @@
         </div>
       ` : "";
 
-      const reviewerHtml = c.reviewed_by ? `
-        <div class="report-meta-text" style="margin-top: 6px;">
-          Reviewed by: <code>${escapeHtml(c.reviewed_by)}</code> on ${formatTimestamp(c.reviewed_at)}
+      const reviewerHtml = `
+        <div style="margin-top: 10px; padding: 10px; background: var(--bg-main); border-radius: 4px; font-size: 0.82rem;">
+          <div><strong>Candidate Decision:</strong> <code>${escapeHtml(status || "Not recorded")}</code></div>
+          <div>Decision actor: <code>${escapeHtml(c.reviewed_by || "Not recorded")}</code></div>
+          <div>Decision time: ${c.reviewed_at ? formatTimestamp(c.reviewed_at) : "Not recorded"}</div>
+          <div><strong>Decision reason:</strong> ${escapeHtml(c.review_reason || "None recorded")}</div>
         </div>
-        <div style="font-size: 0.82rem; margin-top: 4px;">
-          <strong>Review Reason:</strong> ${escapeHtml(c.review_reason || "None recorded")}
+      `;
+
+      const promotionHtml = c.operational_hotspot_id ? `
+        <div class="candidate-proposal-box">
+          <div style="font-weight: 600; font-size: 0.82rem;">Authoritative Operational Hotspot</div>
+          <div class="report-meta-text">
+            <code>${escapeHtml(c.operational_hotspot_id)}</code> — ${escapeHtml(c.promotion_status || "promoted")}
+          </div>
+          <div class="report-meta-text">Promoted by: <code>${escapeHtml(c.promoted_by || "Not recorded")}</code> at ${c.promoted_at ? formatTimestamp(c.promoted_at) : "Not recorded"}</div>
+          <div style="font-size:0.82rem;"><strong>Promotion reason:</strong> ${escapeHtml(c.promotion_reason || "None recorded")}</div>
+          <button class="admin-btn-dismiss" data-action="view-operational-hotspot" data-hotspot-id="${escapeHtml(c.operational_hotspot_id)}">View operational hotspot →</button>
         </div>
       ` : "";
 
@@ -1042,7 +1097,7 @@
           <div class="report-admin-header">
             <div>
               <strong>${candidateId}</strong>
-              <span class="report-meta-text" style="margin-left: 8px;">Source: <code>${sourceReportId}</code></span>
+              <span class="report-meta-text" style="margin-left: 8px;">Source report: <code>${sourceReportId}</code></span>
               <span class="report-meta-text" style="margin-left: 8px;">Submitted: ${formatTimestamp(c.created_at)}</span>
             </div>
             <span class="report-badge ${badgeClass}">${statusLabel}</span>
@@ -1062,10 +1117,12 @@
               <div style="margin-top: 10px; padding: 10px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.82rem;">
                 <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
                 <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Source verification now: <code>${sourceVerificationStatus}</code> (at proposal: <code>${verificationAtCreation}</code>) | Classification: <code>${dataClassification}</code></div>
+                <button class="admin-btn-dismiss" data-action="view-source-report" data-report-id="${sourceReportId}">View source report →</button>
               </div>
 
               ${sourceWarningHtml}
               ${reviewerHtml}
+              ${promotionHtml}
             </div>
           </div>
 
@@ -1112,6 +1169,10 @@
         decideCandidate(candidateId, button.dataset.targetStatus);
       } else if (button.dataset.action === "toggle-candidate-events") {
         toggleCandidateEvents(candidateId);
+      } else if (button.dataset.action === "view-source-report") {
+        followProvenance("reports", button.dataset.reportId);
+      } else if (button.dataset.action === "view-operational-hotspot") {
+        followProvenance("gis", button.dataset.hotspotId);
       }
     });
 
@@ -1230,13 +1291,13 @@
             Authoritative operational hotspot — created only by explicit human promotion
           </div>
           <div style="margin-top:8px; font-size:0.85rem; display:flex; flex-direction:column; gap:6px;">
-            <div><strong>Candidate:</strong> <code>${candidateId}</code></div>
-            <div><strong>Source Report:</strong> <code>${sourceReportId}</code></div>
+            <div><strong>Candidate:</strong> <code>${candidateId}</code> <button class="admin-btn-dismiss" data-action="view-candidate" data-candidate-id="${candidateId}">View candidate →</button></div>
+            <div><strong>Source Report:</strong> <code>${sourceReportId}</code> <button class="admin-btn-dismiss" data-action="view-source-report" data-report-id="${sourceReportId}">View report →</button></div>
             <div><strong>Zone:</strong> ${zoneStr}</div>
             ${locationHtml}
             <div><strong>Promotion Reason:</strong> ${escapeHtml(c.promotion_reason || "None recorded")}</div>
             <div><strong>Candidate Decision Reason:</strong> ${escapeHtml(c.candidate_decision_reason || "None recorded")}</div>
-            <div class="report-meta-text">Promoted by: <code>${escapeHtml(c.promoted_by)}</code> on ${formatTimestamp(c.promoted_at)}</div>
+            <div class="report-meta-text">Promoted by: <code>${escapeHtml(c.promoted_by || "Not recorded")}</code> on ${c.promoted_at ? formatTimestamp(c.promoted_at) : "Not recorded"}</div>
             <div style="margin-top: 6px; padding: 8px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.8rem;">
               <div><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Verification: <code>${verificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
             </div>
@@ -1538,6 +1599,18 @@
 
     if (refreshGisBtn) {
       refreshGisBtn.addEventListener("click", loadGisData);
+    }
+
+    if (gisInspectorContent) {
+      gisInspectorContent.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (!button) return;
+        if (button.dataset.action === "view-candidate") {
+          followProvenance("candidates", button.dataset.candidateId);
+        } else if (button.dataset.action === "view-source-report") {
+          followProvenance("reports", button.dataset.reportId);
+        }
+      });
     }
 
     if (unmappedList) {

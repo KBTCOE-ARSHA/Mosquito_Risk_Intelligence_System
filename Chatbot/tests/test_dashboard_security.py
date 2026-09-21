@@ -308,3 +308,132 @@ def test_unmapped_candidate_item_escapes_every_untrusted_field():
     assert "&lt;svg onload=steal()&gt;" in rendered
     assert "onclick=" not in rendered
 
+
+def test_dashboard_cards_render_the_complete_protected_workflow_provenance():
+    report_payload = {
+        "report_id": "rpt_0123456789ab",
+        "created_at": "2026-08-25T00:00:00+00:00",
+        "status": "verified",
+        "user_query": "Standing water reported",
+        "ai_visual_assessment": "Possible breeding evidence",
+        "ai_risk_score": "High",
+        "ai_assessment_snapshot": {
+            "evidence": ["Larvae-shaped objects visible"],
+            "confidence": "medium",
+            "limitations": ["Image resolution"],
+        },
+        "admin_notes": "Field inspection confirmed larvae",
+        "reviewed_by": "staff_reviewer",
+        "reviewed_at": "2026-08-25T01:00:00+00:00",
+        "image_url": None,
+        "hotspot_candidate": {
+            "candidate_id": "cand_0123456789abcdef",
+            "status": "accepted",
+            "created_by": "staff_proposer",
+            "reviewed_by": "staff_decider",
+            "reviewed_at": "2026-08-25T02:00:00+00:00",
+            "review_reason": "Accepted after inspection",
+            "operational_hotspot_id": "ophs_0123456789abcdef",
+            "promotion_status": "promoted",
+            "promoted_by": "staff_promoter",
+            "promoted_at": "2026-08-25T03:00:00+00:00",
+            "promotion_reason": "Explicit human promotion",
+        },
+    }
+    candidate_payload = {
+        **report_payload["hotspot_candidate"],
+        "source_report_id": report_payload["report_id"],
+        "created_at": "2026-08-25T01:30:00+00:00",
+        "creation_reason": "Verified source",
+        "source_type": "citizen_report",
+        "source_verification_status": "human_verified",
+        "source_verification_status_at_creation": "human_verified",
+        "data_classification": "operational",
+        "current_source_report_status": "verified",
+    }
+
+    rendered_report = _run_dashboard_script(
+        f"process.stdout.write(renderReportCard({json.dumps(report_payload)}));"
+    )
+    rendered_candidate = _run_dashboard_script(
+        f"process.stdout.write(renderCandidateCard({json.dumps(candidate_payload)}));"
+    )
+
+    for value in (
+        "Possible breeding evidence",
+        "Larvae-shaped objects visible",
+        "Human Review Decision",
+        "staff_reviewer",
+        "Field inspection confirmed larvae",
+        "cand_0123456789abcdef",
+        "staff_decider",
+        "Accepted after inspection",
+        "ophs_0123456789abcdef",
+        "staff_promoter",
+        "Explicit human promotion",
+    ):
+        assert value in rendered_report
+
+    for value in (
+        "rpt_0123456789ab",
+        "Candidate Decision",
+        "staff_decider",
+        "Accepted after inspection",
+        "ophs_0123456789abcdef",
+        "staff_promoter",
+        "Explicit human promotion",
+    ):
+        assert value in rendered_candidate
+
+    assert 'data-action="view-candidate"' in rendered_report
+    assert 'data-action="view-operational-hotspot"' in rendered_report
+    assert 'data-action="view-source-report"' in rendered_candidate
+    assert 'data-action="view-operational-hotspot"' in rendered_candidate
+
+
+def test_missing_optional_workflow_provenance_renders_safe_explicit_fallbacks():
+    report = {
+        "report_id": "rpt_legacy000001",
+        "created_at": "2026-08-25T00:00:00+00:00",
+        "status": "pending_verification",
+        "user_query": "Legacy report",
+        "ai_visual_assessment": None,
+        "ai_risk_score": None,
+        "ai_assessment_snapshot": None,
+        "admin_notes": None,
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "image_url": None,
+    }
+    candidate = {
+        "candidate_id": "cand_legacy000001",
+        "source_report_id": "rpt_legacy000001",
+        "status": "pending_operational_review",
+        "created_at": "2026-08-25T01:00:00+00:00",
+        "created_by": "staff_proposer",
+        "creation_reason": "Legacy candidate",
+        "source_type": "citizen_report",
+        "source_verification_status": "human_verified",
+        "source_verification_status_at_creation": "human_verified",
+        "data_classification": "operational",
+        "current_source_report_status": "verified",
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "review_reason": None,
+        "operational_hotspot_id": None,
+    }
+
+    output = _run_dashboard_script(
+        f"process.stdout.write(renderReportCard({json.dumps(report)}) + renderCandidateCard({json.dumps(candidate)}));"
+    )
+
+    assert "AI assessment unavailable for this historical report" in output
+    assert "Reviewed by: <code>Not recorded</code>" in output
+    assert "Reviewed at: Not recorded" in output
+    assert "Admin notes: None recorded" in output
+    assert "Decision actor: <code>Not recorded</code>" in output
+    assert "Decision time: Not recorded" in output
+    assert "Decision reason:</strong> None recorded" in output
+    assert ">undefined<" not in output
+    assert ">null<" not in output
+

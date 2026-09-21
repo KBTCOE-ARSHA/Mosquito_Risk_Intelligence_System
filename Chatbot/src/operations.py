@@ -177,7 +177,12 @@ def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 def candidates_by_source_report(report_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-    """Map source report_id -> its candidate link, for already-authorized callers."""
+    """Map source report_id -> its protected workflow link for authorized staff.
+
+    The optional operational-hotspot columns are joined from the persisted
+    authoritative record.  This lets the report review surface trace the full
+    workflow without deriving promotion state from an accepted candidate.
+    """
     if not report_ids:
         return {}
     init_operations_db()
@@ -185,8 +190,14 @@ def candidates_by_source_report(report_ids: List[str]) -> Dict[str, Dict[str, An
     with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT candidate_id, source_report_id, status, created_at, created_by "
-            f"FROM hotspot_candidates WHERE source_report_id IN ({placeholders})",
+            "SELECT c.candidate_id, c.source_report_id, c.status, c.created_at, "
+            "c.created_by, c.reviewed_at, c.reviewed_by, c.review_reason, "
+            "o.hotspot_id AS operational_hotspot_id, "
+            "o.decision AS promotion_status, o.promotion_reason, "
+            "o.promoted_by, o.promoted_at "
+            "FROM hotspot_candidates AS c "
+            "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
+            f"WHERE c.source_report_id IN ({placeholders})",
             tuple(report_ids),
         ).fetchall()
     return {row["source_report_id"]: dict(row) for row in rows}
@@ -358,7 +369,13 @@ def get_candidate(candidate_id: str) -> Dict[str, Any]:
     with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
-            "SELECT * FROM hotspot_candidates WHERE candidate_id = ?", (candidate_id,)
+            "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
+            "o.decision AS promotion_status, o.promotion_reason, "
+            "o.promoted_by, o.promoted_at "
+            "FROM hotspot_candidates AS c "
+            "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
+            "WHERE c.candidate_id = ?",
+            (candidate_id,),
         ).fetchone()
     if not row:
         raise CandidateNotFoundError("Hotspot candidate not found.")
@@ -371,7 +388,13 @@ def list_candidates(limit: int = 50) -> List[Dict[str, Any]]:
     with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
-            "SELECT * FROM hotspot_candidates ORDER BY created_at DESC LIMIT ?", (limit,)
+            "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
+            "o.decision AS promotion_status, o.promotion_reason, "
+            "o.promoted_by, o.promoted_at "
+            "FROM hotspot_candidates AS c "
+            "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
+            "ORDER BY c.created_at DESC LIMIT ?",
+            (limit,),
         ).fetchall()
     return [_row_to_dict(row) for row in rows]
 
@@ -403,11 +426,7 @@ def get_operational_hotspot_for_candidate(candidate_id: str) -> Optional[Dict[st
     return hotspot
 
 
-def list_operational_hotspots(
-    limit: int = 100,
-    *,
-    include_scope_zone: bool = True,
-) -> List[Dict[str, Any]]:
+def list_operational_hotspots(limit: int = 100) -> List[Dict[str, Any]]:
     """Return the current authoritative operational-hotspot records for GIS.
 
     The map source is the persisted ``operational_hotspots`` table itself. Candidate
@@ -444,32 +463,13 @@ def list_operational_hotspots(
             "longitude": longitude,
             "location_accuracy": location_accuracy,
             "has_coordinates": latitude is not None and longitude is not None,
-            "detected_zone": (
-                source_report_zone(stored["source_report_id"])
-                if include_scope_zone
-                else None
-            ),
+            "detected_zone": source_report_zone(stored["source_report_id"]),
             "source": "operational_hotspots",
             "source_type": SourceType.AUTHORITATIVE_NMC.value,
             "verification_status": VerificationStatus.AUTHORITATIVE.value,
             "data_classification": stored["data_classification"],
         })
     return hotspots
-
-
-PUBLIC_OPERATIONAL_HOTSPOT_FIELDS = (
-    "operational_hotspot_id",
-    "status",
-    "promoted_at",
-    "latitude",
-    "longitude",
-    "has_coordinates",
-)
-
-
-def public_operational_hotspot_view(hotspot: Dict[str, Any]) -> Dict[str, Any]:
-    """Explicit allowlist for the community/public operational GIS boundary."""
-    return {field: hotspot.get(field) for field in PUBLIC_OPERATIONAL_HOTSPOT_FIELDS}
 
 
 def promote_candidate(
