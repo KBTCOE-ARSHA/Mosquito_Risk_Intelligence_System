@@ -112,6 +112,18 @@ def decide_candidate(client, candidate_id, status, headers=ADMIN):
                        json={"status": status, "review_reason": f"Human decision: {status}"})
 
 
+def establish_operational_hotspot(client, candidate_id):
+    accepted = decide_candidate(client, candidate_id, "accepted")
+    assert accepted.status_code == 200, accepted.text
+    promoted = client.post(
+        f"/hotspot-candidates/{candidate_id}/promote",
+        headers=ADMIN,
+        json={"promotion_reason": "Explicit human promotion for GIS."},
+    )
+    assert promoted.status_code == 201, promoted.text
+    return promoted.json()
+
+
 def report_row(report_id) -> dict:
     with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
@@ -257,9 +269,11 @@ def test_source_evidence_stays_reachable_through_the_source_report(client):
     assert source["verified_by"] == "staff_demo_admin" and source["verified_at"]
     assert source["hotspot_candidate"]["candidate_id"] == candidate_id
 
-    # The GIS view resolves coordinates from the source at read time.
-    gis = client.get("/operational/hotspot-candidates/gis", headers=ADMIN).json()
-    gis_items = gis.get("candidates") or []
+    # Only a separate explicit promotion makes the stored coordinate snapshot a
+    # GIS hotspot; the accepted candidate itself is not plotted.
+    establish_operational_hotspot(client, candidate_id)
+    gis = client.get("/operational/hotspots/gis", headers=ADMIN).json()
+    gis_items = gis.get("hotspots") or []
     assert any(item["candidate_id"] == candidate_id and item["latitude"] == pytest.approx(19.9975)
                for item in gis_items)
 

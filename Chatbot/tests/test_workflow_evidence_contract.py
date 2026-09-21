@@ -121,8 +121,8 @@ def _verify(client: TestClient, report_id: str, headers: dict):
     return response
 
 
-def _zoned_candidate(zone: str = "West") -> dict:
-    """Seed a verified, zone-tagged report and an operational candidate from it."""
+def _zoned_operational_hotspot(zone: str = "West") -> dict:
+    """Seed and explicitly promote one verified, zone-tagged candidate."""
     report = reports.save_report(
         user_query="Zoned report for GIS scope testing",
         latitude=19.9975, longitude=73.7898, detected_zone=zone,
@@ -131,8 +131,21 @@ def _zoned_candidate(zone: str = "West") -> dict:
         report["report_id"], "verified",
         admin_notes="Verified for test", verified_by="staff_admin_001", actor_type="human",
     )
-    return operations.create_candidate(
+    candidate = operations.create_candidate(
         report["report_id"], "Proposed for operational review.", created_by="staff_fw_001"
+    )
+    operations.decide_candidate(
+        candidate["candidate_id"],
+        operations.ACCEPTED,
+        "Accepted after human review.",
+        reviewed_by="staff_admin_001",
+        actor_type="human",
+    )
+    return operations.promote_candidate(
+        candidate["candidate_id"],
+        "Promoted explicitly for operational GIS.",
+        promoted_by="staff_admin_001",
+        actor_type="human",
     )
 
 
@@ -316,7 +329,7 @@ def test_out_of_scope_staff_gets_no_candidate_evidence(client, field_headers, ea
 # -- operational GIS ----------------------------------------------------------
 
 def test_authorized_staff_receives_zone_evidence_without_coordinates(client, admin_headers):
-    _zoned_candidate("West")
+    _zoned_operational_hotspot("West")
 
     response = client.get("/operational/hotspot-candidates/gis", headers=admin_headers)
     assert response.status_code == 200
@@ -324,6 +337,8 @@ def test_authorized_staff_receives_zone_evidence_without_coordinates(client, adm
 
     assert _types(evidence) == {"gis_data"}
     assert evidence[0]["metadata"]["scope_zone"] == "West"
+    assert evidence[0]["source_kind"] == "authoritative_nmc"
+    assert evidence[0]["verification_status"] == "authoritative"
     # Coordinates must never travel inside an evidence object.
     body = str(evidence)
     assert "19.9975" not in body and "73.7898" not in body
@@ -331,13 +346,13 @@ def test_authorized_staff_receives_zone_evidence_without_coordinates(client, adm
 
 
 def test_out_of_scope_staff_receives_no_gis_evidence_for_other_zones(client, east_headers):
-    _zoned_candidate("West")
+    _zoned_operational_hotspot("West")
 
     response = client.get("/operational/hotspot-candidates/gis", headers=east_headers)
     assert response.status_code == 200
     payload = response.json()
 
-    assert payload["candidates"] == []
+    assert payload["hotspots"] == []
     assert payload["evidence"] == []
     assert "West" not in str(payload["evidence"])
 

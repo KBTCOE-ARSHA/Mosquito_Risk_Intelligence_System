@@ -376,64 +376,6 @@ def list_candidates(limit: int = 50) -> List[Dict[str, Any]]:
     return [_row_to_dict(row) for row in rows]
 
 
-def list_candidates_gis(limit: int = 100, status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
-    """List operational hotspot candidates dynamically joined with source report GIS data.
-
-    Coordinates are dynamically resolved from reports.db and are never duplicated
-    into operations.db.
-    """
-    init_operations_db()
-    query = "SELECT * FROM hotspot_candidates"
-    params: list[Any] = []
-    if status_filter:
-        query += " WHERE status = ?"
-        params.append(status_filter)
-    query += " ORDER BY created_at DESC LIMIT ?"
-    params.append(limit)
-
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(query, tuple(params)).fetchall()
-
-    results: List[Dict[str, Any]] = []
-    for row in rows:
-        c = _row_to_dict(row)
-        source_gis = get_source_report_gis_data(c["source_report_id"])
-        if source_gis is None:
-            # Skip orphaned candidates whose source report is missing
-            continue
-
-        lat = source_gis.get("latitude")
-        lon = source_gis.get("longitude")
-        accuracy = source_gis.get("location_accuracy")
-        has_coords = lat is not None and lon is not None
-
-        c_gis = {
-            "candidate_id": c["candidate_id"],
-            "source_report_id": c["source_report_id"],
-            "status": c["status"],
-            "current_source_report_status": source_gis["status"],
-            "detected_zone": source_gis.get("detected_zone"),
-            "latitude": lat,
-            "longitude": lon,
-            "location_accuracy": accuracy,
-            "has_coordinates": has_coords,
-            "creation_reason": c["creation_reason"],
-            "created_at": c["created_at"],
-            "created_by": c["created_by"],
-            "reviewed_at": c.get("reviewed_at"),
-            "reviewed_by": c.get("reviewed_by"),
-            "review_reason": c.get("review_reason"),
-            "source_type": c["source_type"],
-            "source_verification_status": c["source_verification_status"],
-            "source_verification_status_at_creation": c["source_verification_status_at_creation"],
-            "operational_progression_blocked": c["operational_progression_blocked"],
-            "data_classification": c["data_classification"],
-        }
-        results.append(c_gis)
-    return results
-
-
 def list_candidate_events(candidate_id: str) -> List[Dict[str, Any]]:
     """Return one candidate's append-only audit trail, oldest first."""
     init_operations_db()
@@ -459,6 +401,75 @@ def get_operational_hotspot_for_candidate(candidate_id: str) -> Optional[Dict[st
     hotspot = dict(row)
     hotspot["reason"] = hotspot["promotion_reason"]
     return hotspot
+
+
+def list_operational_hotspots(
+    limit: int = 100,
+    *,
+    include_scope_zone: bool = True,
+) -> List[Dict[str, Any]]:
+    """Return the current authoritative operational-hotspot records for GIS.
+
+    The map source is the persisted ``operational_hotspots`` table itself. Candidate
+    and report state are not used to manufacture hotspot rows after the fact. The
+    source report is consulted only for the zone needed by server-side staff scope
+    checks; its protected contents and current workflow status are never returned.
+
+    Stored coordinates are revalidated on every read so malformed or legacy values
+    remain queryable as unmapped records but can never become plotted points.
+    """
+    init_operations_db()
+    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM operational_hotspots "
+            "ORDER BY promoted_at DESC, hotspot_id ASC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+    hotspots: List[Dict[str, Any]] = []
+    for row in rows:
+        stored = dict(row)
+        latitude, longitude, location_accuracy = _validated_source_coordinates(stored)
+        hotspots.append({
+            "operational_hotspot_id": stored["hotspot_id"],
+            "candidate_id": stored["candidate_id"],
+            "source_report_id": stored["source_report_id"],
+            "status": stored["decision"],
+            "promotion_reason": stored["promotion_reason"],
+            "candidate_decision_reason": stored.get("candidate_decision_reason"),
+            "promoted_by": stored["promoted_by"],
+            "promoted_at": stored["promoted_at"],
+            "latitude": latitude,
+            "longitude": longitude,
+            "location_accuracy": location_accuracy,
+            "has_coordinates": latitude is not None and longitude is not None,
+            "detected_zone": (
+                source_report_zone(stored["source_report_id"])
+                if include_scope_zone
+                else None
+            ),
+            "source": "operational_hotspots",
+            "source_type": SourceType.AUTHORITATIVE_NMC.value,
+            "verification_status": VerificationStatus.AUTHORITATIVE.value,
+            "data_classification": stored["data_classification"],
+        })
+    return hotspots
+
+
+PUBLIC_OPERATIONAL_HOTSPOT_FIELDS = (
+    "operational_hotspot_id",
+    "status",
+    "promoted_at",
+    "latitude",
+    "longitude",
+    "has_coordinates",
+)
+
+
+def public_operational_hotspot_view(hotspot: Dict[str, Any]) -> Dict[str, Any]:
+    """Explicit allowlist for the community/public operational GIS boundary."""
+    return {field: hotspot.get(field) for field in PUBLIC_OPERATIONAL_HOTSPOT_FIELDS}
 
 
 def promote_candidate(

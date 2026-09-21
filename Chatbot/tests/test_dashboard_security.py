@@ -253,24 +253,22 @@ def test_verified_report_card_renders_candidate_proposal_box_and_pending_report_
 
 def test_candidate_inspector_escapes_every_untrusted_field_at_the_rendering_boundary():
     payload = {
-        "candidate_id": "cand_0123456789abcdef0123456789abcdef",
-        "source_report_id": "rpt_0123456789ab",
-        "status": "pending_operational_review",
-        "current_source_report_status": "<img src=z onerror=alert(1)>",
+        "operational_hotspot_id": "ophs_<img src=z onerror=alert(1)>",
+        "candidate_id": "cand_<script>badCandidate()</script>",
+        "source_report_id": "rpt_<svg onload=badReport()>",
+        "status": "<script>badStatus()</script>",
         "detected_zone": "<script>alert(zone)</script>",
         "latitude": 19.9975,
         "longitude": 73.7898,
         "location_accuracy": 15.0,
         "has_coordinates": True,
-        "creation_reason": "</textarea><img src=x onerror=alert(2)>",
-        "created_at": "2026-08-26T00:00:00+00:00",
-        "created_by": "<script>stealUser()</script>",
-        "reviewed_at": "2026-08-26T01:00:00+00:00",
-        "reviewed_by": "<svg onload=alert(3)>",
-        "review_reason": "<script>stealReview()</script>",
-        "source_type": "citizen_report",
-        "source_verification_status": "human_verified",
-        "data_classification": "operational",
+        "promotion_reason": "</textarea><img src=x onerror=alert(2)>",
+        "candidate_decision_reason": "<script>stealReview()</script>",
+        "promoted_at": "2026-08-26T00:00:00+00:00",
+        "promoted_by": "<script>stealUser()</script>",
+        "source_type": "<svg onload=alert(3)>",
+        "verification_status": "authoritative",
+        "data_classification": "authoritative",
     }
     rendered = _run_dashboard_script(
         f"process.stdout.write(renderCandidateInspector({json.dumps(payload)}));"
@@ -288,16 +286,15 @@ def test_candidate_inspector_escapes_every_untrusted_field_at_the_rendering_boun
     assert "&lt;svg onload=alert(3)&gt;" in rendered
     assert "&lt;script&gt;stealReview()&lt;/script&gt;" in rendered
     assert "onclick=" not in rendered
-    assert "Internal Operational Data — NOT Official NMC Surveillance" in rendered
+    assert "Authoritative operational hotspot" in rendered
 
 
 def test_unmapped_candidate_item_escapes_every_untrusted_field():
     payload = {
+        "operational_hotspot_id": "ophs_<script>badStatus()</script>",
         "candidate_id": "cand_unmapped_0123456789",
-        "source_report_id": "rpt_0123456789ab",
-        "current_source_report_status": "<script>badStatus()</script>",
         "detected_zone": "<img src=zone onerror=alert(1)>",
-        "creation_reason": "<svg onload=steal()>Drain blocked",
+        "promotion_reason": "<svg onload=steal()>Drain blocked",
     }
     rendered = _run_dashboard_script(
         f"process.stdout.write(renderUnmappedItem({json.dumps(payload)}));"
@@ -306,7 +303,7 @@ def test_unmapped_candidate_item_escapes_every_untrusted_field():
     assert "<script>badStatus()</script>" not in rendered
     assert "<img src=zone onerror=alert(1)>" not in rendered
     assert "<svg onload=steal()>" not in rendered
-    assert "&lt;script&gt;badStatus()&lt;/script&gt;" in rendered
+    assert "ophs_&lt;script&gt;badStatus()&lt;/script&gt;" in rendered
     assert "&lt;img src=zone onerror=alert(1)&gt;" in rendered
     assert "&lt;svg onload=steal()&gt;" in rendered
     assert "onclick=" not in rendered
