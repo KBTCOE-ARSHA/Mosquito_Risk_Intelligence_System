@@ -244,19 +244,15 @@
     <!-- Panel 3: Operational Map (Staff Only) -->
     <section id="gisSection" class="dashboard-panel" style="display:none;">
       <div class="admin-disclaimer candidate-operational-disclaimer" style="margin-bottom: 20px;">
-        <strong>⚠️ Public Health &amp; Operational GIS Boundary:</strong>
-        This operational map displays internal hotspot candidates dynamically resolved from human-verified citizen reports in <code>reports.db</code>.
-        It is <strong>NOT official NMC municipal surveillance</strong> (which resides in synthetic <code>hotspots.db</code> / public GIS).
-        Coordinates are dynamically joined and never stored in <code>operations.db</code>.
+        <strong>Authoritative Operational GIS:</strong>
+        This staff map displays only explicitly promoted records persisted in <code>operational_hotspots</code>.
+        Accepted candidates and verified reports do not appear until a human administrator promotes them.
+        Coordinates are the stored promotion-time WGS84 snapshot; incomplete or invalid pairs remain unmapped.
       </div>
 
       <section class="filter-bar gis-filter-bar">
         <span>Map Filter:</span>
-        <button class="gis-filter-btn active" data-gis-status="">All Candidates</button>
-        <button class="gis-filter-btn" data-gis-status="pending_operational_review">Pending Review</button>
-        <button class="gis-filter-btn" data-gis-status="accepted">Accepted</button>
-        <button class="gis-filter-btn" data-gis-status="rejected">Rejected</button>
-        <button class="gis-filter-btn" data-gis-status="closed">Closed</button>
+        <button class="gis-filter-btn active" data-gis-status="">All Promoted Hotspots</button>
         <button id="refreshGisBtn" class="gis-filter-btn" style="margin-left: auto;">🔄 Refresh Map</button>
       </section>
 
@@ -277,45 +273,42 @@
             <span class="report-meta-text">Nashik Vector Control Grid</span>
           </div>
           <div class="gis-svg-wrapper">
-            <svg id="operationalMapSvg" class="operational-map-svg" viewBox="0 0 800 600" role="img" aria-label="Operational Hotspot Candidates Map">
+            <svg id="operationalMapSvg" class="operational-map-svg" viewBox="0 0 800 600" role="img" aria-label="Authoritative Operational Hotspots Map">
               <rect width="800" height="600" fill="#0d1524" rx="8"/>
               <!-- Grid lines & ticks -->
               <g id="mapGrid" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4"></g>
               <!-- Disclaimers on SVG -->
               <rect x="0" y="0" width="800" height="28" fill="#7c2d12" rx="4"/>
               <text x="400" y="19" text-anchor="middle" font-size="13" font-weight="700" fill="#ffedd5" font-family="system-ui, sans-serif">
-                INTERNAL OPERATIONAL DATA — NOT OFFICIAL NMC SURVEILLANCE
+                AUTHORITATIVE OPERATIONAL HOTSPOTS — STAFF VIEW
               </text>
               <text x="400" y="588" text-anchor="middle" font-size="11" fill="#93a4bf" font-family="system-ui, sans-serif">
-                Dynamic WGS84 GPS projection · Source coordinates resolved on-the-fly from citizen reports
+                Stored WGS84 promotion snapshots · Invalid or incomplete coordinate pairs are never plotted
               </text>
               <!-- Layer for Accuracy circles -->
               <g id="gisAccuracyLayer"></g>
-              <!-- Layer for candidate pins -->
+              <!-- Layer for authoritative operational hotspot pins -->
               <g id="gisMarkersLayer"></g>
             </svg>
           </div>
           <div class="gis-legend">
-            <span class="key"><i class="swatch" style="background:#f59e0b"></i>Pending Review</span>
-            <span class="key"><i class="swatch" style="background:#10b981"></i>Accepted</span>
-            <span class="key"><i class="swatch" style="background:#ef4444"></i>Rejected</span>
-            <span class="key"><i class="swatch" style="background:#64748b"></i>Closed</span>
-            <span class="key"><i class="swatch" style="border:2px dashed #f43f5e; background:transparent"></i>Stale Source Warning</span>
+            <span class="key"><i class="swatch" style="background:#10b981"></i>Promoted Operational Hotspot</span>
+            <span class="key"><i class="swatch" style="background:#64748b"></i>Unmapped (listed only)</span>
           </div>
         </div>
 
         <div class="gis-sidebar">
           <div class="gis-inspector-card" id="gisInspectorCard">
-            <h3>Candidate Inspector</h3>
+            <h3>Operational Hotspot Inspector</h3>
             <div id="gisInspectorContent" class="report-meta-text">
-              Select a marker on the map or an unmapped candidate to inspect operational details.
+              Select a marker or an unmapped hotspot to inspect authorized provenance.
             </div>
           </div>
 
           <div class="gis-unmapped-card">
-            <h3>Unmapped Candidates (<span id="unmappedCountBadge">0</span>)</h3>
+            <h3>Unmapped Hotspots (<span id="unmappedCountBadge">0</span>)</h3>
             <div class="report-meta-text" style="margin-bottom: 8px;">
-              Candidates without GPS coordinates. Kept visible for operational integrity without false spatial plotting.
+              Authoritative hotspots without a complete valid WGS84 pair remain queryable but are not plotted.
             </div>
             <div id="unmappedList" class="unmapped-candidates-list">
               <!-- Dynamically populated via JS -->
@@ -1212,106 +1205,72 @@
 
     function renderCandidateInspector(c) {
       if (!c) {
-        return `<div class="report-meta-text">Select a marker on the map or an unmapped candidate to inspect operational details.</div>`;
+        return `<div class="report-meta-text">Select a marker or an unmapped hotspot to inspect authorized provenance.</div>`;
       }
+      const hotspotId = escapeHtml(c.operational_hotspot_id);
       const candidateId = escapeHtml(c.candidate_id);
       const sourceReportId = escapeHtml(c.source_report_id);
-      const status = c.status;
-      const isAccepted = status === "accepted";
-      const isRejected = status === "rejected";
-      const isClosed = status === "closed";
-
-      let badgeClass = "pending";
-      let statusLabel = "PENDING OPERATIONAL REVIEW";
-      if (isAccepted) {
-        badgeClass = "verified";
-        statusLabel = "ACCEPTED (OPERATIONAL)";
-      } else if (isRejected) {
-        badgeClass = "dismissed";
-        statusLabel = "REJECTED";
-      } else if (isClosed) {
-        badgeClass = "dismissed";
-        statusLabel = "CLOSED";
-      }
-
-      const sourceStatus = c.current_source_report_status || "unknown";
-      const isSourceVerified = sourceStatus === "verified";
-      const sourceBadgeClass = REVIEW_BADGE_CLASS[sourceStatus] || "pending";
-      const sourceStatusLabel = REVIEW_STATUS_LABELS[sourceStatus] || escapeHtml(sourceStatus);
-
-      const sourceWarningHtml = !isSourceVerified ? `
-        <div class="report-disclaimer" style="margin-top: 8px;">
-          ⚠️ <strong>Stale Source Warning:</strong> Source report is currently <code>${escapeHtml(sourceStatus)}</code>. Operational candidate review decisions require human-verified source reports.
-        </div>
-      ` : "";
 
       const locationHtml = c.has_coordinates
         ? `<div>📍 <strong>Coordinates (WGS84):</strong> ${escapeHtml(c.latitude)}°, ${escapeHtml(c.longitude)}° (±${escapeHtml(c.location_accuracy ?? "Unknown")}m)</div>`
-        : `<div>📍 <strong>Coordinates:</strong> <em>Unmapped (No GPS attached to source report)</em></div>`;
-
-      const reviewerHtml = c.reviewed_by ? `
-        <div class="report-meta-text" style="margin-top: 6px;">
-          Reviewed by: <code>${escapeHtml(c.reviewed_by)}</code> on ${formatTimestamp(c.reviewed_at)}
-        </div>
-        <div style="font-size: 0.82rem; margin-top: 4px;">
-          <strong>Review Reason:</strong> ${escapeHtml(c.review_reason || "None recorded")}
-        </div>
-      ` : "";
-
-      const sourceType = escapeHtml(c.source_type || "citizen_report");
-      const sourceVerificationStatus = escapeHtml(c.source_verification_status || "unverified");
-      const verificationAtCreation = escapeHtml(c.source_verification_status_at_creation || "human_verified");
-      const dataClassification = escapeHtml(c.data_classification || "operational");
+        : `<div>📍 <strong>Coordinates:</strong> <em>Unmapped — no complete valid stored WGS84 pair</em></div>`;
+      const sourceType = escapeHtml(c.source_type || "authoritative_nmc");
+      const verificationStatus = escapeHtml(c.verification_status || "authoritative");
+      const dataClassification = escapeHtml(c.data_classification || "authoritative");
       const zoneStr = escapeHtml(c.detected_zone || "Unassigned");
+      const statusLabel = escapeHtml(String(c.status || "promoted").toUpperCase());
 
       return `
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <strong>${candidateId}</strong>
-            <span class="report-badge ${badgeClass}">${statusLabel}</span>
+            <strong>${hotspotId}</strong>
+            <span class="report-badge verified">${statusLabel}</span>
           </div>
           <div class="candidate-nonauth-warning">
-            ⚠️ Internal Operational Data — NOT Official NMC Surveillance
+            Authoritative operational hotspot — created only by explicit human promotion
           </div>
           <div style="margin-top:8px; font-size:0.85rem; display:flex; flex-direction:column; gap:6px;">
+            <div><strong>Candidate:</strong> <code>${candidateId}</code></div>
             <div><strong>Source Report:</strong> <code>${sourceReportId}</code></div>
             <div><strong>Zone:</strong> ${zoneStr}</div>
             ${locationHtml}
-            <div><strong>Proposer Justification:</strong> ${escapeHtml(c.creation_reason)}</div>
-            <div class="report-meta-text">Proposed by: <code>${escapeHtml(c.created_by)}</code> on ${formatTimestamp(c.created_at)}</div>
+            <div><strong>Promotion Reason:</strong> ${escapeHtml(c.promotion_reason || "None recorded")}</div>
+            <div><strong>Candidate Decision Reason:</strong> ${escapeHtml(c.candidate_decision_reason || "None recorded")}</div>
+            <div class="report-meta-text">Promoted by: <code>${escapeHtml(c.promoted_by)}</code> on ${formatTimestamp(c.promoted_at)}</div>
             <div style="margin-top: 6px; padding: 8px; background: var(--bg-main); border-radius: 4px; border-left: 3px solid var(--route-hybrid, #c084fc); font-size: 0.8rem;">
-              <div><strong>Source Report Status:</strong> <span class="report-badge ${sourceBadgeClass}">${sourceStatusLabel}</span></div>
-              <div style="margin-top: 4px;"><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Source verification now: <code>${sourceVerificationStatus}</code> (at proposal: <code>${verificationAtCreation}</code>) | Classification: <code>${dataClassification}</code></div>
+              <div><strong>Provenance:</strong> Source: <code>${sourceType}</code> | Verification: <code>${verificationStatus}</code> | Classification: <code>${dataClassification}</code></div>
             </div>
-            ${sourceWarningHtml}
-            ${reviewerHtml}
           </div>
         </div>
       `;
     }
 
     function renderUnmappedItem(c) {
+      const hotspotId = escapeHtml(c.operational_hotspot_id);
       const candidateId = escapeHtml(c.candidate_id);
-      const sourceReportId = escapeHtml(c.source_report_id);
-      const isSelected = selectedCandidateId === c.candidate_id;
+      const isSelected = selectedCandidateId === c.operational_hotspot_id;
       const selectedClass = isSelected ? " selected" : "";
-      const sourceStatus = c.current_source_report_status || "unknown";
-      const isVerified = sourceStatus === "verified";
-      const sourceBadgeClass = REVIEW_BADGE_CLASS[sourceStatus] || "pending";
-      const sourceStatusLabel = REVIEW_STATUS_LABELS[sourceStatus] || escapeHtml(sourceStatus);
 
       return `
-        <div class="unmapped-candidate-item${selectedClass}" data-action="select-candidate" data-candidate-id="${candidateId}">
+        <div class="unmapped-candidate-item${selectedClass}" data-action="select-hotspot" data-hotspot-id="${hotspotId}">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong>${candidateId}</strong>
-            <span class="report-badge ${sourceBadgeClass}" style="font-size:0.7rem;">${sourceStatusLabel}</span>
+            <strong>${hotspotId}</strong>
+            <span class="report-badge verified" style="font-size:0.7rem;">PROMOTED</span>
           </div>
-          <div class="report-meta-text" style="margin-top:3px;">Source: <code>${sourceReportId}</code> | Zone: ${escapeHtml(c.detected_zone || "Unassigned")}</div>
+          <div class="report-meta-text" style="margin-top:3px;">Candidate: <code>${candidateId}</code> | Zone: ${escapeHtml(c.detected_zone || "Unassigned")}</div>
           <div style="margin-top:4px; font-size:0.78rem; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-            ${escapeHtml(c.creation_reason)}
+            ${escapeHtml(c.promotion_reason || "No promotion reason recorded")}
           </div>
         </div>
       `;
+    }
+
+    function hasValidWgs84Coordinates(hotspot) {
+      return hotspot && hotspot.has_coordinates === true
+        && typeof hotspot.latitude === "number" && Number.isFinite(hotspot.latitude)
+        && typeof hotspot.longitude === "number" && Number.isFinite(hotspot.longitude)
+        && hotspot.latitude >= -90 && hotspot.latitude <= 90
+        && hotspot.longitude >= -180 && hotspot.longitude <= 180;
     }
 
     function renderOperationalMap(candidates) {
@@ -1320,7 +1279,7 @@
       gisAccuracyLayer.replaceChildren();
       mapGrid.replaceChildren();
 
-      const mapped = candidates.filter(c => c.has_coordinates && c.latitude != null && c.longitude != null);
+      const mapped = candidates.filter(hasValidWgs84Coordinates);
       if (mapped.length === 0) {
         const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
         text.setAttribute("x", "400");
@@ -1328,7 +1287,7 @@
         text.setAttribute("text-anchor", "middle");
         text.setAttribute("fill", "#64748b");
         text.setAttribute("font-size", "14");
-        text.textContent = "No mapped candidates with GPS coordinates in current scope.";
+        text.textContent = "No promoted hotspots with valid WGS84 coordinates in current scope.";
         gisMarkersLayer.appendChild(text);
         return;
       }
@@ -1398,13 +1357,8 @@
         const x = plotLeft + ((c.longitude - minLon) / (maxLon - minLon)) * plotWidth;
         const y = plotTop + ((maxLat - c.latitude) / (maxLat - minLat)) * plotHeight;
 
-        let fillColor = "#f59e0b";
-        if (c.status === "accepted") fillColor = "#10b981";
-        else if (c.status === "rejected") fillColor = "#ef4444";
-        else if (c.status === "closed") fillColor = "#64748b";
-
-        const isStale = c.current_source_report_status !== "verified";
-        const isSelected = selectedCandidateId === c.candidate_id;
+        const fillColor = "#10b981";
+        const isSelected = selectedCandidateId === c.operational_hotspot_id;
 
         if (c.location_accuracy && c.location_accuracy > 0) {
           const metersPerLonDeg = 104300;
@@ -1428,20 +1382,8 @@
         g.setAttribute("class", "gis-pin" + (isSelected ? " selected" : ""));
         g.setAttribute("tabindex", "0");
         g.setAttribute("role", "button");
-        g.setAttribute("data-candidate-id", c.candidate_id);
-        g.setAttribute("aria-label", `Candidate ${c.candidate_id}, Status: ${c.status}, Zone: ${c.detected_zone || "Unassigned"}`);
-
-        if (isStale) {
-          const warnRing = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-          warnRing.setAttribute("cx", x);
-          warnRing.setAttribute("cy", y);
-          warnRing.setAttribute("r", "12");
-          warnRing.setAttribute("fill", "none");
-          warnRing.setAttribute("stroke", "#f43f5e");
-          warnRing.setAttribute("stroke-width", "2");
-          warnRing.setAttribute("stroke-dasharray", "3,3");
-          g.appendChild(warnRing);
-        }
+        g.setAttribute("data-hotspot-id", c.operational_hotspot_id);
+        g.setAttribute("aria-label", `Operational hotspot ${c.operational_hotspot_id}, Status: ${c.status}, Zone: ${c.detected_zone || "Unassigned"}`);
 
         const pin = document.createElementNS("http://www.w3.org/2000/svg", "circle");
         pin.setAttribute("class", "pin-body");
@@ -1462,7 +1404,7 @@
         g.appendChild(dot);
 
         const selectPin = () => {
-          selectGisCandidate(c.candidate_id);
+          selectGisCandidate(c.operational_hotspot_id);
         };
         g.addEventListener("click", selectPin);
         g.addEventListener("keydown", (e) => {
@@ -1476,9 +1418,9 @@
       });
     }
 
-    function selectGisCandidate(candidateId) {
-      selectedCandidateId = candidateId;
-      const candidate = gisCandidatesCache.find(c => c.candidate_id === candidateId);
+    function selectGisCandidate(hotspotId) {
+      selectedCandidateId = hotspotId;
+      const candidate = gisCandidatesCache.find(c => c.operational_hotspot_id === hotspotId);
       if (!candidate) return;
 
       if (gisInspectorContent) {
@@ -1486,7 +1428,7 @@
       }
 
       document.querySelectorAll(".gis-pin").forEach(pin => {
-        if (pin.getAttribute("data-candidate-id") === candidateId) {
+        if (pin.getAttribute("data-hotspot-id") === hotspotId) {
           pin.classList.add("selected");
           const circle = pin.querySelector("circle.pin-body");
           if (circle) {
@@ -1506,7 +1448,7 @@
       });
 
       document.querySelectorAll(".unmapped-candidate-item").forEach(item => {
-        if (item.dataset.candidateId === candidateId) {
+        if (item.dataset.hotspotId === hotspotId) {
           item.classList.add("selected");
         } else {
           item.classList.remove("selected");
@@ -1518,7 +1460,7 @@
       if (!activeToken) return;
       if (gisLoading) gisLoading.style.display = "block";
 
-      let url = `${API_BASE}/operational/hotspot-candidates/gis?limit=200`;
+      let url = `${API_BASE}/operational/hotspots/gis?limit=200`;
       if (currentGisFilter) {
         url += `&status=${encodeURIComponent(currentGisFilter)}`;
       }
@@ -1535,7 +1477,7 @@
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
-        gisCandidatesCache = data.candidates || [];
+        gisCandidatesCache = data.hotspots || [];
 
         if (gisTotalCount) gisTotalCount.textContent = escapeHtml(data.count ?? gisCandidatesCache.length);
         if (gisMappedCount) gisMappedCount.textContent = escapeHtml(data.mapped_count ?? 0);
@@ -1547,18 +1489,18 @@
         const unmapped = gisCandidatesCache.filter(c => !c.has_coordinates);
         if (unmappedList) {
           if (unmapped.length === 0) {
-            unmappedList.innerHTML = `<div class="report-meta-text" style="padding:10px; text-align:center;">No unmapped candidates in current filter.</div>`;
+            unmappedList.innerHTML = `<div class="report-meta-text" style="padding:10px; text-align:center;">No unmapped promoted hotspots in current scope.</div>`;
           } else {
             unmappedList.innerHTML = unmapped.map(renderUnmappedItem).join("");
           }
         }
 
         if (selectedCandidateId) {
-          const stillExists = gisCandidatesCache.find(c => c.candidate_id === selectedCandidateId);
+          const stillExists = gisCandidatesCache.find(c => c.operational_hotspot_id === selectedCandidateId);
           if (stillExists) {
             selectGisCandidate(selectedCandidateId);
           } else if (gisCandidatesCache.length > 0) {
-            selectGisCandidate(gisCandidatesCache[0].candidate_id);
+            selectGisCandidate(gisCandidatesCache[0].operational_hotspot_id);
           } else {
             selectedCandidateId = null;
             if (gisInspectorContent) {
@@ -1566,7 +1508,7 @@
             }
           }
         } else if (gisCandidatesCache.length > 0) {
-          selectGisCandidate(gisCandidatesCache[0].candidate_id);
+          selectGisCandidate(gisCandidatesCache[0].operational_hotspot_id);
         } else {
           if (gisInspectorContent) {
             gisInspectorContent.innerHTML = renderCandidateInspector(null);
@@ -1600,10 +1542,9 @@
 
     if (unmappedList) {
       unmappedList.addEventListener("click", (e) => {
-        const item = e.target.closest(".unmapped-candidate-item[data-candidate-id]");
+        const item = e.target.closest(".unmapped-candidate-item[data-hotspot-id]");
         if (!item) return;
-        const candId = item.dataset.candidateId;
-        selectGisCandidate(candId);
+        selectGisCandidate(item.dataset.hotspotId);
       });
     }
 

@@ -72,8 +72,9 @@ from src.operations import (
     get_candidate,
     list_candidate_events,
     list_candidates,
-    list_candidates_gis,
+    list_operational_hotspots,
     promote_candidate,
+    public_operational_hotspot_view,
     source_report_status,
     source_report_zone,
 )
@@ -511,6 +512,8 @@ async def root() -> Dict[str, Any]:
         "version": APP_VERSION,
         "ui": "/ui",
         "hotspots": "/hotspots",
+        "public_operational_gis": "/public/operational-hotspots/gis",
+        "staff_operational_gis": "/operational/hotspots/gis",
         "docs": "/docs",
         "health_live": "/health/live",
         "health_ready": "/health/ready",
@@ -1129,38 +1132,40 @@ async def get_hotspot_candidate_events(
     }
 
 
-@app.get("/operational/hotspot-candidates/gis")
-async def get_operational_hotspot_candidates_gis(
-    status: Optional[Literal["pending_operational_review", "accepted", "rejected", "closed"]] = Query(
-        None, description="Filter by operational candidate status"
+@app.get("/operational/hotspot-candidates/gis", deprecated=True)
+@app.get("/operational/hotspots/gis")
+async def get_operational_hotspots_gis(
+    status: Optional[Literal["promoted"]] = Query(
+        None, description="Optional authoritative hotspot status filter"
     ),
     zone: Optional[str] = Query(None, description="Filter by detected zone"),
-    limit: int = Query(100, ge=1, le=500, description="Maximum number of candidate records to return"),
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of authoritative hotspot records to return"),
     user: UserContext = Depends(require_operational_gis),
 ) -> Dict[str, Any]:
     """
-    Staff-only operational GIS endpoint returning hotspot candidates joined dynamically with source coordinates.
+    Staff-only operational GIS sourced exclusively from authoritative operational hotspots.
 
     Authorization:
         - Authenticated staff with VIEW_OPERATIONAL_GIS permission and OPERATIONAL data classification access.
         - Server-side jurisdiction scope enforcement (user.scope_zones).
 
     Data Boundary:
-        - Candidates in operations.db are dynamically resolved against citizen_reports in reports.db.
-        - Coordinates are never duplicated into operations.db.
+        - Only explicitly promoted rows in operational_hotspots are returned.
+        - Accepted/pending/rejected/closed candidates are never hotspot records.
+        - Coordinates are the immutable promotion-time snapshot and are revalidated before plotting.
         - Zero writes or reads to synthetic demo hotspots.db.
         - Citizen PII, user query text, image URLs, and credentials are never exposed.
     """
-    raw_candidates = list_candidates_gis(limit=limit, status_filter=status)
-    candidates = []
+    raw_hotspots = list_operational_hotspots(limit=limit)
+    hotspots = []
     policy = get_policy_engine()
     last_decision = None
     authorized_zones = []
-    for c in raw_candidates:
-        detected_zone = c.get("detected_zone")
+    for hotspot in raw_hotspots:
+        detected_zone = hotspot.get("detected_zone")
         target = ResourceTarget(
             resource_type=ResourceType.OPERATIONAL_GIS,
-            resource_id=c.get("candidate_id"),
+            resource_id=hotspot.get("operational_hotspot_id"),
             zone=detected_zone,
             classification=DataClassification.OPERATIONAL,
         )
@@ -1172,21 +1177,21 @@ async def get_operational_hotspot_candidates_gis(
         last_decision = gis_decision
         if detected_zone is not None and detected_zone not in authorized_zones:
             authorized_zones.append(detected_zone)
-        candidates.append(c)
+        hotspots.append(hotspot)
 
-    mapped_count = sum(1 for c in candidates if c.get("has_coordinates"))
-    unmapped_count = len(candidates) - mapped_count
+    mapped_count = sum(1 for hotspot in hotspots if hotspot.get("has_coordinates"))
+    unmapped_count = len(hotspots) - mapped_count
 
-    # Evidence is derived ONLY from candidates that already passed per-resource
+    # Evidence is derived ONLY from hotspots that already passed per-resource
     # authorization above, so an out-of-scope zone can never appear here. The GIS
     # evidence factory carries a zone label and no coordinates by construction.
     return {
-        "candidates": candidates,
-        "count": len(candidates),
+        "hotspots": hotspots,
+        "count": len(hotspots),
         "mapped_count": mapped_count,
         "unmapped_count": unmapped_count,
-        "source": "operational_candidate_store",
-        "disclaimer": "Internal Operational Data — NOT Official NMC Surveillance",
+        "source": "operational_hotspots",
+        "status": status or "promoted",
         "evidence": build_workflow_evidence(
             capability=Capability.OPERATIONAL_GIS,
             intent=Intent.OPERATIONAL_ACTION,
@@ -1194,6 +1199,28 @@ async def get_operational_hotspot_candidates_gis(
             evidence_items=[Evidence.for_gis_data(z) for z in authorized_zones],
             policy_decision=last_decision,
         ),
+    }
+
+
+@app.get("/public/operational-hotspots/gis")
+async def get_public_operational_hotspots_gis(
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of public-safe hotspot records"),
+) -> Dict[str, Any]:
+    """Public-safe projection of explicitly promoted operational hotspots.
+
+    The allowlist deliberately excludes candidate/report identifiers, staff actors,
+    decision reasons, accuracy, zones, protected report fields, and workflow state.
+    """
+    hotspots = [
+        public_operational_hotspot_view(item)
+        for item in list_operational_hotspots(limit=limit, include_scope_zone=False)
+    ]
+    return {
+        "hotspots": hotspots,
+        "count": len(hotspots),
+        "mapped_count": sum(1 for item in hotspots if item.get("has_coordinates")),
+        "unmapped_count": sum(1 for item in hotspots if not item.get("has_coordinates")),
+        "source": "operational_hotspots_public",
     }
 
 

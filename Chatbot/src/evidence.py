@@ -237,14 +237,14 @@ class Evidence:
         cls,
         scope_zone: str,
     ) -> Evidence:
-        """Create evidence for scope-restricted GIS operational data."""
+        """Create evidence for scope-restricted authoritative hotspot GIS data."""
         return cls(
             evidence_type=EvidenceType.GIS_DATA,
-            source_id="operational_gis",
-            source_kind=SourceType.CITIZEN_REPORT,
-            verification_status=VerificationStatus.PENDING_VERIFICATION,
+            source_id="operational_hotspots",
+            source_kind=SourceType.AUTHORITATIVE_NMC,
+            verification_status=VerificationStatus.AUTHORITATIVE,
             classification=DataClassification.OPERATIONAL,
-            summary=f"GIS data for zone {scope_zone}",
+            summary=f"Authoritative operational hotspot GIS data for zone {scope_zone}",
             metadata={"scope_zone": scope_zone},
             is_model_generated=False,
         )
