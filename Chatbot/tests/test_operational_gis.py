@@ -288,6 +288,8 @@ def test_public_hotspots_api_and_map_isolated_from_candidate_gis(client):
 
     public = client.get("/public/operational-hotspots/gis")
     assert public.status_code == 200
+    assert public.json()["hotspots"] == []
+    assert public.json()["publication_status"] == "not_configured"
     assert cand["candidate_id"] not in public.text
     assert r_id not in public.text
 

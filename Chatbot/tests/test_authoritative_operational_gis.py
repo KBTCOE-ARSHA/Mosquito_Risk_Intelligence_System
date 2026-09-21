@@ -189,27 +189,29 @@ def test_valid_wgs84_is_plottable_and_missing_or_invalid_pairs_are_not(client):
     assert payload["unmapped_count"] == 3
 
 
-def test_public_gis_uses_exact_safe_allowlist_and_leaks_no_workflow_data(client):
+def test_promotion_does_not_automatically_publish_hotspot_or_coordinates(client):
     report_id, candidate_id = _candidate(status=operations.ACCEPTED)
     promoted = _promote(candidate_id)
+
+    staff = client.get("/operational/hotspots/gis", headers=ADMIN)
+    assert staff.status_code == 200
+    assert staff.json()["hotspots"][0]["operational_hotspot_id"] == promoted["hotspot_id"]
 
     response = client.get("/public/operational-hotspots/gis")
 
     assert response.status_code == 200
-    item = response.json()["hotspots"][0]
-    assert set(item) == {
-        "operational_hotspot_id",
-        "status",
-        "promoted_at",
-        "latitude",
-        "longitude",
-        "has_coordinates",
-    }
-    assert item["operational_hotspot_id"] == promoted["hotspot_id"]
+    payload = response.json()
+    assert payload["hotspots"] == []
+    assert payload["count"] == payload["mapped_count"] == payload["unmapped_count"] == 0
+    assert payload["publication_status"] == "not_configured"
+    assert "separate explicit publication decision" in payload["detail"]
     body = response.text
     for protected in (
+        promoted["hotspot_id"],
         report_id,
         candidate_id,
+        "19.9975",
+        "73.7898",
         "gis_admin",
         "Explicit human promotion reason",
         "Protected report narrative",

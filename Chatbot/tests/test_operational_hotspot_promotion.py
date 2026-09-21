@@ -238,3 +238,9 @@ def test_promoted_operational_hotspot_is_not_connected_to_public_hotspots(client
     assert public_after == public_before
     assert promoted.json()["hotspot_id"] not in str(public_after)
 
+    operational_public = client.get("/public/operational-hotspots/gis")
+    assert operational_public.status_code == 200
+    assert operational_public.json()["hotspots"] == []
+    assert operational_public.json()["publication_status"] == "not_configured"
+    assert promoted.json()["hotspot_id"] not in operational_public.text
+
