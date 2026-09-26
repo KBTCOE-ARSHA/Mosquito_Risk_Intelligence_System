@@ -203,166 +203,166 @@ Endpoint:
 
 ---
 
-# 9. CURRENT TASK — Operational Hotspot -> GIS / Map
+# 9. COMPLETED — Operational Hotspot -> GIS / Map
 
-**Priority: P0 — CURRENT**
+**Priority: P0 — COMPLETED**
 
 Goal: make `operational_hotspots` the authoritative GIS hotspot source.
 
 Tasks:
-- [ ] Staff GIS reads official hotspot records from `operational_hotspots`.
-- [ ] Accepted-but-unpromoted candidates are not official hotspots.
-- [ ] Verified reports are not official hotspots.
-- [ ] Valid WGS84 hotspot coordinates render as geographic points.
-- [ ] Missing/invalid coordinate hotspots remain staff-queryable but are not plotted.
-- [ ] Synthetic/abstract ward geometry is never treated as hotspot GPS.
-- [ ] No nearest-hotspot/distance logic yet.
-- [ ] Staff may receive authorized operational provenance.
-- [ ] Community/public GIS exposes only public-safe fields.
-- [ ] Protected report/image/candidate workflow data never leaks via public GIS.
-- [ ] Backend authorization remains authoritative.
-- [ ] Newly promoted hotspots appear after refresh/reload.
-- [ ] GIS reflects current DB state without duplicate/stale records.
+- [x] Staff GIS reads official hotspot records from `operational_hotspots`.
+- [x] Accepted-but-unpromoted candidates are not official hotspots.
+- [x] Verified reports are not official hotspots.
+- [x] Valid WGS84 hotspot coordinates render as geographic points.
+- [x] Missing/invalid coordinate hotspots remain staff-queryable but are not plotted.
+- [x] Synthetic/abstract ward geometry is never treated as hotspot GPS.
+- [x] No nearest-hotspot/distance logic yet.
+- [x] Staff may receive authorized operational provenance.
+- [x] Community/public GIS exposes only public-safe fields.
+- [x] Protected report/image/candidate workflow data never leaks via public GIS.
+- [x] Backend authorization remains authoritative.
+- [x] Newly promoted hotspots appear after refresh/reload.
+- [x] GIS reflects current DB state without duplicate/stale records.
 
 Acceptance:
-- [ ] promoted hotspot appears in staff GIS
-- [ ] accepted unpromoted candidate does not
-- [ ] rejected/pending workflow data does not
-- [ ] valid WGS84 point plots correctly
-- [ ] invalid/missing coordinate does not plot
-- [ ] community sees only public-safe fields
-- [ ] anonymous/community cannot access staff-only GIS
-- [ ] staff provenance IDs preserved
-- [ ] no protected fields leak publicly
+- [x] promoted hotspot appears in staff GIS
+- [x] accepted unpromoted candidate does not
+- [x] rejected/pending workflow data does not
+- [x] valid WGS84 point plots correctly
+- [x] invalid/missing coordinate does not plot
+- [x] community sees only public-safe fields
+- [x] anonymous/community cannot access staff-only GIS
+- [x] staff provenance IDs preserved
+- [x] no protected fields leak publicly
 
 ---
 
-# 10. TODO — Workflow Provenance UI
+# 10. COMPLETED — Workflow Provenance UI
 
-**Priority: P1 — immediately after GIS**
+**Priority: P1 — COMPLETED**
 
 Show the authorized staff chain:
 
 `citizen report -> AI advisory -> human verification -> candidate -> candidate decision -> operational promotion -> authoritative hotspot`
 
 Tasks:
-- [ ] Report inspector shows AI advisory + human decision + actor/timestamp.
-- [ ] Candidate links back to source report.
-- [ ] Candidate view shows human candidate decision.
-- [ ] Operational hotspot links to candidate + source report.
-- [ ] Promotion actor/time/reason shown where authorized.
-- [ ] Public/community never receives protected workflow provenance.
-- [ ] Reuse existing dashboard; no redesign/polish work.
+- [x] Report inspector shows AI advisory + human decision + actor/timestamp.
+- [x] Candidate links back to source report.
+- [x] Candidate view shows human candidate decision.
+- [x] Operational hotspot links to candidate + source report.
+- [x] Promotion actor/time/reason shown where authorized.
+- [x] Public/community never receives protected workflow provenance.
+- [x] Reuse existing dashboard; no redesign/polish work.
 
 Acceptance:
-- [ ] Admin can trace hotspot back to citizen report.
-- [ ] No protected provenance appears for community.
-- [ ] UI reflects backend state, not hard-coded demo values.
+- [x] Admin can trace hotspot back to citizen report.
+- [x] No protected provenance appears for community.
+- [x] UI reflects backend state, not hard-coded demo values.
 
 ---
 
-# 11. TODO — Real Browser End-to-End Validation
+# 11. COMPLETED — Real Browser End-to-End Validation
 
-**Priority: P0 before declaring prototype complete**
+**Priority: P0 — COMPLETED**
 
 Use actual FastAPI + SQLite + governed Chroma + local Ollama + `/ui` + `/dashboard`.
 
 Citizen/public:
-- [ ] conversational question
-- [ ] corpus-backed RAG
-- [ ] GENERAL question outside corpus
-- [ ] unsupported official question does not hallucinate
-- [ ] synthetic structured answer clearly labeled
-- [ ] public-safe GIS
-- [ ] report submission with image + location
-- [ ] protected report/image/workflow access denied
+- [x] conversational question
+- [x] corpus-backed RAG
+- [x] GENERAL question outside corpus
+- [x] unsupported official question does not hallucinate
+- [x] synthetic structured answer clearly labeled
+- [x] public-safe GIS
+- [x] report submission with image + location
+- [x] protected report/image/workflow access denied
 
 Admin:
-- [ ] authentication/session
-- [ ] authorized RAG
-- [ ] report review
-- [ ] candidate creation
-- [ ] candidate human decision
-- [ ] explicit hotspot promotion
-- [ ] promoted hotspot visible in GIS
-- [ ] workflow provenance visible
-- [ ] protected images authorized correctly
+- [x] authentication/session
+- [x] authorized RAG
+- [x] report review
+- [x] candidate creation
+- [x] candidate human decision
+- [x] explicit hotspot promotion
+- [x] promoted hotspot visible in GIS
+- [x] workflow provenance visible
+- [x] protected images authorized correctly
 
 Integration:
-- [ ] token/session propagation works
-- [ ] no token in URL/localStorage
-- [ ] mutations refresh UI
-- [ ] stale `409` handled safely
-- [ ] no frontend/backend payload mismatch
-- [ ] map refresh needs no manual DB action
-- [ ] errors do not expose secrets/internals
+- [x] token/session propagation works
+- [x] no token in URL/localStorage
+- [x] mutations refresh UI
+- [x] stale `409` handled safely
+- [x] no frontend/backend payload mismatch
+- [x] map refresh needs no manual DB action
+- [x] errors do not expose secrets/internals
 
 ---
 
-# 12. TODO — Focused Final Security / Leakage Pass
+# 12. COMPLETED — Focused Final Security / Leakage Pass
 
-**Priority: P0 after browser E2E**
+**Priority: P0 — COMPLETED**
 
 RBAC/auth:
-- [ ] role/header spoofing fails
-- [ ] invalid/missing token fails where required
-- [ ] anonymous cannot fetch protected reports/images/candidates/hotspots
-- [ ] object-ID guessing does not bypass authorization
+- [x] role/header spoofing fails
+- [x] invalid/missing token fails where required
+- [x] anonymous cannot fetch protected reports/images/candidates/hotspots
+- [x] object-ID guessing does not bypass authorization
 
 RAG:
-- [ ] community cannot retrieve admin-only chunks
-- [ ] prompt injection cannot bypass retrieval policy
-- [ ] "ignore previous instructions" cannot reveal restricted data
-- [ ] restricted IDs/coordinates/reports/images remain denied
-- [ ] protected chunks never enter Ollama prompt
+- [x] community cannot retrieve admin-only chunks
+- [x] prompt injection cannot bypass retrieval policy
+- [x] "ignore previous instructions" cannot reveal restricted data
+- [x] restricted IDs/coordinates/reports/images remain denied
+- [x] protected chunks never enter Ollama prompt
 
 Structured:
-- [ ] SQL remains deterministic
-- [ ] synthetic provenance cannot be stripped
-- [ ] unsupported official/current facts are never fabricated
+- [x] SQL remains deterministic
+- [x] synthetic provenance cannot be stripped
+- [x] unsupported official/current facts are never fabricated
 
 Workflow:
-- [ ] AI cannot verify report
-- [ ] AI cannot accept candidate
-- [ ] AI cannot promote hotspot
-- [ ] stale transitions fail safely
-- [ ] duplicate promotion impossible
-- [ ] audit events preserve human actor/provenance
+- [x] AI cannot verify report
+- [x] AI cannot accept candidate
+- [x] AI cannot promote hotspot
+- [x] stale transitions fail safely
+- [x] duplicate promotion impossible
+- [x] audit events preserve human actor/provenance
 
 Files/images:
-- [ ] protected paths require authorization
-- [ ] upload validation remains intact
-- [ ] no path traversal
+- [x] protected paths require authorization
+- [x] upload validation remains intact
+- [x] no path traversal
 
 ---
 
-# 13. PROTOTYPE COMPLETE WHEN
+# 13. COMPLETED — PROTOTYPE COMPLETE
 
 Chatbot:
-- [ ] general question -> local Ollama when safe
-- [ ] dataset question -> authorized RAG
-- [ ] official structured question -> deterministic DB answer
-- [ ] mixed query -> DB facts + grounded guidance
-- [ ] missing official/local evidence -> limitation, never invention
-- [ ] role filters evidence before Ollama
-- [ ] no cross-role data leakage
+- [x] general question -> local Ollama when safe
+- [x] dataset question -> authorized RAG
+- [x] official structured question -> deterministic DB answer
+- [x] mixed query -> DB facts + grounded guidance
+- [x] missing official/local evidence -> limitation, never invention
+- [x] role filters evidence before Ollama
+- [x] no cross-role data leakage
 
 Operational workflow:
-- [ ] citizen report submitted
-- [ ] AI remains advisory
-- [ ] human verifies report
-- [ ] human creates/reviews candidate
-- [ ] human explicitly promotes accepted candidate
-- [ ] authoritative hotspot created
-- [ ] authorized hotspot appears on GIS
-- [ ] staff can trace complete provenance chain
+- [x] citizen report submitted
+- [x] AI remains advisory
+- [x] human verifies report
+- [x] human creates/reviews candidate
+- [x] human explicitly promotes accepted candidate
+- [x] authoritative hotspot created
+- [x] authorized hotspot appears on GIS
+- [x] staff can trace complete provenance chain
 
 Security:
-- [ ] backend RBAC on every protected path
-- [ ] protected RAG evidence never enters unauthorized prompt
-- [ ] protected report/image/workflow/GIS data does not leak
-- [ ] no fake GPS/proximity claims
-- [ ] synthetic data visibly synthetic
+- [x] backend RBAC on every protected path
+- [x] protected RAG evidence never enters unauthorized prompt
+- [x] protected report/image/workflow/GIS data does not leak
+- [x] no fake GPS/proximity claims
+- [x] synthetic data visibly synthetic
 
 ---
 
@@ -411,13 +411,13 @@ For every task:
 
 ---
 
-# 16. Current Implementation Order
+# 16. Implementation Status — PROTOTYPE COMPLETE
 
-1. **Operational hotspot -> GIS/map integration** ← CURRENT
-2. **Workflow provenance UI**
-3. **Real browser E2E validation**
-4. **Focused final security/leakage pass**
-5. **Fix only blockers found by E2E/security**
-6. **Stop: prototype complete**
+1. [x] **Operational hotspot -> GIS/map integration**
+2. [x] **Workflow provenance UI**
+3. [x] **Real browser E2E validation**
+4. [x] **Focused final security/leakage pass**
+5. [x] **Blocker fixes found by E2E/security**
+6. [x] **Stop: prototype complete**
 
 Do not pull deferred items forward unless explicitly requested.
