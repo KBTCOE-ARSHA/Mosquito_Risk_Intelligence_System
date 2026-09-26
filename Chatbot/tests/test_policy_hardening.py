@@ -489,7 +489,8 @@ def test_audit_attribution_and_secret_hygiene(client, bob_headers):
     resp_ws = client.post(
         f"/hotspot-candidates/{cand_id}/decision",
         headers=bob_headers,
-        json={"status": "accepted", "review_reason": "   "},
+        json={"status": "accepted", "review_reason": "   ",
+              "expected_status": "pending_operational_review"},
     )
     assert resp_ws.status_code == 422
 
@@ -497,7 +498,8 @@ def test_audit_attribution_and_secret_hygiene(client, bob_headers):
     resp_ok = client.post(
         f"/hotspot-candidates/{cand_id}/decision",
         headers=bob_headers,
-        json={"status": "accepted", "review_reason": "Authorizing larvicide team"},
+        json={"status": "accepted", "review_reason": "Authorizing larvicide team",
+              "expected_status": "pending_operational_review"},
     )
     assert resp_ok.status_code == 200
 

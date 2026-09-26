@@ -758,6 +758,10 @@ class HotspotCandidateCreate(BaseModel):
 class HotspotCandidateDecision(BaseModel):
     status: Literal["accepted", "rejected", "closed", "pending_operational_review"]
     review_reason: str = Field(..., min_length=1, max_length=2000)
+    expected_status: Literal["accepted", "pending_operational_review", "rejected", "closed"] = Field(
+        ...,
+        description="Candidate state the reviewer saw; stale decisions are refused with 409.",
+    )
 
 
 class HotspotCandidatePromotion(BaseModel):
@@ -1071,10 +1075,13 @@ async def decide_hotspot_candidate(
             request.review_reason,
             reviewed_by=user.user_id,
             actor_type=user.actor_type,
+            expected_status=request.expected_status,
         )
     except CandidateNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
     except CandidateSourceIneligibleError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

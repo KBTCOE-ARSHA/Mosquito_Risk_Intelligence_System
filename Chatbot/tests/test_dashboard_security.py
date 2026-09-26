@@ -17,7 +17,10 @@ def _dashboard_script() -> str:
     match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
     assert match, "dashboard script not found"
     # Do not execute the browser startup path; tests directly invoke the real helpers below.
-    return match.group(1).replace("    updateAuthUI();", "")
+    script = match.group(1)
+    startup_call = script.rfind("\n    updateAuthUI();")
+    assert startup_call >= 0, "dashboard startup call not found"
+    return script[:startup_call] + script[startup_call:].replace("\n    updateAuthUI();", "", 1)
 
 
 def _run_dashboard_script(appended_js: str) -> str:
@@ -25,7 +28,9 @@ def _run_dashboard_script(appended_js: str) -> str:
     driver = f"""
 const elements = new Map();
 function element() {{
-  return {{style: {{}}, hidden: false, src: "", value: "", addEventListener() {{}},
+  return {{style: {{}}, hidden: false, src: "", value: "", innerHTML: "", textContent: "", children: [],
+    replaceChildren(...nodes) {{ this.children = nodes; this.innerHTML = ""; }},
+    appendChild(node) {{ this.children.push(node); }}, addEventListener() {{}},
     setAttribute() {{}}, getAttribute() {{ return ""; }},
     closest() {{ return null; }}, classList: {{ add() {{}}, remove() {{}} }}}};
 }}
@@ -38,6 +43,7 @@ function element() {{
 global.window = {{ location: {{ origin: "https://dashboard.test" }} }};
 global.document = {{
   getElementById(id) {{ return elements.get(id) || null; }},
+  createElement() {{ return element(); }},
   querySelectorAll() {{ return []; }},
   body: {{ contains() {{ return true; }} }},
 }};
@@ -49,6 +55,52 @@ global.fetch = async () => {{ throw new Error("fetch was not configured"); }};
     return subprocess.run(
         ["node"], input=driver, capture_output=True, text=True, encoding="utf-8", check=True
     ).stdout
+
+
+def test_logout_or_auth_failure_clears_all_protected_dashboard_state():
+    output = _run_dashboard_script(
+        """
+activeToken = "expired-token";
+verifiedSession = {user_id: "staff_admin", role: "admin"};
+gisCandidatesCache = [{operational_hotspot_id: "ophs_secret", latitude: 19.9, longitude: 73.8}];
+selectedCandidateId = "ophs_secret";
+elements.get("reportsList").innerHTML = "protected report reviewer notes";
+elements.get("candidatesList").innerHTML = "protected candidate provenance";
+elements.get("gisMarkersLayer").innerHTML = "protected marker coordinates";
+elements.get("gisAccuracyLayer").innerHTML = "protected accuracy geometry";
+elements.get("mapGrid").innerHTML = "protected coordinate labels";
+elements.get("unmappedList").innerHTML = "protected unmapped provenance";
+elements.get("gisInspectorContent").innerHTML = "protected promoter identity";
+elements.get("gisTotalCount").textContent = "7";
+elements.get("gisMappedCount").textContent = "6";
+elements.get("gisUnmappedCount").textContent = "1";
+invalidateStaffSession(401);
+process.stdout.write(JSON.stringify({
+  activeToken,
+  verifiedSession,
+  cache: gisCandidatesCache,
+  selectedCandidateId,
+  reports: elements.get("reportsList").innerHTML,
+  candidates: elements.get("candidatesList").innerHTML,
+  markers: elements.get("gisMarkersLayer").innerHTML,
+  accuracy: elements.get("gisAccuracyLayer").innerHTML,
+  grid: elements.get("mapGrid").innerHTML,
+  unmapped: elements.get("unmappedList").innerHTML,
+  inspector: elements.get("gisInspectorContent").innerHTML,
+  counts: [elements.get("gisTotalCount").textContent, elements.get("gisMappedCount").textContent,
+           elements.get("gisUnmappedCount").textContent, elements.get("unmappedCountBadge").textContent],
+}));
+"""
+    )
+    state = json.loads(output)
+
+    assert state["activeToken"] == ""
+    assert state["verifiedSession"] is None
+    assert state["cache"] == []
+    assert state["selectedCandidateId"] is None
+    for key in ("reports", "candidates", "markers", "accuracy", "grid", "unmapped", "inspector"):
+        assert "protected" not in state[key]
+    assert state["counts"] == ["0", "0", "0", "0"]
 
 
 def test_report_card_escapes_every_untrusted_report_field_at_the_rendering_boundary():

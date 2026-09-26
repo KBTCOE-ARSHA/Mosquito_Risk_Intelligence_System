@@ -127,6 +127,7 @@ def _accept_and_promote(candidate_id: str) -> dict:
         "Accepted after operational review.",
         reviewed_by="staff_admin_001",
         actor_type="human",
+        expected_status=operations.PENDING_OPERATIONAL_REVIEW,
     )
     return operations.promote_candidate(
         candidate_id,

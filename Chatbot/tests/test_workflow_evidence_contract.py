@@ -140,6 +140,7 @@ def _zoned_operational_hotspot(zone: str = "West") -> dict:
         "Accepted after human review.",
         reviewed_by="staff_admin_001",
         actor_type="human",
+        expected_status=operations.PENDING_OPERATIONAL_REVIEW,
     )
     return operations.promote_candidate(
         candidate["candidate_id"],
@@ -294,7 +295,8 @@ def test_candidate_decision_records_human_provenance_without_claiming_official_s
 
     decided = client.post(
         f"/hotspot-candidates/{candidate_id}/decision", headers=admin_headers,
-        json={"status": "accepted", "review_reason": "Confirmed on site."},
+        json={"status": "accepted", "review_reason": "Confirmed on site.",
+              "expected_status": "pending_operational_review"},
     )
     assert decided.status_code == 200
     evidence = decided.json()["evidence"]
@@ -369,7 +371,8 @@ def test_9a_review_target_and_human_authority_survive_evidence_changes(
         "/hotspot-candidates", headers=field_headers,
         json={"source_report_id": report_id, "creation_reason": "Needs operational review."},
     ).json()["candidate_id"]
-    body = {"status": "accepted", "review_reason": "Attempt."}
+    body = {"status": "accepted", "review_reason": "Attempt.",
+            "expected_status": "pending_operational_review"}
 
     # SEC-WF-01: out-of-scope decision is still a non-enumerating 404 with no evidence.
     oos = client.post(

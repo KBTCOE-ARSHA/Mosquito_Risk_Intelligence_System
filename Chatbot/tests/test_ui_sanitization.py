@@ -91,6 +91,37 @@ try {{
     return json.loads(result.stdout)
 
 
+def run_js_conversation_storage(role: str, stored: list, in_memory: list | None = None,
+                                action: str = "load") -> dict:
+    """Execute the real conversation storage boundary without booting the whole UI."""
+    js_code = APP_JS_PATH.read_text(encoding="utf-8")
+    start = js_code.index("  function safeCitizenAssistantData")
+    end = js_code.index("  function renderConversationList", start)
+    storage_functions = js_code[start:end]
+    script = f"""
+const STORAGE_KEY = "mosquito_rag_conversations_v1";
+const values = new Map([[STORAGE_KEY, JSON.stringify({json.dumps(stored)})]]);
+const localStorage = {{
+  getItem: (key) => values.has(key) ? values.get(key) : null,
+  setItem: (key, value) => values.set(key, value),
+  removeItem: (key) => values.delete(key),
+}};
+let currentRole = {json.dumps(role)};
+let conversations = {json.dumps(in_memory or [])};
+{storage_functions}
+if ({json.dumps(action)} === "load") loadConversationsFromStorage();
+if ({json.dumps(action)} === "save") saveConversationsToStorage();
+process.stdout.write(JSON.stringify({{
+  conversations,
+  stored: JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"),
+}}));
+"""
+    result = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True
+    )
+    return json.loads(result.stdout)
+
+
 # ── 1. Structural Checks on static/app.js ──
 
 def test_staff_token_is_tab_only_and_never_placed_in_a_url():
@@ -99,6 +130,66 @@ def test_staff_token_is_tab_only_and_never_placed_in_a_url():
     assert "localStorage.getItem(STAFF_TOKEN_KEY)" not in js_code
     assert "localStorage.setItem(STAFF_TOKEN_KEY" not in js_code
     assert "?token=" not in js_code
+
+
+def test_persisted_history_is_explicitly_public_and_strips_photo_gps_and_internal_payloads():
+    stored = [
+        {"id": "legacy", "messages": [{"role": "assistant", "data": {"answer": "legacy secret"}}]},
+        {"id": "staff", "access_mode": "staff", "messages": [
+            {"role": "assistant", "data": {"answer": "staff-only answer"}}
+        ]},
+        {"id": "citizen", "access_mode": "citizen", "title": "Public chat", "messages": [
+            {"role": "user", "text": "My report", "media": {
+                "photoDataUrl": "data:image/jpeg;base64,PRIVATEPHOTO",
+                "photoName": "site.jpg", "hasGps": True,
+                "gpsCoords": {"latitude": 19.9975, "longitude": 73.7898, "accuracy": 4.0},
+            }},
+            {"role": "assistant", "data": {
+                "answer": "Public prevention guidance",
+                "sources": [
+                    {"title": "Public health guidance", "document_id": "doc_internal_123"},
+                    {"title": "C:\\private\\corpus.txt"},
+                ],
+                "metadata": {"route": "rag", "data_provenance": "reference_guideline_corpus",
+                             "sql": "SELECT protected", "internal_trace": "secret"},
+            }},
+            {"role": "report", "report": {
+                "report_id": "rpt_receipt", "status": "pending_verification",
+                "reviewed_by": "staff_secret", "admin_notes": "protected note",
+                "latitude": 19.9975, "image_url": "/reports/rpt_receipt/image",
+            }},
+        ]},
+    ]
+
+    result = run_js_conversation_storage("citizen", stored)
+    assert [conversation["id"] for conversation in result["conversations"]] == ["citizen"]
+    serialized = json.dumps(result["stored"])
+    for secret in (
+        "legacy secret", "staff-only answer", "PRIVATEPHOTO", "19.9975", "73.7898",
+        "doc_internal_123", "SELECT protected", "staff_secret", "protected note", "image_url",
+    ):
+        assert secret not in serialized
+    assert "Public prevention guidance" in serialized
+    assert "Public health guidance" in serialized
+    assert result["stored"][0]["access_mode"] == "citizen"
+
+
+def test_staff_conversations_are_memory_only_and_role_or_auth_changes_reset_context():
+    public_history = [{"id": "public", "access_mode": "citizen", "messages": []}]
+    staff_memory = [{"id": "staff", "access_mode": "staff", "messages": [
+        {"role": "assistant", "data": {"answer": "protected staff corpus answer"}}
+    ]}]
+    result = run_js_conversation_storage("administrator", public_history, staff_memory, action="save")
+    assert result["stored"] == public_history
+    assert "protected staff corpus answer" not in json.dumps(result["stored"])
+
+    js_code = APP_JS_PATH.read_text(encoding="utf-8")
+    role_handler = js_code[js_code.index('saveRoleBtn.addEventListener("click"'):
+                           js_code.index("updateRoleUI();", js_code.index('saveRoleBtn.addEventListener("click"')) + 300]
+    assert "resetConversationContextForRole();" in role_handler
+    ask_failure = js_code[js_code.index("if (!response.ok)", js_code.index('fetch("/ask"')):
+                          js_code.index("} else {", js_code.index("if (!response.ok)", js_code.index('fetch("/ask"')))]
+    assert "invalidateChatStaffSession();" in ask_failure
 
 
 def test_ask_headers_authenticate_staff_but_leave_public_requests_anonymous():

@@ -2,7 +2,7 @@
  * Mosquito RAG Nashik — Modern Conversational Chatbot UI & Multi-Role Shell
  *
  * Supports:
- *   - Modern ChatGPT-Style Conversational UX with Persistent History (localStorage)
+ *   - Modern conversational UX with public-only persistent history
  *   - Grounded RAG / Structured / Hybrid Query Pipeline (/ask)
  *   - Robust Image Attachment Preview & Validation (JPEG, PNG, WebP)
  *   - Camera Capture Integration (WebRTC live video + fallback)
@@ -411,6 +411,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (staffTokenInput) staffTokenInput.value = "";
       updateRoleUI();
+      resetConversationContextForRole();
       closeRoleModal();
       announceToScreenReader(`Role switched to ${currentRole}`);
     });
@@ -419,18 +420,96 @@ document.addEventListener("DOMContentLoaded", () => {
   updateRoleUI();
 
   // ── 4. Conversation History Management (localStorage) ──
+  function safeCitizenAssistantData(data) {
+    const sourceLabels = Array.isArray(data && data.sources)
+      ? data.sources.map((source) => {
+          if (typeof source === "string") return source.trim();
+          if (source && source.title) return String(source.title).trim();
+          if (source && source.source) return String(source.source).trim();
+          return "";
+        }).filter((source) => source && !source.includes("\\") && !source.includes("/") && !source.toLowerCase().includes("chunk"))
+      : [];
+    const metadata = data && data.metadata ? data.metadata : {};
+    return {
+      answer: data && typeof data.answer === "string" ? data.answer : "",
+      sources: Array.from(new Set(sourceLabels)).slice(0, 5),
+      metadata: {
+        route: metadata.route || null,
+        data_provenance: metadata.data_provenance || null,
+      },
+    };
+  }
+
+  function safeCitizenConversation(conv) {
+    const messages = Array.isArray(conv.messages) ? conv.messages.map((message) => {
+      if (message.role === "user") {
+        return {
+          role: "user",
+          text: typeof message.text === "string" ? message.text : "",
+          media: {
+            photoDataUrl: null,
+            photoName: message.media && message.media.photoName ? String(message.media.photoName) : null,
+            hasGps: Boolean(message.media && message.media.hasGps),
+            gpsCoords: null,
+          },
+          timestamp: message.timestamp,
+        };
+      }
+      if (message.role === "assistant") {
+        return { role: "assistant", data: safeCitizenAssistantData(message.data), timestamp: message.timestamp };
+      }
+      if (message.role === "report") {
+        const report = message.report || {};
+        return {
+          role: "report",
+          report: {
+            report_id: report.report_id || null,
+            created_at: report.created_at || null,
+            ai_visual_assessment: report.ai_visual_assessment || null,
+            ai_risk_score: report.ai_risk_score || null,
+            status: report.status || null,
+            language: report.language || null,
+          },
+          timestamp: message.timestamp,
+        };
+      }
+      return null;
+    }).filter(Boolean) : [];
+    return {
+      id: conv.id,
+      title: conv.title || "New Conversation",
+      createdAt: conv.createdAt,
+      access_mode: "citizen",
+      messages,
+    };
+  }
+
   function loadConversationsFromStorage() {
+    if (currentRole !== "citizen") {
+      conversations = [];
+      return;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      conversations = raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      conversations = Array.isArray(parsed)
+        ? parsed.filter((conv) => conv && conv.access_mode === "citizen").map(safeCitizenConversation)
+        : [];
+      // Purge legacy/unlabelled or over-broad records instead of assuming they are public-safe.
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
     } catch (e) {
       conversations = [];
+      localStorage.removeItem(STORAGE_KEY);
     }
   }
 
   function saveConversationsToStorage() {
+    if (currentRole !== "citizen") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      const publicConversations = conversations
+        .filter((conv) => conv && conv.access_mode === "citizen")
+        .map(safeCitizenConversation);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(publicConversations));
     } catch (e) {
       console.warn("Failed to save conversations to storage:", e);
     }
@@ -514,6 +593,7 @@ document.addEventListener("DOMContentLoaded", () => {
       id: "conv_" + Date.now(),
       title: "New Conversation",
       createdAt: new Date().toISOString(),
+      access_mode: currentRole === "citizen" ? "citizen" : "staff",
       messages: [],
     };
     conversations.unshift(newConv);
@@ -567,17 +647,54 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!conv) return;
 
     if (role === "user") {
-      conv.messages.push({ role: "user", text: payload.text, media: payload.media, timestamp: Date.now() });
+      const media = payload.media || {};
+      conv.messages.push({
+        role: "user",
+        text: payload.text,
+        media: {
+          photoDataUrl: null,
+          photoName: media.photoName || null,
+          hasGps: Boolean(media.hasGps),
+          gpsCoords: null,
+        },
+        timestamp: Date.now(),
+      });
       if (conv.title === "New Conversation" && payload.text) {
         conv.title = payload.text.slice(0, 32) + (payload.text.length > 32 ? "..." : "");
       }
     } else if (role === "assistant") {
-      conv.messages.push({ role: "assistant", data: payload.data, timestamp: Date.now() });
+      conv.messages.push({
+        role: "assistant",
+        data: currentRole === "citizen" ? safeCitizenAssistantData(payload.data) : payload.data,
+        timestamp: Date.now(),
+      });
     } else if (role === "report") {
       conv.messages.push({ role: "report", report: payload.report, timestamp: Date.now() });
     }
     saveConversationsToStorage();
     renderConversationList();
+  }
+
+  function resetConversationContextForRole() {
+    conversations = [];
+    activeConversationId = null;
+    chatStream.innerHTML = "";
+    loadConversationsFromStorage();
+    if (conversations.length > 0) {
+      activeConversationId = conversations[0].id;
+      renderConversationList();
+      selectConversation(activeConversationId);
+    } else {
+      startNewConversation();
+    }
+  }
+
+  function invalidateChatStaffSession() {
+    sessionStorage.removeItem(STAFF_TOKEN_KEY);
+    currentRole = "citizen";
+    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+    updateRoleUI();
+    resetConversationContextForRole();
   }
 
   // ── 5. Auto-Expanding Input & Character Counter ──
@@ -1154,6 +1271,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           const detailMsg = errorData.detail || `Server error (${response.status})`;
+          if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
+            invalidateChatStaffSession();
+          }
           appendAssistantError(detailMsg, query);
         } else {
           const data = await response.json();

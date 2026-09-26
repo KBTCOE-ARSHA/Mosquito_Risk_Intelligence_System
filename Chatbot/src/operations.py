@@ -63,7 +63,7 @@ class CandidateNotFoundError(CandidateError):
 
 
 class CandidateConflictError(CandidateError):
-    """Raised when one source report already has a candidate."""
+    """Raised when candidate creation or mutation conflicts with stored state."""
 
 
 class CandidateSourceIneligibleError(CandidateError):
@@ -594,6 +594,7 @@ def decide_candidate(
     *,
     reviewed_by: str,
     actor_type: str,
+    expected_status: str,
 ) -> Dict[str, Any]:
     """Apply an authorized, audited candidate decision after source revalidation.
 
@@ -618,6 +619,8 @@ def decide_candidate(
         raise CandidateError("Candidate review reason must be 2000 characters or fewer.")
     if new_status not in ALLOWED_CANDIDATE_STATUSES:
         raise CandidateError("Invalid hotspot candidate status.")
+    if expected_status not in ALLOWED_CANDIDATE_STATUSES:
+        raise CandidateError("Invalid expected hotspot candidate status.")
 
     init_operations_db()
     updated_at = _utc_now()
@@ -629,6 +632,10 @@ def decide_candidate(
         if not current:
             raise CandidateNotFoundError("Hotspot candidate not found.")
         previous_status = current["status"]
+        if previous_status != expected_status:
+            raise CandidateConflictError(
+                "Candidate status changed since it was reviewed; reload and retry."
+            )
         if new_status not in VALID_CANDIDATE_TRANSITIONS.get(previous_status, set()):
             raise CandidateError(
                 f"Invalid candidate transition from '{previous_status}' to '{new_status}'."
@@ -645,7 +652,9 @@ def decide_candidate(
             (new_status, updated_at, updated_at, reviewed_by, reason, candidate_id, previous_status),
         )
         if cursor.rowcount == 0:
-            raise CandidateError("Candidate status changed concurrently; reload and retry.")
+            raise CandidateConflictError(
+                "Candidate status changed concurrently; reload and retry."
+            )
         _record_event(
             conn,
             candidate_id=candidate_id,

@@ -104,7 +104,8 @@ def _candidate(client: TestClient) -> dict:
 def _decide(client: TestClient, candidate_id: str, status: str) -> dict:
     response = client.post(
         f"/hotspot-candidates/{candidate_id}/decision", headers=ADMIN,
-        json={"status": status, "review_reason": "Reviewed by officer."},
+        json={"status": status, "review_reason": "Reviewed by officer.",
+              "expected_status": "pending_operational_review"},
     )
     assert response.status_code == 200
     return response.json()

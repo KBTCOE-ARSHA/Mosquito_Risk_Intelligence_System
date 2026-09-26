@@ -160,6 +160,7 @@ def test_decide_candidate_with_non_human_actor_raises_and_writes_nothing(client,
         operations.decide_candidate(
             candidate["candidate_id"], "accepted", "Automated approval",
             reviewed_by="ai_agent_007", actor_type="ai_agent",
+            expected_status="pending_operational_review",
         )
 
     assert before[0] == "pending_operational_review"
@@ -188,6 +189,7 @@ def test_decide_candidate_without_actor_identity_refuses(client, field_headers):
         operations.decide_candidate(
             candidate["candidate_id"], "accepted", "Anonymous approval",
             reviewed_by="   ", actor_type="human",
+            expected_status="pending_operational_review",
         )
 
     assert _candidate_state(candidate["candidate_id"]) == before
@@ -255,7 +257,8 @@ def test_non_human_context_is_denied_at_candidate_decision_endpoint(
     response = client.post(
         f"/hotspot-candidates/{candidate['candidate_id']}/decision",
         headers={"Authorization": "Bearer test-admin-secret"},
-        json={"status": "accepted", "review_reason": "Automated acceptance attempt."},
+        json={"status": "accepted", "review_reason": "Automated acceptance attempt.",
+              "expected_status": "pending_operational_review"},
     )
 
     assert response.status_code == 403
@@ -269,7 +272,8 @@ def test_out_of_scope_decision_is_indistinguishable_from_nonexistent_candidate(
 ):
     candidate = _create_candidate(client, field_headers)
     before = _candidate_state(candidate["candidate_id"])
-    body = {"status": "accepted", "review_reason": "Out of jurisdiction attempt."}
+    body = {"status": "accepted", "review_reason": "Out of jurisdiction attempt.",
+            "expected_status": "pending_operational_review"}
 
     real = client.post(
         f"/hotspot-candidates/{candidate['candidate_id']}/decision",
@@ -294,7 +298,8 @@ def test_in_scope_human_admin_can_still_decide_a_candidate(client, field_headers
     response = client.post(
         f"/hotspot-candidates/{candidate['candidate_id']}/decision",
         headers=admin_headers,
-        json={"status": "accepted", "review_reason": "Inspected and confirmed on site."},
+        json={"status": "accepted", "review_reason": "Inspected and confirmed on site.",
+              "expected_status": "pending_operational_review"},
     )
 
     assert response.status_code == 200

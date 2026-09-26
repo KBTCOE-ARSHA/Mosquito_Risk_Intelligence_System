@@ -60,6 +60,7 @@ def _complete_workflow() -> tuple[dict, dict, dict]:
         "Accepted after human operational review",
         reviewed_by="workflow_admin",
         actor_type="human",
+        expected_status=operations.PENDING_OPERATIONAL_REVIEW,
     )
     hotspot = operations.promote_candidate(
         candidate["candidate_id"],
