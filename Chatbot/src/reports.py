@@ -81,6 +81,8 @@ EVENT_REOPENED = "reopened"
 EVENT_REJECTED = "rejected"
 EVENT_NEEDS_INSPECTION = "needs_inspection"
 EVENT_DUPLICATE = "duplicate"
+EVENT_JURISDICTION_ASSIGNED = "jurisdiction_assigned"
+EVENT_JURISDICTION_REASSIGNED = "jurisdiction_reassigned"
 
 _STORED_IMAGE_NAME = re.compile(r"^rpt_[0-9a-f]{12}\.(?:jpg|png|webp)$")
 
@@ -119,6 +121,9 @@ def _citizen_reports_ddl(table: str) -> str:
             longitude REAL,
             location_accuracy REAL,
             detected_zone TEXT,
+            zone_source TEXT,
+            assigned_at TEXT,
+            assigned_by TEXT,
             ai_visual_assessment TEXT,
             ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
             ai_assessment_snapshot TEXT,
@@ -177,7 +182,7 @@ def init_reports_db() -> None:
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
         for column in (
             "updated_at", "verified_at", "verified_by", "ai_assessment_snapshot",
-            "reviewed_at", "reviewed_by",
+            "reviewed_at", "reviewed_by", "zone_source", "assigned_at", "assigned_by",
         ):
             if column not in existing_columns:
                 cursor.execute(f"ALTER TABLE citizen_reports ADD COLUMN {column} TEXT")
@@ -495,6 +500,7 @@ def get_report_scope_data(report_id: str) -> Optional[Dict[str, Any]]:
 def list_reports(
     status_filter: Optional[str] = None,
     scope_zones: Optional[FrozenSet[str] | Set[str]] = None,
+    include_unassigned: bool = False,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
     """List reports for an already-authorized staff caller, filtered by scope if restricted."""
@@ -509,10 +515,13 @@ def list_reports(
 
     if scope_zones is not None:
         if not scope_zones:
-            clauses.append("1 = 0")
+            clauses.append("detected_zone IS NULL" if include_unassigned else "1 = 0")
         else:
             placeholders = ",".join("?" for _ in scope_zones)
-            clauses.append(f"detected_zone IN ({placeholders})")
+            zone_clause = f"detected_zone IN ({placeholders})"
+            if include_unassigned:
+                zone_clause = f"({zone_clause} OR detected_zone IS NULL)"
+            clauses.append(zone_clause)
             params.extend(list(scope_zones))
 
     if clauses:
@@ -524,6 +533,113 @@ def list_reports(
         conn.row_factory = sqlite3.Row
         rows = conn.execute(query, tuple(params)).fetchall()
     return [_report_row_to_dict(row) for row in rows]
+
+
+def list_assignable_jurisdictions() -> List[str]:
+    """Return configured staff jurisdiction names without inferring geographic boundaries."""
+    init_reports_db()
+    zones: set[str] = set()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT scope_zones FROM staff_users WHERE is_active = 1 AND scope_zones IS NOT NULL"
+        ).fetchall()
+    for (raw_scope,) in rows:
+        try:
+            parsed = json.loads(raw_scope)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(parsed, list):
+            continue
+        for zone in parsed:
+            if isinstance(zone, str) and zone.strip():
+                zones.add(zone.strip())
+    return sorted(zones)
+
+
+def assign_report_jurisdiction(
+    report_id: str,
+    zone: str,
+    *,
+    assigned_by: str,
+    actor_type: str,
+    expected_zone: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Apply an explicit human jurisdiction assignment with provenance and audit."""
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise ReportAuthorityError("Jurisdiction assignment requires a human staff actor.")
+    if not isinstance(assigned_by, str) or not assigned_by.strip():
+        raise ReportAuthorityError("Jurisdiction assignment requires an attributable actor identity.")
+    if not isinstance(zone, str) or not zone.strip() or len(zone.strip()) > 100:
+        raise ReportValidationError("A valid jurisdiction zone is required.")
+    normalized_zone = zone.strip()
+    if expected_zone is not None:
+        if not isinstance(expected_zone, str) or not expected_zone.strip() or len(expected_zone.strip()) > 100:
+            raise ReportValidationError("Invalid expected jurisdiction zone.")
+        expected_zone = expected_zone.strip()
+
+    valid_zones = set(list_assignable_jurisdictions())
+    if normalized_zone not in valid_zones:
+        raise ReportValidationError("Jurisdiction zone is not configured for an active staff scope.")
+
+    assigned_at = _utc_now()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        current = conn.execute(
+            "SELECT detected_zone, status FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+        if current is None:
+            return None
+        previous_zone = current["detected_zone"]
+        if previous_zone != expected_zone:
+            raise ReportConflictError(
+                "Report jurisdiction changed since it was reviewed; reload before assigning."
+            )
+        if previous_zone == normalized_zone:
+            raise ReportValidationError("Report is already assigned to that jurisdiction.")
+
+        if expected_zone is None:
+            cursor = conn.execute(
+                """
+                UPDATE citizen_reports
+                SET detected_zone = ?, zone_source = 'human_assigned', assigned_at = ?,
+                    assigned_by = ?, updated_at = ?
+                WHERE report_id = ? AND detected_zone IS NULL
+                """,
+                (normalized_zone, assigned_at, assigned_by, assigned_at, report_id),
+            )
+        else:
+            cursor = conn.execute(
+                """
+                UPDATE citizen_reports
+                SET detected_zone = ?, zone_source = 'human_assigned', assigned_at = ?,
+                    assigned_by = ?, updated_at = ?
+                WHERE report_id = ? AND detected_zone = ?
+                """,
+                (normalized_zone, assigned_at, assigned_by, assigned_at, report_id, expected_zone),
+            )
+        if cursor.rowcount == 0:
+            raise ReportConflictError(
+                "Report jurisdiction changed concurrently; reload before assigning."
+            )
+
+        _record_event(
+            conn,
+            report_id=report_id,
+            event_type=(
+                EVENT_JURISDICTION_REASSIGNED if previous_zone is not None
+                else EVENT_JURISDICTION_ASSIGNED
+            ),
+            previous_status=current["status"],
+            new_status=current["status"],
+            actor_type="staff",
+            actor_id=assigned_by,
+            reason=f"Jurisdiction assigned to {normalized_zone}",
+            timestamp=assigned_at,
+        )
+        row = conn.execute(
+            "SELECT * FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+    return _report_row_to_dict(row)
 
 
 def get_report_image_path(report_id: str) -> Optional[Path]:

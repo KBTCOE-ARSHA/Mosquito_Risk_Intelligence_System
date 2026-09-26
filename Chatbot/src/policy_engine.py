@@ -56,6 +56,7 @@ class PolicyAction(Enum):
     READ_REPORT = "read_report"
     READ_REPORT_IMAGE = "read_report_image"
     VERIFY_REPORT = "verify_report"
+    ASSIGN_REPORT_JURISDICTION = "assign_report_jurisdiction"
     READ_REPORT_EVENTS = "read_report_events"
 
     # Operational hotspot candidates
@@ -209,6 +210,7 @@ ACTION_PERMISSION_REQUIREMENTS: Dict[PolicyAction, Tuple[Permission, ...]] = {
     PolicyAction.READ_REPORT: (Permission.VIEW_REPORTS,),
     PolicyAction.READ_REPORT_IMAGE: (Permission.VIEW_REPORT_IMAGES, Permission.VIEW_REPORTS),
     PolicyAction.VERIFY_REPORT: (Permission.VERIFY_REPORTS, Permission.VIEW_REPORTS),
+    PolicyAction.ASSIGN_REPORT_JURISDICTION: (Permission.MANAGE_REPORTS, Permission.VIEW_REPORTS),
     PolicyAction.READ_REPORT_EVENTS: (Permission.VIEW_REPORTS,),
     PolicyAction.LIST_HOTSPOT_CANDIDATES: (Permission.VIEW_HOTSPOT_CANDIDATES, Permission.VIEW_REPORTS),
     PolicyAction.READ_HOTSPOT_CANDIDATE: (Permission.VIEW_HOTSPOT_CANDIDATES, Permission.VIEW_REPORTS),
@@ -227,6 +229,7 @@ ACTION_MIN_CLASSIFICATION: Dict[PolicyAction, DataClassification] = {
     PolicyAction.READ_REPORT: DataClassification.OPERATIONAL,
     PolicyAction.READ_REPORT_IMAGE: DataClassification.OPERATIONAL,
     PolicyAction.VERIFY_REPORT: DataClassification.OPERATIONAL,
+    PolicyAction.ASSIGN_REPORT_JURISDICTION: DataClassification.OPERATIONAL,
     PolicyAction.READ_REPORT_EVENTS: DataClassification.OPERATIONAL,
     PolicyAction.LIST_HOTSPOT_CANDIDATES: DataClassification.OPERATIONAL,
     PolicyAction.READ_HOTSPOT_CANDIDATE: DataClassification.OPERATIONAL,
@@ -240,6 +243,7 @@ ACTION_MIN_CLASSIFICATION: Dict[PolicyAction, DataClassification] = {
 # Actions that strictly require a human staff identity (Human Authority invariant)
 HUMAN_AUTHORITY_ACTIONS: Set[PolicyAction] = {
     PolicyAction.VERIFY_REPORT,
+    PolicyAction.ASSIGN_REPORT_JURISDICTION,
     PolicyAction.CREATE_HOTSPOT_CANDIDATE,
     PolicyAction.REVIEW_HOTSPOT_CANDIDATE,
     PolicyAction.PROMOTE_HOTSPOT_CANDIDATE,
@@ -496,8 +500,15 @@ class PolicyEngine:
         # 4. Jurisdiction Scoping (Target Object Check)
         if target is not None:
             target_zone = getattr(target, "zone", None)
-            # If target has a zone, enforce user.is_in_scope
-            if not getattr(user, "is_in_scope", lambda z: False)(target_zone):
+            # Report managers act as the unassigned-report dispatcher. This narrow
+            # exception lets them triage records that have no jurisdiction yet;
+            # assigned out-of-scope objects remain non-enumerating.
+            may_dispatch_unassigned = (
+                target_zone is None
+                and getattr(target, "resource_type", None) == ResourceType.CITIZEN_REPORT
+                and getattr(user, "has_permission", lambda p: False)(Permission.MANAGE_REPORTS)
+            )
+            if not may_dispatch_unassigned and not getattr(user, "is_in_scope", lambda z: False)(target_zone):
                 logger.info(
                     "Target zone %s out of scope for user %s (scope_zones=%s); non-enumerating 404",
                     target_zone,

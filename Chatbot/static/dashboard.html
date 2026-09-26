@@ -323,6 +323,7 @@
     const API_BASE = window.location.origin;
     let currentFilter = "";
     let currentCandidateFilter = "";
+    let assignableReportZones = [];
     let activeTab = "reports";
     // Demo credentials intentionally live only for the current dashboard page.
     // They are never persisted in web storage or embedded in resource URLs.
@@ -746,6 +747,9 @@
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        assignableReportZones = Array.isArray(data.assignable_jurisdictions)
+          ? data.assignable_jurisdictions
+          : [];
         renderReports(data.reports || []);
       } catch (err) {
         setReportsMessage(`Error loading reports: ${err.message}`, "#ef4444");
@@ -780,6 +784,33 @@
       const description = r.user_query ? escapeHtml(r.user_query) : "<em>(No text query)</em>";
       const reviewActor = r.reviewed_by || r.verified_by || "Not recorded";
       const reviewAt = r.reviewed_at || r.verified_at;
+      const isAdmin = verifiedSession && verifiedSession.role === "admin";
+      const jurisdictionLabel = r.detected_zone || "Unassigned";
+      const jurisdictionProvenanceHtml = `
+        <section class="report-provenance">
+          <strong>Jurisdiction</strong>
+          <div>Zone: <code>${escapeHtml(jurisdictionLabel)}</code></div>
+          <div>Source: <code>${escapeHtml(r.zone_source || "Not assigned")}</code></div>
+          <div>Assigned by: <code>${escapeHtml(r.assigned_by || "Not recorded")}</code></div>
+          <div>Assigned at: ${r.assigned_at ? formatTimestamp(r.assigned_at) : "Not recorded"}</div>
+        </section>`;
+      const zoneOptions = assignableReportZones
+        .map((zone) => `<option value="${escapeHtml(zone)}">${escapeHtml(zone)}</option>`)
+        .join("");
+      const jurisdictionAssignmentHtml = isAdmin && !r.detected_zone ? `
+        <div class="candidate-proposal-box">
+          <div style="font-weight:600; font-size:0.82rem;">Assign Jurisdiction</div>
+          <div class="report-meta-text">Explicit human assignment only; coordinates are not used to infer a zone.</div>
+          ${zoneOptions ? `
+            <select id="jurisdiction-zone-${reportId}" class="report-notes-input" aria-label="Jurisdiction for ${reportId}">
+              <option value="">Select configured jurisdiction</option>
+              ${zoneOptions}
+            </select>
+            <div class="admin-actions-row">
+              <button class="admin-btn-verify" data-action="assign-jurisdiction" data-report-id="${reportId}" data-expected-zone="">Assign Jurisdiction</button>
+              <span id="jurisdiction-feedback-${reportId}" class="report-meta-text"></span>
+            </div>` : `<div class="report-disclaimer">No active staff jurisdiction scopes are configured.</div>`}
+        </div>` : "";
       const humanReviewHtml = `
         <section class="report-provenance">
           <strong>Human Review Decision</strong>
@@ -851,7 +882,9 @@
                 </div>
                 ${renderReviewEvidence(r)}
                 ${renderProvenance(r)}
-                ${humanReviewHtml}
+          ${jurisdictionProvenanceHtml}
+          ${jurisdictionAssignmentHtml}
+          ${humanReviewHtml}
                 ${candidateLinkHtml}
                 ${proposalHtml}
               </div>
@@ -893,6 +926,8 @@
         toggleEvents(reportId);
       } else if (button.dataset.action === "propose-candidate") {
         proposeCandidate(reportId);
+      } else if (button.dataset.action === "assign-jurisdiction") {
+        assignJurisdiction(reportId, button.dataset.expectedZone);
       } else if (button.dataset.action === "view-candidate") {
         followProvenance("candidates", button.dataset.candidateId);
       } else if (button.dataset.action === "view-operational-hotspot") {
@@ -937,6 +972,52 @@
         loadReports();
       } catch (err) {
         alert(`Error updating report: ${err.message}`);
+      }
+    }
+
+    async function assignJurisdiction(reportId, expectedZone) {
+      const zoneEl = document.getElementById(`jurisdiction-zone-${reportId}`);
+      const feedbackEl = document.getElementById(`jurisdiction-feedback-${reportId}`);
+      const zone = zoneEl ? zoneEl.value.trim() : "";
+      if (!zone) {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Select a configured jurisdiction.";
+          feedbackEl.style.color = "#ef4444";
+        }
+        return;
+      }
+      try {
+        const resp = await fetch(`${API_BASE}/reports/${reportId}/jurisdiction`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+          body: JSON.stringify({ zone, expected_zone: expectedZone || null }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
+        if (resp.status === 409) {
+          if (feedbackEl) {
+            feedbackEl.textContent = data.detail || "Jurisdiction changed; reloading.";
+            feedbackEl.style.color = "#ef4444";
+          }
+          loadReports();
+          return;
+        }
+        if (!resp.ok) {
+          if (feedbackEl) {
+            feedbackEl.textContent = data.detail || `Assignment failed (${resp.status}).`;
+            feedbackEl.style.color = "#ef4444";
+          }
+          return;
+        }
+        loadReports();
+      } catch (err) {
+        if (feedbackEl) {
+          feedbackEl.textContent = `Error: ${err.message}`;
+          feedbackEl.style.color = "#ef4444";
+        }
       }
     }
 

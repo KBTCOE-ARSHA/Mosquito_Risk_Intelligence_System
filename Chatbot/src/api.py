@@ -48,8 +48,10 @@ from src.reports import (
     MAX_IMAGE_BYTES,
     ReportConflictError,
     ReportValidationError,
+    assign_report_jurisdiction,
     get_report_image_path,
     get_report_scope_data,
+    list_assignable_jurisdictions,
     list_report_events,
     list_reports,
     public_report_view,
@@ -384,6 +386,13 @@ def require_staff_image(
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     return _require_staff_permission(Permission.VIEW_REPORT_IMAGES, authorization, legacy_token)
+
+
+def require_report_manager(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_staff_permission(Permission.MANAGE_REPORTS, authorization, legacy_token)
 
 
 def _require_candidate_permission(
@@ -729,7 +738,13 @@ async def get_reports(
     user: UserContext = Depends(require_staff_view),
 ) -> Dict[str, Any]:
     """List citizen reports for an authorized staff caller only, filtered by jurisdiction scope."""
-    reports = list_reports(status_filter=status, scope_zones=user.scope_zones, limit=limit)
+    may_dispatch_unassigned = user.has_permission(Permission.MANAGE_REPORTS)
+    reports = list_reports(
+        status_filter=status,
+        scope_zones=user.scope_zones,
+        include_unassigned=may_dispatch_unassigned,
+        limit=limit,
+    )
     # Link each report to its hotspot candidate (if any) so the review queue shows
     # an existing promotion instead of offering a duplicate one. Only for staff who
     # may see candidates; reports are already scope-filtered, and a candidate lives
@@ -738,7 +753,10 @@ async def get_reports(
         links = candidates_by_source_report([r["report_id"] for r in reports])
         for report in reports:
             report["hotspot_candidate"] = links.get(report["report_id"])
-    return {"reports": reports, "count": len(reports)}
+    response: Dict[str, Any] = {"reports": reports, "count": len(reports)}
+    if may_dispatch_unassigned:
+        response["assignable_jurisdictions"] = list_assignable_jurisdictions()
+    return response
 
 
 class ReportStatusUpdate(BaseModel):
@@ -750,9 +768,56 @@ class ReportStatusUpdate(BaseModel):
     )
 
 
+class ReportJurisdictionAssignment(BaseModel):
+    zone: str = Field(..., min_length=1, max_length=100)
+    expected_zone: Optional[str] = Field(
+        ...,
+        max_length=100,
+        description="Jurisdiction the dispatcher saw; null means the report was unassigned.",
+    )
+
+
 class HotspotCandidateCreate(BaseModel):
     source_report_id: str = Field(..., min_length=1, max_length=100)
     creation_reason: str = Field(..., min_length=1, max_length=2000)
+
+
+@app.patch("/reports/{report_id}/jurisdiction")
+async def assign_report_zone(
+    report_id: str,
+    assignment: ReportJurisdictionAssignment,
+    user: UserContext = Depends(require_report_manager),
+) -> Dict[str, Any]:
+    """Assign an unscoped citizen report through an explicit human dispatcher action."""
+    scope_data = get_report_scope_data(report_id)
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(
+        user, PolicyAction.ASSIGN_REPORT_JURISDICTION, target
+    )
+    if not decision.is_allowed:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    try:
+        updated = assign_report_jurisdiction(
+            report_id,
+            assignment.zone,
+            assigned_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_zone=assignment.expected_zone,
+        )
+    except ReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ReportValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    return updated
 
 
 class HotspotCandidateDecision(BaseModel):
