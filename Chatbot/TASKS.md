@@ -336,7 +336,7 @@ Files/images:
 
 ---
 
-# 13. COMPLETED — PROTOTYPE COMPLETE
+# 13. COMPLETED — Core Prototype Milestone
 
 Chatbot:
 - [x] general question -> local Ollama when safe
@@ -411,13 +411,40 @@ For every task:
 
 ---
 
-# 16. Implementation Status — PROTOTYPE COMPLETE
+# 16. Prototype Stabilization Order
 
-1. [x] **Operational hotspot -> GIS/map integration**
-2. [x] **Workflow provenance UI**
-3. [x] **Real browser E2E validation**
-4. [x] **Focused final security/leakage pass**
-5. [x] **Blocker fixes found by E2E/security**
-6. [x] **Stop: prototype complete**
+**Status: STABILIZATION IN PROGRESS**
+
+Completed milestones remain complete and are not reopened:
+
+- [x] Operational hotspot -> GIS/map integration
+- [x] Workflow provenance UI
+- [x] Real browser E2E validation
+- [x] Previous focused security/leakage fixes, including browser persistence isolation
+- [x] Blocker fixes found by the completed E2E/security phase
+
+Remaining stabilization order:
+
+1. [x] **Citizen report jurisdiction/scoping — COMPLETED**
+2. [ ] **Public `/ask` + `/reports` prototype rate limiting** ← CURRENT
+3. [ ] **Prevent blocking vision/report processing in async `/reports`**
+4. [ ] **Snapshot operational-hotspot jurisdiction/provenance**
+5. [ ] **Operational GIS frontend improvement**
+6. [ ] **Automated Playwright critical E2E**
+7. [ ] **Final security/leakage regression pass**
+8. [ ] **Reproducible bootstrap**
+9. [ ] **Final evaluation**
+10. [ ] **Documentation reconciliation**
+11. [ ] **Prototype freeze**
+
+Later/P1 items — separate from current stabilization blockers:
+
+- [ ] Citizen report status
+- [ ] Structured citizen observation fields
+- [ ] Officer intervention lifecycle
+
+Compatibility note:
+
+- Do not rename existing `authoritative_nmc` provenance identifiers without a focused compatibility audit.
 
 Do not pull deferred items forward unless explicitly requested.

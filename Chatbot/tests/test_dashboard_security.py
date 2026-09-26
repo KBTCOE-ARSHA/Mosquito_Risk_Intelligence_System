@@ -138,6 +138,40 @@ def test_report_card_escapes_every_untrusted_report_field_at_the_rendering_bound
     assert "onclick=" not in rendered
 
 
+def test_admin_report_card_supports_explicit_jurisdiction_assignment_without_coordinate_inference():
+    report = {
+        "report_id": "rpt_unassigned001",
+        "created_at": "2026-09-26T00:00:00+00:00",
+        "status": "pending_verification",
+        "user_query": "Standing water reported",
+        "detected_zone": None,
+        "zone_source": None,
+        "assigned_at": None,
+        "assigned_by": None,
+        "latitude": 19.9975,
+        "longitude": 73.7898,
+        "location_accuracy": 9.5,
+        "image_url": None,
+        "ai_assessment_snapshot": None,
+    }
+    rendered = _run_dashboard_script(
+        "verifiedSession = {role: 'admin'}; assignableReportZones = ['East', 'West']; "
+        f"process.stdout.write(renderReportCard({json.dumps(report)}));"
+    )
+
+    assert "Assign Jurisdiction" in rendered
+    assert 'data-action="assign-jurisdiction"' in rendered
+    assert '<option value="West">West</option>' in rendered
+    assert "coordinates are not used to infer a zone" in rendered
+    assert "Zone: <code>Unassigned</code>" in rendered
+
+    field_rendered = _run_dashboard_script(
+        "verifiedSession = {role: 'field_worker'}; assignableReportZones = ['West']; "
+        f"process.stdout.write(renderReportCard({json.dumps(report)}));"
+    )
+    assert 'data-action="assign-jurisdiction"' not in field_rendered
+
+
 def test_audit_event_renderer_escapes_stored_event_content():
     events = [{
         "event_type": "<img src=x onerror=alert(1)>",
