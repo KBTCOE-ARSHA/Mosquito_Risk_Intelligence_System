@@ -426,8 +426,8 @@ Completed milestones remain complete and are not reopened:
 Remaining stabilization order:
 
 1. [x] **Citizen report jurisdiction/scoping — COMPLETED**
-2. [ ] **Public `/ask` + `/reports` prototype rate limiting** ← CURRENT
-3. [ ] **Prevent blocking vision/report processing in async `/reports`**
+2. [x] **Public `/ask` + `/reports` prototype rate limiting — COMPLETED**
+3. [ ] **Prevent blocking vision/report processing in async `/reports`** ← CURRENT
 4. [ ] **Snapshot operational-hotspot jurisdiction/provenance**
 5. [ ] **Operational GIS frontend improvement**
 6. [ ] **Automated Playwright critical E2E**

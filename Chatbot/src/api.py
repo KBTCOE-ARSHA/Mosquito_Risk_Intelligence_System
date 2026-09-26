@@ -21,6 +21,7 @@ import secrets
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 from typing import Any, Dict, List, Literal, Optional, Tuple
@@ -35,9 +36,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -107,6 +108,7 @@ from src.llm import OllamaLLM
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import PINECONE_API_KEY, PINECONE_INDEX_NAME, get_vectorstore
+from src.rate_limit import build_public_rate_limiter
 
 # ── Configuration ──
 APP_TITLE = "Mosquito RAG Nashik API"
@@ -295,11 +297,45 @@ def _check_ollama() -> Dict[str, Any]:
     return detail
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Load environment-backed process state at server/test-client startup."""
+    application.state.public_rate_limiter = build_public_rate_limiter()
+    yield
+
+
 app = FastAPI(
     title=APP_TITLE,
     version=APP_VERSION,
     description="Production FastAPI wrapper for the grounded RAG pipeline.",
+    lifespan=lifespan,
 )
+
+# This is intentionally process-local: it protects the demo's expensive entry
+# points without adding infrastructure. Each server process enforces its own quota.
+app.state.public_rate_limiter = build_public_rate_limiter()
+
+
+@app.middleware("http")
+async def rate_limit_expensive_public_posts(request: Request, call_next):
+    """Reject bursts before request bodies or expensive endpoint work are processed."""
+    limited_scope = {
+        ("POST", "/ask"): "ask",
+        ("POST", "/reports"): "reports",
+    }.get((request.method, request.url.path))
+    if limited_scope is not None:
+        # Use only the ASGI connection peer. Forwarded/client-supplied identity,
+        # role, and user headers never influence this key or grant a bypass.
+        client_host = request.client.host.strip() if request.client and request.client.host else ""
+        request_key = client_host or "unavailable-client"
+        decision = app.state.public_rate_limiter.check(limited_scope, request_key)
+        if not decision.allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."},
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,
