@@ -96,7 +96,8 @@ def _citizen_protected_calls(report_id: str, candidate_id: str | None):
             ("GET", f"/hotspot-candidates/{candidate_id}", None),
             ("GET", f"/hotspot-candidates/{candidate_id}/events", None),
             ("POST", f"/hotspot-candidates/{candidate_id}/decision",
-             {"status": "accepted", "review_reason": "citizen escalation"}),
+             {"status": "accepted", "review_reason": "citizen escalation",
+              "expected_status": "pending_operational_review"}),
         ]
     return calls
 

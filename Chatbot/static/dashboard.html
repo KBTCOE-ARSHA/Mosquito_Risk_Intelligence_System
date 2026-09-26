@@ -539,6 +539,10 @@
           headers: getAuthHeaders(),
           cache: "no-store",
         });
+        if (response.status === 401 || response.status === 403) {
+          invalidateStaffSession(response.status);
+          return;
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         const imageUrlObject = URL.createObjectURL(await response.blob());
@@ -607,6 +611,30 @@
       window.history.replaceState(null, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     }
 
+    function clearOperationalGisState() {
+      gisCandidatesCache = [];
+      selectedCandidateId = null;
+      [gisMarkersLayer, gisAccuracyLayer, mapGrid, unmappedList].forEach((element) => {
+        if (element) element.replaceChildren();
+      });
+      [gisTotalCount, gisMappedCount, gisUnmappedCount, unmappedCountBadge].forEach((element) => {
+        if (element) element.textContent = "0";
+      });
+      if (gisInspectorContent) {
+        gisInspectorContent.innerHTML = `<div class="report-meta-text">Please authenticate to inspect operational GIS map.</div>`;
+      }
+    }
+
+    function invalidateStaffSession(status) {
+      activeToken = "";
+      verifiedSession = null;
+      tokenInput.value = "";
+      releaseProtectedImages();
+      updateAuthUI();
+      authStatusText.textContent = `Authentication failed (${status}). Protected dashboard state was cleared.`;
+      authStatusText.style.color = "#ef4444";
+    }
+
     function updateAuthUI() {
       if (activeToken && verifiedSession) {
         authStatusText.textContent =
@@ -623,6 +651,7 @@
           loadGisData();
         }
       } else {
+        releaseProtectedImages();
         authStatusText.textContent = "Access mode: PUBLIC — no staff session. Protected reports, images and candidates are unavailable. Enter a Field Worker or Admin token.";
         authStatusText.style.color = "var(--text-secondary)";
         tokenInput.style.display = "inline-block";
@@ -630,9 +659,7 @@
         logoutBtn.style.display = "none";
         setReportsMessage("Please authenticate to inspect and verify citizen reports.");
         setCandidatesMessage("Please authenticate to inspect and review hotspot candidates.");
-        if (gisInspectorContent) {
-          gisInspectorContent.innerHTML = `<div class="report-meta-text">Please authenticate to inspect operational GIS map.</div>`;
-        }
+        clearOperationalGisState();
       }
     }
 
@@ -670,7 +697,6 @@
     logoutBtn.addEventListener("click", () => {
       activeToken = "";
       verifiedSession = null;
-      releaseProtectedImages();
       tokenInput.value = "";
       updateAuthUI();
     });
@@ -715,9 +741,7 @@
       try {
         const resp = await fetch(url, { headers: getAuthHeaders() });
         if (resp.status === 401 || resp.status === 403) {
-          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
-          authStatusText.style.color = "#ef4444";
-          setReportsMessage(`Authorization rejected (${resp.status}).`, "#ef4444");
+          invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -894,6 +918,11 @@
           })
         });
 
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
+
         if (resp.status === 409) {
           const err = await resp.json().catch(() => ({}));
           alert(`Not applied: ${err.detail || "this report was already reviewed"}. Reloading the queue.`);
@@ -941,6 +970,10 @@
         });
 
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
         if (resp.status === 409) {
           alert(`Not created: ${data.detail || "a candidate already exists for this report"}. Reloading.`);
           loadReports();
@@ -984,6 +1017,10 @@
         const resp = await fetch(`${API_BASE}/reports/${reportId}/events`, {
           headers: getAuthHeaders()
         });
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         el.innerHTML = renderAuditEvents(data.events || []);
@@ -1006,9 +1043,7 @@
       try {
         const resp = await fetch(url, { headers: getAuthHeaders() });
         if (resp.status === 401 || resp.status === 403) {
-          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
-          authStatusText.style.color = "#ef4444";
-          setCandidatesMessage(`Authorization rejected (${resp.status}).`, "#ef4444");
+          invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1150,14 +1185,14 @@
 
           <div class="admin-actions-row">
             ${isPending ? `
-              ${isSourceVerified ? `<button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted">✅ Accept Candidate</button>` : ''}
-              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected">❌ Reject Candidate</button>
+              ${isSourceVerified ? `<button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted" data-expected-status="${escapeHtml(status)}">✅ Accept Candidate</button>` : ''}
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected" data-expected-status="${escapeHtml(status)}">❌ Reject Candidate</button>
             ` : ''}
             ${isAccepted ? `
-              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed">🔒 Close Candidate</button>
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed" data-expected-status="${escapeHtml(status)}">🔒 Close Candidate</button>
             ` : ''}
             ${(isRejected || isClosed) && isSourceVerified ? `
-              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review">🔄 Re-open Review</button>
+              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review" data-expected-status="${escapeHtml(status)}">🔄 Re-open Review</button>
             ` : ''}
             <span id="candidate-decision-msg-${candidateId}" class="report-meta-text" style="margin-left: 8px; align-self: center;"></span>
             <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-candidate-events" data-candidate-id="${candidateId}">📜 Audit History</button>
@@ -1183,7 +1218,7 @@
       if (!button) return;
       const candidateId = button.dataset.candidateId;
       if (button.dataset.action === "decide-candidate") {
-        decideCandidate(candidateId, button.dataset.targetStatus);
+        decideCandidate(candidateId, button.dataset.targetStatus, button.dataset.expectedStatus);
       } else if (button.dataset.action === "promote-candidate") {
         promoteCandidate(candidateId, button.dataset.expectedStatus);
       } else if (button.dataset.action === "toggle-candidate-events") {
@@ -1195,7 +1230,7 @@
       }
     });
 
-    async function decideCandidate(candidateId, targetStatus) {
+    async function decideCandidate(candidateId, targetStatus, expectedStatus) {
       const reasonEl = document.getElementById(`candidate-decision-reason-${candidateId}`);
       const msgEl = document.getElementById(`candidate-decision-msg-${candidateId}`);
       const reason = reasonEl ? reasonEl.value.trim() : "";
@@ -1223,11 +1258,16 @@
           },
           body: JSON.stringify({
             status: targetStatus,
-            review_reason: reason
+            review_reason: reason,
+            expected_status: expectedStatus
           })
         });
 
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
         if (!resp.ok) {
           let errorMsg = data.detail || `Decision failed (${resp.status})`;
           if (resp.status === 403) {
@@ -1239,6 +1279,7 @@
           } else {
             alert(`Decision failed: ${errorMsg}`);
           }
+          if (resp.status === 409) loadCandidates();
           return;
         }
 
@@ -1283,6 +1324,10 @@
           })
         });
         const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
         if (!resp.ok) {
           const message = data.detail || `Promotion failed (${resp.status})`;
           if (msgEl) {
@@ -1316,6 +1361,10 @@
         const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/events`, {
           headers: getAuthHeaders()
         });
+        if (resp.status === 401 || resp.status === 403) {
+          invalidateStaffSession(resp.status);
+          return;
+        }
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({}));
           throw new Error(err.detail || `HTTP ${resp.status}`);
@@ -1596,11 +1645,7 @@
       try {
         const resp = await fetch(url, { headers: getAuthHeaders() });
         if (resp.status === 401 || resp.status === 403) {
-          authStatusText.textContent = "Authentication failed: Invalid token or insufficient permissions.";
-          authStatusText.style.color = "#ef4444";
-          if (gisInspectorContent) {
-            gisInspectorContent.innerHTML = `<div style="color:#ef4444;">Authorization rejected (${resp.status}). Operational GIS access requires staff authorization.</div>`;
-          }
+          invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

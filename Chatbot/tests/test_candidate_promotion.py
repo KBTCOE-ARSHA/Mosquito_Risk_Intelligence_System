@@ -108,8 +108,15 @@ def promote(client, report_id, headers=ADMIN):
 
 
 def decide_candidate(client, candidate_id, status, headers=ADMIN):
+    expected_status = {
+        "accepted": "pending_operational_review",
+        "rejected": "pending_operational_review",
+        "closed": "accepted",
+        "pending_operational_review": "closed",
+    }[status]
     return client.post(f"/hotspot-candidates/{candidate_id}/decision", headers=headers,
-                       json={"status": status, "review_reason": f"Human decision: {status}"})
+                       json={"status": status, "review_reason": f"Human decision: {status}",
+                             "expected_status": expected_status})
 
 
 def establish_operational_hotspot(client, candidate_id):
@@ -375,7 +382,8 @@ def test_ai_actor_cannot_decide_a_candidate_in_process(client):
     for actor in ("ai_agent", "system", "", None):
         with pytest.raises(operations.CandidateAuthorityError):
             operations.decide_candidate(candidate_id, "accepted", "model says so",
-                                        reviewed_by="vision-model", actor_type=actor)
+                                        reviewed_by="vision-model", actor_type=actor,
+                                        expected_status="pending_operational_review")
 
 
 # ── 6. No publication ───────────────────────────────────────────────────────

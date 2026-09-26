@@ -65,7 +65,8 @@ def _candidate(client: TestClient, *, latitude="19.9975", longitude="73.7898") -
 def _accept(client: TestClient, candidate_id: str) -> None:
     response = client.post(
         f"/hotspot-candidates/{candidate_id}/decision", headers=ADMIN,
-        json={"status": "accepted", "review_reason": "Accepted after operational review."},
+        json={"status": "accepted", "review_reason": "Accepted after operational review.",
+              "expected_status": "pending_operational_review"},
     )
     assert response.status_code == 200
 
@@ -115,14 +116,16 @@ def test_ineligible_candidate_states_cannot_create_hotspot(client, candidate_sta
     if candidate_state == "rejected":
         response = client.post(
             f"/hotspot-candidates/{candidate_id}/decision", headers=ADMIN,
-            json={"status": "rejected", "review_reason": "Insufficient evidence."},
+            json={"status": "rejected", "review_reason": "Insufficient evidence.",
+                  "expected_status": "pending_operational_review"},
         )
         assert response.status_code == 200
     elif candidate_state == "closed":
         _accept(client, candidate_id)
         response = client.post(
             f"/hotspot-candidates/{candidate_id}/decision", headers=ADMIN,
-            json={"status": "closed", "review_reason": "Operational review closed."},
+            json={"status": "closed", "review_reason": "Operational review closed.",
+                  "expected_status": "accepted"},
         )
         assert response.status_code == 200
 

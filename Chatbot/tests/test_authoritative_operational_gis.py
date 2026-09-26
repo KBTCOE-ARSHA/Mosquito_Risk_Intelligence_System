@@ -81,6 +81,7 @@ def _candidate(
             else "Rejected by human reviewer",
             reviewed_by="gis_admin",
             actor_type="human",
+            expected_status=operations.PENDING_OPERATIONAL_REVIEW,
         )
     return report_id, candidate_id
 
