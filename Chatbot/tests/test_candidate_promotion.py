@@ -425,3 +425,9 @@ def test_dashboard_gates_promotion_and_progression_actions():
     assert "a candidate already exists for this report" in html
     # Provenance shows current vs creation-time verification.
     assert "source_verification_status_at_creation" in html
+    # Accepted candidates expose a human-only promotion form to the
+    # server-verified admin role, using the existing stale-state contract.
+    assert 'isAdmin && isAccepted && !c.operational_hotspot_id' in html
+    assert 'data-action="promote-candidate"' in html
+    assert 'expected_status: expectedStatus || "accepted"' in html
+    assert '/promote`' in html
