@@ -1041,6 +1041,7 @@
       const isAccepted = status === "accepted";
       const isRejected = status === "rejected";
       const isClosed = status === "closed";
+      const isAdmin = verifiedSession && verifiedSession.role === "admin";
 
       let badgeClass = "pending";
       let statusLabel = "PENDING OPERATIONAL REVIEW";
@@ -1087,6 +1088,19 @@
         </div>
       ` : "";
 
+      const promotionActionHtml = isAdmin && isAccepted && !c.operational_hotspot_id ? `
+        <div class="candidate-proposal-box">
+          <div style="font-weight: 600; font-size: 0.82rem;">Promote to Authoritative Operational Hotspot</div>
+          <div class="report-meta-text">Explicit human action. This does not publish the hotspot to public GIS.</div>
+          <label for="promotion-reason-${candidateId}" class="report-meta-text">Promotion reason (required):</label>
+          <textarea id="promotion-reason-${candidateId}" class="report-notes-input" placeholder="Enter the attributable reason for promotion..."></textarea>
+          <div class="admin-actions-row">
+            <button class="admin-btn-verify" data-action="promote-candidate" data-candidate-id="${candidateId}" data-expected-status="accepted">Promote Operational Hotspot</button>
+            <span id="promotion-msg-${candidateId}" class="report-meta-text"></span>
+          </div>
+        </div>
+      ` : "";
+
       const sourceType = escapeHtml(c.source_type || "citizen_report");
       const sourceVerificationStatus = escapeHtml(c.source_verification_status || "unverified");
       const verificationAtCreation = escapeHtml(c.source_verification_status_at_creation || "human_verified");
@@ -1103,8 +1117,10 @@
             <span class="report-badge ${badgeClass}">${statusLabel}</span>
           </div>
 
-          <div class="candidate-nonauth-warning">
-            ⚠️ Internal Operational Candidate (Non-Authoritative) — Not in hotspots.db or public GIS
+          <div class="${c.operational_hotspot_id ? "candidate-proposal-box" : "candidate-nonauth-warning"}">
+            ${c.operational_hotspot_id
+              ? "✅ Explicitly promoted — the linked operational hotspot below is authoritative; this candidate remains its provenance record and is not automatically public."
+              : "⚠️ Internal Operational Candidate (Non-Authoritative) — Not in hotspots.db or public GIS"}
           </div>
 
           <div class="report-content-body" style="grid-template-columns: 1fr;">
@@ -1123,6 +1139,7 @@
               ${sourceWarningHtml}
               ${reviewerHtml}
               ${promotionHtml}
+              ${promotionActionHtml}
             </div>
           </div>
 
@@ -1167,6 +1184,8 @@
       const candidateId = button.dataset.candidateId;
       if (button.dataset.action === "decide-candidate") {
         decideCandidate(candidateId, button.dataset.targetStatus);
+      } else if (button.dataset.action === "promote-candidate") {
+        promoteCandidate(candidateId, button.dataset.expectedStatus);
       } else if (button.dataset.action === "toggle-candidate-events") {
         toggleCandidateEvents(candidateId);
       } else if (button.dataset.action === "view-source-report") {
@@ -1230,6 +1249,54 @@
           msgEl.style.color = "#ef4444";
         } else {
           alert(`Error: ${err.message}`);
+        }
+      }
+    }
+
+    async function promoteCandidate(candidateId, expectedStatus) {
+      const reasonEl = document.getElementById(`promotion-reason-${candidateId}`);
+      const msgEl = document.getElementById(`promotion-msg-${candidateId}`);
+      const reason = reasonEl ? reasonEl.value.trim() : "";
+      if (!reason) {
+        if (msgEl) {
+          msgEl.textContent = "Promotion reason is required.";
+          msgEl.style.color = "#ef4444";
+        }
+        return;
+      }
+
+      if (msgEl) {
+        msgEl.textContent = "Promoting...";
+        msgEl.style.color = "var(--text-secondary)";
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/promote`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getAuthHeaders()
+          },
+          body: JSON.stringify({
+            promotion_reason: reason,
+            expected_status: expectedStatus || "accepted"
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          const message = data.detail || `Promotion failed (${resp.status})`;
+          if (msgEl) {
+            msgEl.textContent = message;
+            msgEl.style.color = "#ef4444";
+          }
+          if (resp.status === 409) loadCandidates();
+          return;
+        }
+        await loadCandidates();
+      } catch (err) {
+        if (msgEl) {
+          msgEl.textContent = `Error: ${err.message}`;
+          msgEl.style.color = "#ef4444";
         }
       }
     }

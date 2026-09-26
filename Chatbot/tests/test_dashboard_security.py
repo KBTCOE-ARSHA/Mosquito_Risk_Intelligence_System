@@ -437,3 +437,70 @@ def test_missing_optional_workflow_provenance_renders_safe_explicit_fallbacks():
     assert ">undefined<" not in output
     assert ">null<" not in output
 
+
+def test_server_verified_admin_sees_explicit_promotion_action_only_when_eligible():
+    candidate = {
+        "candidate_id": "cand_promote_012345",
+        "source_report_id": "rpt_promote_012345",
+        "status": "accepted",
+        "created_at": "2026-09-22T00:00:00+00:00",
+        "created_by": "staff_proposer",
+        "creation_reason": "Human verified source",
+        "source_type": "citizen_report",
+        "source_verification_status": "human_verified",
+        "source_verification_status_at_creation": "human_verified",
+        "data_classification": "operational",
+        "current_source_report_status": "verified",
+        "reviewed_by": "staff_admin",
+        "reviewed_at": "2026-09-22T00:05:00+00:00",
+        "review_reason": "Accepted after review",
+        "operational_hotspot_id": None,
+    }
+    encoded = json.dumps(candidate)
+    output = _run_dashboard_script(
+        f"verifiedSession = {{role: 'admin'}}; process.stdout.write(renderCandidateCard({encoded}));"
+    )
+    community_output = _run_dashboard_script(
+        f"verifiedSession = null; process.stdout.write(renderCandidateCard({encoded}));"
+    )
+
+    assert "Promote to Authoritative Operational Hotspot" in output
+    assert 'data-action="promote-candidate"' in output
+    assert 'data-expected-status="accepted"' in output
+    assert "does not publish the hotspot to public GIS" in output
+    assert "Promote to Authoritative Operational Hotspot" not in community_output
+
+
+def test_promoted_candidate_card_labels_only_the_linked_hotspot_authoritative():
+    candidate = {
+        "candidate_id": "cand_promoted_012345",
+        "source_report_id": "rpt_promoted_012345",
+        "status": "accepted",
+        "created_at": "2026-09-22T00:00:00+00:00",
+        "created_by": "staff_proposer",
+        "creation_reason": "Human verified source",
+        "source_type": "citizen_report",
+        "source_verification_status": "human_verified",
+        "source_verification_status_at_creation": "human_verified",
+        "data_classification": "operational",
+        "current_source_report_status": "verified",
+        "reviewed_by": "staff_admin",
+        "reviewed_at": "2026-09-22T00:05:00+00:00",
+        "review_reason": "Accepted after review",
+        "operational_hotspot_id": "ophs_promoted_012345",
+        "promotion_status": "promoted",
+        "promoted_by": "staff_admin",
+        "promoted_at": "2026-09-22T00:06:00+00:00",
+        "promotion_reason": "Explicit human promotion",
+    }
+
+    output = _run_dashboard_script(
+        f"verifiedSession = {{role: 'admin'}}; process.stdout.write(renderCandidateCard({json.dumps(candidate)}));"
+    )
+
+    assert "Explicitly promoted" in output
+    assert "linked operational hotspot below is authoritative" in output
+    assert "is not automatically public" in output
+    assert "Not in hotspots.db or public GIS" not in output
+    assert "Promote to Authoritative Operational Hotspot" not in output
+
