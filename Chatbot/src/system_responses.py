@@ -1,6 +1,6 @@
 """
 System Responses Generator (Phase 2.3.5)
-Mosquito RAG Nashik — Grounded Orchestration Pipeline
+ARSHA — Nashik Vector Control Assistant
 
 Generates pre-configured, dynamic system capability responses for SYSTEM_INFO queries.
 Returns formatted text and structured metadata directly WITHOUT calling vector database,
@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Metadata configurations for dynamic generation
 SYSTEM_METADATA = {
     "version": "v0.5.0",
-    "name": "Mosquito RAG Nashik — Grounded Orchestration Pipeline",
+    "name": "ARSHA",
     "llm_model": os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
     "embedding_model": os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
     "knowledge_sources": [
@@ -77,29 +77,27 @@ class SystemResponseGenerator:
     def get_capabilities_response(self) -> str:
         """Constructs full dynamic capability summary text."""
         lines = [
-            f"============================================================",
-            f"  {self.meta['name']}",
-            f"  System Version: {self.meta['version']} | LLM: {self.meta['llm_model']}",
-            f"============================================================",
+            self.meta["name"],
+            "Nashik vector-control guidance and reporting assistant",
             "",
-            "I am an intelligent, grounded vector control assistant for Nashik Municipal Corporation.",
+            "I am ARSHA, an advisory vector-control assistant for Nashik Municipal Corporation.",
             "I can answer domain knowledge questions, analyze ward-level surveillance statistics,",
             "provide integrated vector management guidance, and answer unrelated general-knowledge questions",
             "with the local language model. Official Nashik facts still come only from approved sources.",
             "",
-            "📚 KNOWLEDGE SOURCES:",
+            "Knowledge and guidance sources:",
             *[f"  • {source}" for source in self.meta["knowledge_sources"]],
             "",
-            "🦟 SUPPORTED MOSQUITO SPECIES:",
+            "Supported mosquito species:",
             *[f"  • {species}" for species in self.meta["supported_species"]],
             "",
-            "🔬 SUPPORTED DOMAIN TOPICS:",
+            "Supported vector-control topics:",
             *[f"  • {topic}" for topic in self.meta["supported_topics"]],
             "",
-            "📊 SUPPORTED WARD STATISTICS & SURVEILLANCE DATA:",
+            "Supported ward statistics and surveillance data:",
             *[f"  • {stat}" for stat in self.meta["supported_statistics"]],
             "",
-            "💡 EXAMPLE QUESTIONS YOU CAN ASK:",
+            "Example questions:",
             *[f'  • "{eq}"' for eq in self.meta["example_questions"]],
             "",
             "Type your query below to get started!"

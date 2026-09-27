@@ -430,8 +430,8 @@ Remaining stabilization order:
 3. [x] **Prevent blocking vision/report processing in async `/reports` — COMPLETED**
 4. [x] **Snapshot operational-hotspot jurisdiction/provenance — COMPLETED**
 5. [x] **Operational GIS frontend improvement — COMPLETED**
-6. [ ] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface** ← CURRENT
-7. [ ] **Automated Playwright critical E2E**
+6. [x] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface + ARSHA branding — COMPLETED**
+7. [ ] **Automated Playwright critical E2E** ← CURRENT
 8. [ ] **Final security/leakage regression pass**
 9. [ ] **Reproducible bootstrap**
 10. [ ] **Final evaluation**
@@ -454,7 +454,7 @@ Jurisdiction snapshot verification (2026-09-27):
   full offline suite 1,283 passed, 1 skipped (live Pinecone smoke excluded).
   The offline run disabled model downloads and preloaded PyTorch before pytest to
   avoid this host's native import crash. Compile/syntax and `git diff --check` passed.
-- Task 5 (operational GIS frontend) is complete; chatbot UI/UX client polish is now CURRENT before Playwright E2E.
+- Task 6 (chatbot UI/UX client polish and ARSHA branding) is complete; automated Playwright critical E2E is now CURRENT.
 
 Later/P1 items — separate from current stabilization blockers:
 

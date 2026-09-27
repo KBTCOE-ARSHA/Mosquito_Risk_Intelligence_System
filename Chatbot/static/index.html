@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Mosquito RAG Nashik — Grounded vector control and mosquito surveillance AI assistant for Nashik government health officials." />
-  <title>Mosquito RAG — Nashik Vector Control AI</title>
+  <meta name="description" content="ARSHA — vector control guidance, reporting and public health support for Nashik." />
+  <title>ARSHA — Nashik Vector Control Assistant</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=arsha-ui-20260927" />
 </head>
 <body>
   <div class="app-layout">
     <!-- Top Minimal Navigation Header -->
     <header class="app-header">
       <div class="header-left">
-        <button type="button" id="sidebarToggleBtn" class="icon-button hamburger-btn" aria-label="Toggle navigation sidebar" title="Toggle Sidebar">
+        <button type="button" id="sidebarToggleBtn" class="icon-button hamburger-btn" aria-label="Open navigation and conversations" aria-controls="sidebar" aria-expanded="false" title="Open navigation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="3" y1="12" x2="21" y2="12"></line>
             <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -29,7 +29,7 @@
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">Mosquito RAG</span>
+            <span class="brand-name">ARSHA</span>
             <span class="location-tag">Nashik</span>
           </div>
         </div>
@@ -37,7 +37,7 @@
 
       <div class="header-center">
         <!-- Live Status Indicator -->
-        <div id="statusIndicator" class="status-indicator loading" title="Checking local model runtime..." aria-live="polite">
+        <div id="statusIndicator" class="status-indicator loading" title="Checking service availability" aria-live="polite">
           <span class="status-dot"></span>
           <span class="status-text">Connecting...</span>
         </div>
@@ -56,21 +56,21 @@
 
         <!-- Role Badge in Header -->
         <div class="role-pill-group header-role" title="Active persona">
-          <span class="role-label">ROLE:</span>
+          <span class="role-label">ACCESS</span>
           <span id="currentRoleBadge" class="role-badge citizen">Citizen</span>
           <button type="button" id="roleSwitchBtn" class="role-switch-btn" title="Switch User Role or Enter Staff Token" aria-label="Switch user role">Switch</button>
         </div>
 
-        <!-- Sovereignty Proof Panel Toggle (visible on tablet/mobile) -->
-        <button type="button" id="sovereigntyToggleBtn" class="icon-button sovereignty-toggle-btn" title="Toggle Sovereignty Proof" aria-label="Toggle sovereignty proof card">
+        <!-- Trust and provenance drawer toggle -->
+        <button type="button" id="sovereigntyToggleBtn" class="icon-button sovereignty-toggle-btn" title="Open trust and data details" aria-label="Open trust and data details" aria-controls="sovereigntyPanel" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
           </svg>
-          <span class="sovereignty-btn-label">Sovereignty</span>
+          <span class="sovereignty-btn-label">Trust &amp; data</span>
         </button>
 
         <!-- Header Info Button -->
-        <button type="button" id="headerInfoBtn" class="icon-button" title="System Architecture & Documentation" aria-label="System info">
+        <button type="button" id="headerInfoBtn" class="icon-button" title="About ARSHA" aria-label="About ARSHA">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"></circle>
             <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -82,8 +82,8 @@
 
     <!-- Three-Panel Body Container -->
     <div class="panels-container">
-      <!-- ── 1. LEFT PANEL: CHAT HISTORY & TOOLS ── -->
-      <aside id="sidebar" class="sidebar" aria-label="Sidebar navigation">
+      <!-- ── 1. LEFT DRAWER: CHAT HISTORY & TOOLS ── -->
+      <aside id="sidebar" class="sidebar" aria-label="Navigation and conversation history" aria-hidden="true">
         <div class="sidebar-top-bar">
           <button type="button" id="newChatBtn" class="new-chat-btn" aria-label="Start new conversation">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -92,16 +92,20 @@
             </svg>
             <span>New Chat</span>
           </button>
-          <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close sidebar">
+          <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close navigation">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="18" x2="18" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
         </div>
 
         <!-- Role-Specific Navigation Links -->
         <div class="role-nav-section">
+          <button type="button" id="sidebarRoleBtn" class="sidebar-account-btn" aria-label="Change access mode">
+            <span>Access mode</span>
+            <span id="sidebarRoleLabel">Citizen</span>
+          </button>
           <nav id="roleNavContainer" class="role-nav-container" aria-label="Role specific navigation">
             <ul id="roleNavList" class="role-nav-list"></ul>
           </nav>
@@ -140,13 +144,13 @@
             </svg>
             <span>Staff Dashboard</span>
           </a>
-          <button type="button" id="infoBtn" class="sidebar-tool-link info-trigger" title="System Info & Capabilities" aria-label="System info and documentation">
+          <button type="button" id="infoBtn" class="sidebar-tool-link info-trigger" title="About ARSHA" aria-label="About ARSHA">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="16" x2="12" y2="12"></line>
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg>
-            <span>Architecture & Info</span>
+            <span>About ARSHA</span>
           </button>
         </div>
       </aside>
@@ -171,9 +175,10 @@
                     <path d="M12 2L15 8L22 9L17 14L18.5 21L12 17.5L5.5 21L7 14L2 9L9 8L12 2Z" />
                   </svg>
                 </div>
-                <h3>How can I help with mosquito intelligence in Nashik?</h3>
+                <p class="welcome-eyebrow">ARSHA</p>
+                <h1>How can I help today?</h1>
                 <p class="welcome-subtitle">
-                  Grounded vector surveillance and public health intelligence. Verified knowledge from WHO/NVBDCP manuals, mosquito species biology, and municipal ward data.
+                  Ask about mosquito prevention and vector control, explore clearly labelled demo figures, or report a breeding site for officer review.
                 </p>
               </div>
 
@@ -183,27 +188,23 @@
                 </div>
                 <div class="sample-chips">
                   <button type="button" class="chip-btn" data-query="What are the primary breeding sites for Aedes mosquitoes?">
-                    <span class="chip-route blue">RAG Guidelines</span>
+                    <span class="chip-route blue">Guidance</span>
                     <span class="chip-text">What are the primary breeding sites for Aedes mosquitoes?</span>
                   </button>
                   <button type="button" class="chip-btn" data-query="What are the larval indices in Nashik East in July?">
-                    <span class="chip-route green">Structured DB</span>
+                    <span class="chip-route green">Demo figures</span>
                     <span class="chip-text">Larval indices in Nashik East in July (demo data)</span>
                   </button>
                   <button type="button" class="chip-btn" data-query="नाशिक ईस्ट मधील जुलै मधील अळ्यांचे निर्देशांक काय आहेत?">
-                    <span class="chip-route green">मराठी DB</span>
+                    <span class="chip-route green">मराठी</span>
                     <span class="chip-text">नाशिक ईस्ट मधील निर्देशांक (Marathi demo data)</span>
                   </button>
                   <button type="button" class="chip-btn" data-query="एडीज मच्छरों के मुख्य प्रजनन स्थल कौन से हैं?">
-                    <span class="chip-route blue">हिन्दी RAG</span>
+                    <span class="chip-route blue">हिन्दी</span>
                     <span class="chip-text">एडीज मच्छरों के प्रजनन स्थल (Hindi)</span>
                   </button>
-                  <button type="button" class="chip-btn" data-query="Compare dengue cases in Panchavati with WHO vector control guidelines">
-                    <span class="chip-route purple">Hybrid Fusion</span>
-                    <span class="chip-text">Compare dengue cases in Panchavati with WHO vector control guidelines</span>
-                  </button>
                   <button type="button" class="chip-btn" data-query="Report stagnant water breeding site near market drain">
-                    <span class="chip-route yellow">Citizen Report</span>
+                    <span class="chip-route yellow">Report a site</span>
                     <span class="chip-text">Report stagnant water breeding site near market drain</span>
                   </button>
                 </div>
@@ -223,14 +224,14 @@
                   <div class="image-preview-info">
                     <span id="imagePreviewName" class="image-preview-name">photo.jpg</span>
                     <span id="imagePreviewSize" class="image-preview-size">0 KB</span>
-                    <span class="image-preview-tag">📸 Attached Photo</span>
+                    <span class="image-preview-tag">Photo attached</span>
                   </div>
                   <button type="button" id="removeImageBtn" class="remove-img-btn" title="Remove photo" aria-label="Remove attached photo">&times;</button>
                 </div>
 
                 <!-- GPS Location Indicator Chip -->
                 <div id="gpsPreviewCard" class="gps-preview-card hidden">
-                  <span class="gps-icon">📍</span>
+                  <svg class="gps-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
                   <span id="gpsPreviewText" class="gps-text">GPS Location Attached</span>
                   <button type="button" id="removeGpsBtn" class="remove-gps-btn" title="Remove GPS location" aria-label="Remove GPS location">&times;</button>
                 </div>
@@ -295,7 +296,7 @@
                   </div>
                 </div>
                 <div class="input-footer-hint">
-                  <span>Grounded vector intelligence &middot; Nashik prototype (demo data) &middot; <strong>Enter</strong> to send, <strong>Shift+Enter</strong> for newline</span>
+                  <span>ARSHA provides advisory guidance &middot; Demo figures are clearly labelled &middot; <strong>Enter</strong> to send, <strong>Shift+Enter</strong> for newline</span>
                   <span id="charCounter" class="char-counter"></span>
                 </div>
               </form>
@@ -304,20 +305,20 @@
         </div>
       </main>
 
-      <!-- ── 3. RIGHT PANEL: SOVEREIGNTY PROOF CARD ── -->
-      <aside id="sovereigntyPanel" class="sovereignty-panel" aria-label="Sovereignty proof and architectural controls">
+      <!-- ── 3. TRUST, DISCLOSURE & PROVENANCE DRAWER ── -->
+      <aside id="sovereigntyPanel" class="sovereignty-panel" role="dialog" aria-modal="true" aria-labelledby="trustPanelTitle" aria-hidden="true">
         <div class="sovereignty-header">
           <div class="sovereignty-title-row">
             <div class="sovereignty-indicator-dot"></div>
             <div class="sovereignty-title-text">
-              <h3>SOVEREIGNTY PROOF</h3>
-              <span class="sovereignty-subtitle">Verified Local Governance Architecture</span>
+              <h2 id="trustPanelTitle">Trust &amp; data</h2>
+              <span class="sovereignty-subtitle">How ARSHA handles answers and evidence</span>
             </div>
           </div>
-          <button type="button" id="sovereigntyCloseBtn" class="sovereignty-close-btn" aria-label="Close sovereignty panel">
+          <button type="button" id="sovereigntyCloseBtn" class="sovereignty-close-btn" aria-label="Close trust and data details">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="18" x2="18" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
         </div>
@@ -411,7 +412,7 @@
         <div class="sovereignty-footer">
           <div class="sovereignty-status-badge">
             <span class="status-dot green"></span>
-            <span>Nashik Vector Control AI &middot; Local Prototype</span>
+            <span>ARSHA &middot; Advisory local prototype</span>
           </div>
         </div>
       </aside>
@@ -424,7 +425,7 @@
     <div id="cameraModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
       <div class="modal-card camera-modal-card">
         <div class="modal-header">
-          <h3 id="cameraModalTitle">📷 Capture Hotspot Photo</h3>
+          <h3 id="cameraModalTitle">Capture site photo</h3>
           <button type="button" id="closeCameraModalBtn" class="close-modal-btn" aria-label="Close camera">&times;</button>
         </div>
         <div class="modal-body camera-modal-body">
@@ -443,10 +444,10 @@
               <span>Capture Photo</span>
             </button>
             <button type="button" id="retakeSnapshotBtn" class="camera-action-btn secondary hidden">
-              <span>🔄 Retake</span>
+              <span>Retake</span>
             </button>
             <button type="button" id="useSnapshotBtn" class="camera-action-btn success hidden">
-              <span>✓ Use Photo</span>
+              <span>Use photo</span>
             </button>
           </div>
         </div>
@@ -457,17 +458,16 @@
     <div id="roleModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="roleModalTitle">
       <div class="modal-card">
         <div class="modal-header">
-          <h3 id="roleModalTitle">Switch Application Role</h3>
+          <h3 id="roleModalTitle">Choose access mode</h3>
           <button type="button" id="closeRoleModalBtn" class="close-modal-btn" aria-label="Close role dialog">&times;</button>
         </div>
         <div class="modal-body">
-          <p class="modal-lead">Select your persona to configure role-specific navigation and staff tooling:</p>
+          <p class="modal-lead">Citizen access is public. Staff access requires a server-verified token and never relies on hidden interface controls for authorization.</p>
           <div class="role-selection-grid">
             <label class="role-option-card">
               <input type="radio" name="userRoleChoice" value="citizen" checked />
               <div class="role-card-content">
                 <div class="role-title-row">
-                  <span class="role-icon">👤</span>
                   <strong>Citizen</strong>
                   <span class="chip-route blue">Public</span>
                 </div>
@@ -478,7 +478,6 @@
               <input type="radio" name="userRoleChoice" value="field_worker" />
               <div class="role-card-content">
                 <div class="role-title-row">
-                  <span class="role-icon">🔍</span>
                   <strong>Field Worker</strong>
                   <span class="chip-route green">Staff Scoped</span>
                 </div>
@@ -489,7 +488,6 @@
               <input type="radio" name="userRoleChoice" value="administrator" />
               <div class="role-card-content">
                 <div class="role-title-row">
-                  <span class="role-icon">🛡️</span>
                   <strong>Administrator</strong>
                   <span class="chip-route purple">Admin</span>
                 </div>
@@ -515,19 +513,22 @@
     <div id="infoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-card">
         <div class="modal-header">
-          <h3 id="modalTitle">System Architecture & Capabilities</h3>
+          <h3 id="modalTitle">About ARSHA</h3>
           <button type="button" id="closeModalBtn" class="close-modal-btn" aria-label="Close documentation">&times;</button>
         </div>
         <div class="modal-body">
           <div class="info-section">
-            <h4>Dual-Path Semantic Routing Architecture</h4>
-            <p>Queries are classified by deterministic intent into distinct processing routes:</p>
+            <h4>What ARSHA can help with</h4>
+            <p>ARSHA provides vector-control guidance, clearly labelled demo statistics, multilingual questions, and citizen breeding-site reports. AI output is advisory and operational decisions remain with authorized officers.</p>
+            <details class="technical-details">
+              <summary>Technical processing details</summary>
             <ul>
               <li><strong class="route-label structured">STRUCTURED</strong> Queries a SQLite database of ward-level larval indices (House Index, Breteau Index) and spray schedules. <em>The current database holds synthetic demo values generated for this prototype — it is not official Nashik Municipal Corporation surveillance data. Authoritative figures would replace it unchanged in structure.</em></li>
               <li><strong class="route-label rag">RAG</strong> Searches Pinecone vector index for vector control manuals, WHO documents, and species biology data.</li>
               <li><strong class="route-label hybrid">HYBRID</strong> Fuses the structured ward figures (currently demo values) with retrieved vector manual context.</li>
               <li><strong class="route-label refusal">REFUSAL</strong> Rejects out-of-domain queries to maintain grounded responses and refuse ungrounded queries.</li>
             </ul>
+            </details>
           </div>
 
           <div class="info-section">
@@ -552,6 +553,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=arsha-ui-20260927"></script>
 </body>
 </html>

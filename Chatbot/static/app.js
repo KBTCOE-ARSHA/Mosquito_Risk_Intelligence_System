@@ -1,5 +1,5 @@
 /**
- * Mosquito RAG Nashik — Modern Conversational Chatbot UI & Multi-Role Shell
+ * ARSHA — Conversational vector-control assistant and multi-role shell
  *
  * Supports:
  *   - Modern conversational UX with public-only persistent history
@@ -17,6 +17,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const sidebarToggleBtn = document.getElementById("sidebarToggleBtn");
   const sidebarCloseBtn = document.getElementById("sidebarCloseBtn");
   const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+  const sidebarRoleBtn = document.getElementById("sidebarRoleBtn");
+  const sidebarRoleLabel = document.getElementById("sidebarRoleLabel");
   const newChatBtn = document.getElementById("newChatBtn");
   const conversationList = document.getElementById("conversationList");
   const clearHistoryBtn = document.getElementById("clearHistoryBtn");
@@ -98,6 +100,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let speechRecognizer = null;
   let voiceBaseText = "";
   let lastFocusedElement = null;
+  let lastDrawerFocus = null;
   let activeCameraStream = null;
   let stagedCameraBlob = null;
 
@@ -167,11 +170,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
 
       if (response.ok && data.status === "ready") {
-        updateStatus("ready", "System Online & Ready");
+        updateStatus("ready", "Ready");
       } else if (data.retrieval && data.retrieval.connected) {
-        updateStatus("loading", "Retrieval Ready (Ollama Limited)");
+        updateStatus("loading", "Limited service");
       } else {
-        updateStatus("offline", "Service Degradation");
+        updateStatus("offline", "Service unavailable");
       }
 
       // Update Modal Metrics
@@ -189,7 +192,7 @@ document.addEventListener("DOMContentLoaded", () => {
         mApiVersion.textContent = data.version;
       }
     } catch (err) {
-      updateStatus("offline", "Backend Offline");
+      updateStatus("offline", "Offline");
       if (mVectorDB) mVectorDB.textContent = "Unreachable";
       if (mLLMEngine) mLLMEngine.textContent = "Unreachable";
     }
@@ -207,13 +210,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ── 2. Sidebar & Navigation Toggle ──
   function openSidebar() {
+    closeSovereigntyPanel(false);
+    lastDrawerFocus = document.activeElement;
     if (sidebar) sidebar.classList.add("open");
+    if (sidebar) sidebar.setAttribute("aria-hidden", "false");
+    if (sidebarToggleBtn) sidebarToggleBtn.setAttribute("aria-expanded", "true");
     if (sidebarBackdrop) sidebarBackdrop.classList.remove("hidden");
+    if (sidebarCloseBtn) sidebarCloseBtn.focus();
   }
 
-  function closeSidebar() {
+  function closeSidebar(restoreFocus = true) {
     if (sidebar) sidebar.classList.remove("open");
+    if (sidebar) sidebar.setAttribute("aria-hidden", "true");
+    if (sidebarToggleBtn) sidebarToggleBtn.setAttribute("aria-expanded", "false");
     if (sidebarBackdrop) sidebarBackdrop.classList.add("hidden");
+    if (restoreFocus && lastDrawerFocus && typeof lastDrawerFocus.focus === "function") {
+      lastDrawerFocus.focus();
+    }
   }
 
   if (sidebarToggleBtn) sidebarToggleBtn.addEventListener("click", openSidebar);
@@ -222,18 +235,45 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ── 2b. Sovereignty Panel Toggle ──
   function openSovereigntyPanel() {
+    closeSidebar(false);
+    lastDrawerFocus = document.activeElement;
     if (sovereigntyPanel) sovereigntyPanel.classList.add("open");
+    if (sovereigntyPanel) sovereigntyPanel.setAttribute("aria-hidden", "false");
+    if (sovereigntyToggleBtn) sovereigntyToggleBtn.setAttribute("aria-expanded", "true");
     if (sovereigntyBackdrop) sovereigntyBackdrop.classList.remove("hidden");
+    if (sovereigntyCloseBtn) sovereigntyCloseBtn.focus();
   }
 
-  function closeSovereigntyPanel() {
+  function closeSovereigntyPanel(restoreFocus = true) {
     if (sovereigntyPanel) sovereigntyPanel.classList.remove("open");
+    if (sovereigntyPanel) sovereigntyPanel.setAttribute("aria-hidden", "true");
+    if (sovereigntyToggleBtn) sovereigntyToggleBtn.setAttribute("aria-expanded", "false");
     if (sovereigntyBackdrop) sovereigntyBackdrop.classList.add("hidden");
+    if (restoreFocus && lastDrawerFocus && typeof lastDrawerFocus.focus === "function") {
+      lastDrawerFocus.focus();
+    }
   }
 
   if (sovereigntyToggleBtn) sovereigntyToggleBtn.addEventListener("click", openSovereigntyPanel);
   if (sovereigntyCloseBtn) sovereigntyCloseBtn.addEventListener("click", closeSovereigntyPanel);
   if (sovereigntyBackdrop) sovereigntyBackdrop.addEventListener("click", closeSovereigntyPanel);
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    if (cameraModal && !cameraModal.classList.contains("hidden")) {
+      event.preventDefault();
+      closeCameraModal();
+    } else if (roleModal && !roleModal.classList.contains("hidden")) {
+      event.preventDefault();
+      closeRoleModal();
+    } else if (sovereigntyPanel && sovereigntyPanel.classList.contains("open")) {
+      event.preventDefault();
+      closeSovereigntyPanel();
+    } else if (sidebar && sidebar.classList.contains("open")) {
+      event.preventDefault();
+      closeSidebar();
+    }
+  });
 
   // ── 3. Role-Based Navigation & Management ──
   function updateRoleUI() {
@@ -248,6 +288,13 @@ document.addEventListener("DOMContentLoaded", () => {
         ? "No staff token: public questions and report submission only."
         : "Server-verified staff token for this browser session only.";
     }
+    if (sidebarRoleLabel) {
+      sidebarRoleLabel.textContent = currentRole === "field_worker"
+        ? "Field Worker"
+        : currentRole === "administrator"
+        ? "Administrator"
+        : "Citizen";
+    }
 
     if (!roleNavList) return;
     roleNavList.innerHTML = "";
@@ -257,31 +304,31 @@ document.addEventListener("DOMContentLoaded", () => {
     let navItems = [];
     if (currentRole === "citizen") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📸 Report Breeding Site", action: () => { focusReportInput(); closeSidebar(); } },
-        { label: "🗺️ Demo GIS Map", href: "/static/map.html" },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "Report a breeding site", action: () => { focusReportInput(); closeSidebar(); } },
+        { label: "Demo GIS map", href: "/static/map.html" },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     } else if (currentRole === "field_worker") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📋 Assigned Reports", href: dashboardHref + "#reports" },
-        { label: "🔍 Verify Reports", href: dashboardHref + "#reports" },
-        { label: "📍 Hotspot Candidates", href: dashboardHref + "#candidates" },
-        { label: "🗺️ Operational GIS Map", href: dashboardHref + "#gis" },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "Assigned reports", href: dashboardHref + "#reports" },
+        { label: "Verify reports", href: dashboardHref + "#reports" },
+        { label: "Hotspot candidates", href: dashboardHref + "#candidates" },
+        { label: "Operational GIS map", href: dashboardHref + "#gis" },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     } else if (currentRole === "administrator") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📋 All Citizen Reports", href: dashboardHref + "#reports" },
-        { label: "🛡️ Approvals & Decisions", href: dashboardHref + "#candidates" },
-        { label: "🗺️ Operational GIS", href: dashboardHref + "#gis" },
-        { label: "🔑 Staff Token Admin", href: dashboardHref },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "All citizen reports", href: dashboardHref + "#reports" },
+        { label: "Approvals and decisions", href: dashboardHref + "#candidates" },
+        { label: "Operational GIS", href: dashboardHref + "#gis" },
+        { label: "Staff access", href: dashboardHref },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     }
 
@@ -344,6 +391,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (roleSwitchBtn) roleSwitchBtn.addEventListener("click", openRoleModal);
+  if (sidebarRoleBtn) sidebarRoleBtn.addEventListener("click", () => {
+    closeSidebar(false);
+    openRoleModal();
+  });
   if (closeRoleModalBtn) closeRoleModalBtn.addEventListener("click", closeRoleModal);
 
   if (roleModal) {
@@ -573,6 +624,7 @@ document.addEventListener("DOMContentLoaded", () => {
         welcomeBanner.style.display = "block";
         chatStream.appendChild(welcomeBanner);
       }
+      chatStream.scrollTop = 0;
     } else {
       if (welcomeBanner) welcomeBanner.style.display = "none";
       conv.messages.forEach((msg) => {
@@ -584,8 +636,8 @@ document.addEventListener("DOMContentLoaded", () => {
           appendCitizenReportCardDOM(msg.report);
         }
       });
+      scrollToBottom();
     }
-    scrollToBottom();
   }
 
   function startNewConversation() {
@@ -1310,14 +1362,14 @@ document.addEventListener("DOMContentLoaded", () => {
       mediaHTML += `
         <div class="user-attached-media">
           <img class="user-photo-thumb" src="${escapeHtml(media.photoDataUrl)}" alt="Attached hotspot photo" />
-          ${media.photoName ? `<span class="user-media-label">📸 ${escapeHtml(media.photoName)}</span>` : ""}
+          ${media.photoName ? `<span class="user-media-label">Attached photo · ${escapeHtml(media.photoName)}</span>` : ""}
         </div>
       `;
     }
     if (media.hasGps && media.gpsCoords) {
       mediaHTML += `
         <div class="user-gps-pill">
-          📍 GPS: ${media.gpsCoords.latitude.toFixed(4)}°, ${media.gpsCoords.longitude.toFixed(4)}°
+          Location: ${media.gpsCoords.latitude.toFixed(4)}°, ${media.gpsCoords.longitude.toFixed(4)}°
         </div>
       `;
     }
@@ -1334,9 +1386,9 @@ document.addEventListener("DOMContentLoaded", () => {
     row.className = "msg-row assistant";
     row.id = id;
 
-    let loadingText = "Querying vector store & structured database...";
+    let loadingText = "Preparing an answer...";
     if (flowType === "vision") {
-      loadingText = "Analyzing photo with local vision AI & logging unverified report...";
+      loadingText = "Reviewing the photo and submitting an unverified report...";
     } else if (flowType === "report") {
       loadingText = "Submitting citizen report for vector control officer verification...";
     }
@@ -1389,7 +1441,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     bubble.innerHTML = `
       <div class="route-badge-row">
-        <span class="route-pill hybrid">📸 CITIZEN HOTSPOT REPORT</span>
+        <span class="route-pill hybrid">CITIZEN HOTSPOT REPORT</span>
         <span class="report-badge ${statusBadgeClass}">STATUS: ${escapeHtml(statusText)}</span>
       </div>
 
@@ -1412,7 +1464,7 @@ document.addEventListener("DOMContentLoaded", () => {
           ${gpsHTML}
         </div>
         <div class="report-disclaimer">
-          ⚠️ <strong>Public Health Invariant:</strong> This AI visual assessment is unverified citizen input. It is stored separately, is never counted as confirmed surveillance, and can only become official municipal record once a Nashik vector control officer verifies it. (This prototype holds no official NMC surveillance data — its ward figures are demo values.)
+          <strong>Important:</strong> This AI visual assessment is unverified citizen input. It is stored separately, is never counted as confirmed surveillance, and can only become official municipal record once a Nashik vector control officer verifies it. (This prototype holds no official NMC surveillance data — its ward figures are demo values.)
         </div>
       </div>
     `;
@@ -1433,7 +1485,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (infoModal) {
       infoModal.classList.remove("hidden");
       if (closeModalBtn) closeModalBtn.focus();
-      announceToScreenReader("System Architecture and Capabilities dialog opened.");
+      announceToScreenReader("About ARSHA dialog opened.");
     }
   }
 
@@ -1726,14 +1778,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Non-blocking, in-chat replacement for native browser dialogs (voice / photo / GPS warnings).
   function appendAssistantWarning(message) {
-    appendAssistantNotice("system", "⚠️ NOTICE", `<p>${escapeHtml(message)}</p>`);
+    appendAssistantNotice("system", "NOTICE", `<p>${escapeHtml(message)}</p>`);
     announceToScreenReader(message);
   }
 
   function appendAssistantError(errorMsg, originalQuery) {
     const bubble = appendAssistantNotice(
       "error",
-      "⚠️ ERROR",
+      "ERROR",
       `<p><strong>Unable to process query:</strong> ${escapeHtml(errorMsg)}</p>`,
       "#f87171"
     );
@@ -1742,7 +1794,7 @@ document.addEventListener("DOMContentLoaded", () => {
     retryBtn.className = "chip-btn";
     retryBtn.style.cssText = "margin-top: 10px; border-color: #f87171; color: #f87171;";
     retryBtn.dataset.query = originalQuery;
-    retryBtn.textContent = "🔄 Retry Query";
+    retryBtn.textContent = "Retry query";
     bubble.appendChild(retryBtn);
 
     scrollToBottom();
