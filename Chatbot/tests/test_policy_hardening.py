@@ -351,11 +351,19 @@ def test_non_enumeration_reports_and_candidates(client, alice_headers, bob_heade
 
 # ── 5. Client-Side Privilege Escalation Immunity ──────────────────────────────
 
-def test_client_side_privilege_escalation_is_strictly_ignored(client):
+def test_client_side_privilege_escalation_is_strictly_ignored(client, monkeypatch):
     """
     Test that an attacker injecting role, permissions, scope_zones, or authenticated=True
     into request payloads cannot elevate privileges.
     """
+    seen = {}
+
+    def answer(question, language, request_id, user_context):
+        seen["user"] = user_context
+        return {"answer": "Public guidance", "sources": [], "metadata": {"route": "system"}}
+
+    # Exercise real request authentication without loading external model weights.
+    monkeypatch.setattr(api, "_answer_with_pipeline", answer)
     spoof_payload = {
         "question": "What is the dengue risk?",
         "role": "admin",
@@ -368,6 +376,7 @@ def test_client_side_privilege_escalation_is_strictly_ignored(client):
     resp = client.post("/ask", json=spoof_payload)
     # Endpoint accepts question but server-side identity remains ANONYMOUS_USER
     assert resp.status_code == 200
+    assert seen["user"] is auth.ANONYMOUS_USER
 
     # Attempt operational candidate access with spoofed headers / body
     spoof_candidate = {

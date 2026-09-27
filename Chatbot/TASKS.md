@@ -428,7 +428,7 @@ Remaining stabilization order:
 1. [x] **Citizen report jurisdiction/scoping — COMPLETED**
 2. [x] **Public `/ask` + `/reports` prototype rate limiting — COMPLETED**
 3. [ ] **Prevent blocking vision/report processing in async `/reports`** ← CURRENT
-4. [ ] **Snapshot operational-hotspot jurisdiction/provenance**
+4. [x] **Snapshot operational-hotspot jurisdiction/provenance — COMPLETED**
 5. [ ] **Operational GIS frontend improvement**
 6. [ ] **Automated Playwright critical E2E**
 7. [ ] **Final security/leakage regression pass**
@@ -436,6 +436,24 @@ Remaining stabilization order:
 9. [ ] **Final evaluation**
 10. [ ] **Documentation reconciliation**
 11. [ ] **Prototype freeze**
+
+Jurisdiction snapshot verification (2026-09-27):
+
+- Promotion persists the current source report's `detected_zone`, `zone_source`,
+  `assigned_at`, and `assigned_by` with the existing promotion provenance.
+- `boundary_version` remains NULL because reports have no authoritative boundary version.
+- Staff GIS, joined hotspot details, and promotion audit visibility use the hotspot's
+  stored jurisdiction. Later source reassignment cannot move its operational scope.
+- Transactional, additive SQLite migration preserves rows and existing snapshot values.
+  Legacy rows without a promotion-time snapshot remain NULL; current report state and
+  free-text assignment events do not safely establish historical jurisdiction.
+- Scoped staff cannot see unassigned hotspots; unrestricted staff can inspect them.
+  Valid WGS84 rules, human-only transitions, and fail-closed public GIS are preserved.
+- Verification: 90 focused tests; 218 jurisdiction/RBAC/security regressions;
+  full offline suite 1,283 passed, 1 skipped (live Pinecone smoke excluded).
+  The offline run disabled model downloads and preloaded PyTorch before pytest to
+  avoid this host's native import crash. Compile/syntax and `git diff --check` passed.
+- Task 3 (async `/reports`) remains pending and CURRENT; the remaining order is unchanged.
 
 Later/P1 items — separate from current stabilization blockers:
 
