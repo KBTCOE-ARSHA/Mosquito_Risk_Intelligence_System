@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Staff Verification Dashboard — Mosquito RAG Nashik</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>ARSHA — Staff Verification Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css?v=arsha-ui-20260927">
   <style>
     .dashboard-container {
       max-width: 1280px;
@@ -142,7 +142,7 @@
     }
   </style>
 </head>
-<body>
+<body class="dashboard-page">
   <header class="app-header">
     <div class="header-left">
       <div class="header-logo-badge" aria-hidden="true">
@@ -153,13 +153,13 @@
         </svg>
       </div>
       <div class="header-titles">
-        <h1 class="app-title">Staff Verification & Governance Dashboard</h1>
-        <p class="app-subtitle">Mosquito RAG Nashik — Municipal Vector Control Review Portal</p>
+        <h1 class="app-title">ARSHA Staff Dashboard</h1>
+        <p class="app-subtitle">Municipal vector-control review and operational oversight</p>
       </div>
     </div>
     <div class="header-controls">
-      <a href="/ui" class="header-link-btn" title="Back to Citizen Chatbot">💬 Chatbot</a>
-      <a href="/static/map.html" class="header-link-btn" title="GIS Surveillance Map">🗺️ GIS Map</a>
+      <a href="/ui" class="header-link-btn" title="Back to ARSHA assistant">ARSHA chat</a>
+      <a href="/static/map.html" class="header-link-btn" title="Demo GIS map">Demo GIS</a>
     </div>
   </header>
 
@@ -177,11 +177,10 @@
     </section>
 
     <!-- Navigation Tabs -->
-    <!-- Navigation Tabs -->
     <div class="dashboard-tabs" role="tablist">
-      <button id="tabReportsBtn" class="dashboard-tab-btn active" role="tab" aria-selected="true" data-tab="reports">📋 Citizen Reports</button>
-      <button id="tabCandidatesBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="candidates">🎯 Hotspot Candidates</button>
-      <button id="tabGisBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="gis">🗺️ Operational Map</button>
+      <button id="tabReportsBtn" class="dashboard-tab-btn active" role="tab" aria-selected="true" data-tab="reports">Citizen Reports</button>
+      <button id="tabCandidatesBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="candidates">Hotspot Candidates</button>
+      <button id="tabGisBtn" class="dashboard-tab-btn" role="tab" aria-selected="false" data-tab="gis">Operational Map</button>
     </div>
 
     <!-- Panel 1: Citizen Reports -->
@@ -201,7 +200,7 @@
         <button class="filter-btn" data-status="rejected">Rejected</button>
         <button class="filter-btn" data-status="duplicate">Duplicate</button>
         <button class="filter-btn" data-status="dismissed">Dismissed</button>
-        <button id="refreshBtn" class="filter-btn" style="margin-left: auto;">🔄 Refresh Reports</button>
+        <button id="refreshBtn" class="filter-btn" style="margin-left: auto;">Refresh Reports</button>
       </section>
 
       <div id="reportsLoading" style="text-align:center; padding: 24px; color:var(--text-secondary); display:none;">
@@ -229,7 +228,7 @@
         <button class="candidate-filter-btn" data-candidate-status="accepted">Accepted</button>
         <button class="candidate-filter-btn" data-candidate-status="rejected">Rejected</button>
         <button class="candidate-filter-btn" data-candidate-status="closed">Closed</button>
-        <button id="refreshCandidatesBtn" class="candidate-filter-btn" style="margin-left: auto;">🔄 Refresh Candidates</button>
+        <button id="refreshCandidatesBtn" class="candidate-filter-btn" style="margin-left: auto;">Refresh Candidates</button>
       </section>
 
       <div id="candidatesLoading" style="text-align:center; padding: 24px; color:var(--text-secondary); display:none;">
@@ -443,20 +442,20 @@
       const button = (cls, status, label) =>
         `<button class="${cls}" data-action="update-status" data-report-id="${reportId}" data-status="${status}" data-expected-status="${expected}">${label}</button>`;
       const decide = [
-        button("admin-btn-verify", "verified", "✅ Verify"),
-        button("admin-btn-dismiss", "rejected", "❌ Reject"),
+        button("admin-btn-verify", "verified", "Verify"),
+        button("admin-btn-dismiss", "rejected", "Reject"),
       ];
       if (r.status === "pending_verification") {
-        decide.push(button("admin-btn-dismiss", "needs_inspection", "🔍 Needs Inspection"));
+        decide.push(button("admin-btn-dismiss", "needs_inspection", "Needs Inspection"));
       }
-      decide.push(button("admin-btn-dismiss", "duplicate", "📑 Duplicate"));
+      decide.push(button("admin-btn-dismiss", "duplicate", "Duplicate"));
 
       if (r.status === "pending_verification" || r.status === "needs_inspection") return decide.join("");
       if (r.status === "verified") {
-        return button("admin-btn-dismiss", "pending_verification", "🔄 Re-open (Pending)")
-          + button("admin-btn-dismiss", "rejected", "❌ Reject");
+        return button("admin-btn-dismiss", "pending_verification", "Re-open (Pending)")
+          + button("admin-btn-dismiss", "rejected", "Reject");
       }
-      return button("admin-btn-verify", "pending_verification", "🔄 Re-open (Pending)");
+      return button("admin-btn-verify", "pending_verification", "Re-open (Pending)");
     }
 
     function reviewTiming(report, now = Date.now()) {
@@ -931,7 +930,7 @@
 
             <div class="admin-actions-row">
               ${reviewActionButtons(r, reportId)}
-              <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-events" data-report-id="${reportId}">📜 Audit History</button>
+              <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-events" data-report-id="${reportId}">Audit History</button>
             </div>
 
             <div id="events-${reportId}" class="events-drawer" style="display:none;"></div>
@@ -1299,17 +1298,17 @@
 
           <div class="admin-actions-row">
             ${isPending ? `
-              ${isSourceVerified ? `<button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted" data-expected-status="${escapeHtml(status)}">✅ Accept Candidate</button>` : ''}
-              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected" data-expected-status="${escapeHtml(status)}">❌ Reject Candidate</button>
+              ${isSourceVerified ? `<button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="accepted" data-expected-status="${escapeHtml(status)}">Accept Candidate</button>` : ''}
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="rejected" data-expected-status="${escapeHtml(status)}">Reject Candidate</button>
             ` : ''}
             ${isAccepted ? `
-              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed" data-expected-status="${escapeHtml(status)}">🔒 Close Candidate</button>
+              <button class="admin-btn-dismiss" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="closed" data-expected-status="${escapeHtml(status)}">Close Candidate</button>
             ` : ''}
             ${(isRejected || isClosed) && isSourceVerified ? `
-              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review" data-expected-status="${escapeHtml(status)}">🔄 Re-open Review</button>
+              <button class="admin-btn-verify" data-action="decide-candidate" data-candidate-id="${candidateId}" data-target-status="pending_operational_review" data-expected-status="${escapeHtml(status)}">Re-open Review</button>
             ` : ''}
             <span id="candidate-decision-msg-${candidateId}" class="report-meta-text" style="margin-left: 8px; align-self: center;"></span>
-            <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-candidate-events" data-candidate-id="${candidateId}">📜 Audit History</button>
+            <button class="admin-btn-dismiss" style="margin-left:auto;" data-action="toggle-candidate-events" data-candidate-id="${candidateId}">Audit History</button>
           </div>
 
           <div id="candidate-events-${candidateId}" class="events-drawer" style="display:none;"></div>

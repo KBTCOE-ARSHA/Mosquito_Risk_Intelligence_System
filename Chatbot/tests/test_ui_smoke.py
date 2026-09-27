@@ -1,4 +1,4 @@
-"""Post-fix end-to-end smoke tests for the Mosquito RAG Nashik UI."""
+"""Post-fix end-to-end smoke tests for the ARSHA UI."""
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -46,6 +46,8 @@ check("askForm present", "askForm" in body)
 check("questionInput present", "questionInput" in body)
 check("statusIndicator present", "statusIndicator" in body)
 check("welcomeBanner present", "welcomeBanner" in body)
+check("ARSHA is the primary UI brand", "ARSHA" in body)
+check("obsolete Mosquito RAG UI brand is absent", "Mosquito RAG" not in body)
 check("infoModal present", "infoModal" in body)
 check("chip-btn sample queries present", "chip-btn" in body)
 check("langSelect present in UI HTML", "langSelect" in body)
