@@ -782,13 +782,15 @@ async def get_reports(
         limit=limit,
     )
     # Link each report to its hotspot candidate (if any) so the review queue shows
-    # an existing promotion instead of offering a duplicate one. Only for staff who
-    # may see candidates; reports are already scope-filtered, and a candidate lives
-    # in its source report's zone, so this reveals nothing beyond that scope.
+    # an existing promotion instead of offering a duplicate one. Reports/candidates
+    # follow the source zone; joined hotspot details require their own scope check.
     if user.has_permission(Permission.VIEW_HOTSPOT_CANDIDATES):
         links = candidates_by_source_report([r["report_id"] for r in reports])
         for report in reports:
-            report["hotspot_candidate"] = links.get(report["report_id"])
+            link = links.get(report["report_id"])
+            if link is not None:
+                _filter_hotspot_link(link, user)
+            report["hotspot_candidate"] = link
     response: Dict[str, Any] = {"reports": reports, "count": len(reports)}
     if may_dispatch_unassigned:
         response["assignable_jurisdictions"] = list_assignable_jurisdictions()
@@ -986,6 +988,28 @@ async def get_report_events(
 
 
 # ── Non-authoritative operational hotspot candidates (Phase 7F.1 / Phase 7G) ──
+def _filter_hotspot_link(candidate: Dict[str, Any], user: UserContext) -> None:
+    """Authorize joined hotspot provenance independently of its mutable source."""
+    hotspot_zone = candidate.pop("operational_hotspot_zone", None)
+    hotspot_id = candidate.get("operational_hotspot_id")
+    if hotspot_id is None:
+        return
+    target = ResourceTarget(
+        resource_type=ResourceType.OPERATIONAL_GIS,
+        resource_id=hotspot_id,
+        zone=hotspot_zone,
+        classification=DataClassification.OPERATIONAL,
+    )
+    if not get_policy_engine().evaluate_resource(
+        user, PolicyAction.READ_OPERATIONAL_GIS, target
+    ).is_allowed:
+        for field in (
+            "operational_hotspot_id", "promotion_status", "promotion_reason",
+            "promoted_by", "promoted_at",
+        ):
+            candidate[field] = None
+
+
 def _candidate_for_authorized_user(
     candidate_id: str,
     user: UserContext,
@@ -1028,6 +1052,7 @@ def _candidate_for_authorized_user(
     if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     candidate["current_source_report_status"] = current_source_status
+    _filter_hotspot_link(candidate, user)
     return candidate, decision
 
 
@@ -1136,6 +1161,7 @@ async def get_hotspot_candidates(
             )
             if policy.evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target).is_allowed:
                 candidate["current_source_report_status"] = current_source_status
+                _filter_hotspot_link(candidate, user)
                 candidates.append(candidate)
     return {"candidates": candidates, "count": len(candidates)}
 
@@ -1232,6 +1258,9 @@ async def get_hotspot_candidate_events(
     """Return an authorized candidate's append-only operational audit trail."""
     candidate, _decision = _candidate_for_authorized_user(candidate_id, user)
     events = list_candidate_events(candidate_id)
+    if candidate.get("operational_hotspot_id") is None:
+        # Promotion audit carries the hotspot's protected actor/time/reason too.
+        events = [event for event in events if event["event_type"] != "candidate_promoted"]
     return {
         "candidate_id": candidate["candidate_id"],
         "events": events,
@@ -1260,6 +1289,7 @@ async def get_operational_hotspots_gis(
         - Only explicitly promoted rows in operational_hotspots are returned.
         - Accepted/pending/rejected/closed candidates are never hotspot records.
         - Coordinates are the immutable promotion-time snapshot and are revalidated before plotting.
+        - Scope uses the hotspot's stored jurisdiction snapshot, never the current report zone.
         - Zero writes or reads to synthetic demo hotspots.db.
         - Citizen PII, user query text, image URLs, and credentials are never exposed.
     """

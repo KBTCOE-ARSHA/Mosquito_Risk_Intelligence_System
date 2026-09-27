@@ -91,6 +91,7 @@ def init_operations_db() -> None:
     """Create the isolated operational store without touching report/hotspot stores."""
     OPERATIONS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS hotspot_candidates (
@@ -146,6 +147,11 @@ def init_operations_db() -> None:
                 latitude REAL,
                 longitude REAL,
                 location_accuracy REAL,
+                detected_zone TEXT,
+                zone_source TEXT,
+                assigned_at TEXT,
+                assigned_by TEXT,
+                boundary_version TEXT,
                 data_classification TEXT NOT NULL CHECK(data_classification = 'authoritative'),
                 FOREIGN KEY(candidate_id) REFERENCES hotspot_candidates(candidate_id)
             )
@@ -155,6 +161,14 @@ def init_operations_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_operational_hotspots_source_report "
             "ON operational_hotspots(source_report_id)"
         )
+        # Additive migration: old rows have no promotion-time jurisdiction evidence.
+        # Today's mutable report state and free-text assignment event reasons cannot
+        # establish that snapshot. Keep unknowns NULL; never backfill on later reads.
+        # Preserve any snapshot columns already present in a partially migrated DB.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(operational_hotspots)")}
+        for column in ("detected_zone", "zone_source", "assigned_at", "assigned_by", "boundary_version"):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE operational_hotspots ADD COLUMN {column} TEXT")
 
 
 def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
@@ -194,7 +208,7 @@ def candidates_by_source_report(report_ids: List[str]) -> Dict[str, Dict[str, An
             "c.created_by, c.reviewed_at, c.reviewed_by, c.review_reason, "
             "o.hotspot_id AS operational_hotspot_id, "
             "o.decision AS promotion_status, o.promotion_reason, "
-            "o.promoted_by, o.promoted_at "
+            "o.promoted_by, o.promoted_at, o.detected_zone AS operational_hotspot_zone "
             "FROM hotspot_candidates AS c "
             "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
             f"WHERE c.source_report_id IN ({placeholders})",
@@ -255,7 +269,8 @@ def get_source_report_gis_data(source_report_id: str) -> Optional[Dict[str, Any]
         with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
-                "SELECT status, detected_zone, latitude, longitude, location_accuracy "
+                "SELECT status, detected_zone, zone_source, assigned_at, assigned_by, "
+                "latitude, longitude, location_accuracy "
                 "FROM citizen_reports WHERE report_id = ?",
                 (source_report_id,),
             ).fetchone()
@@ -371,7 +386,7 @@ def get_candidate(candidate_id: str) -> Dict[str, Any]:
         row = conn.execute(
             "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
             "o.decision AS promotion_status, o.promotion_reason, "
-            "o.promoted_by, o.promoted_at "
+            "o.promoted_by, o.promoted_at, o.detected_zone AS operational_hotspot_zone "
             "FROM hotspot_candidates AS c "
             "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
             "WHERE c.candidate_id = ?",
@@ -390,7 +405,7 @@ def list_candidates(limit: int = 50) -> List[Dict[str, Any]]:
         rows = conn.execute(
             "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
             "o.decision AS promotion_status, o.promotion_reason, "
-            "o.promoted_by, o.promoted_at "
+            "o.promoted_by, o.promoted_at, o.detected_zone AS operational_hotspot_zone "
             "FROM hotspot_candidates AS c "
             "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
             "ORDER BY c.created_at DESC LIMIT ?",
@@ -431,8 +446,8 @@ def list_operational_hotspots(limit: int = 100) -> List[Dict[str, Any]]:
 
     The map source is the persisted ``operational_hotspots`` table itself. Candidate
     and report state are not used to manufacture hotspot rows after the fact. The
-    source report is consulted only for the zone needed by server-side staff scope
-    checks; its protected contents and current workflow status are never returned.
+    hotspot's own promotion-time jurisdiction is used for server-side scope checks.
+    Reading GIS never consults the mutable source report.
 
     Stored coordinates are revalidated on every read so malformed or legacy values
     remain queryable as unmapped records but can never become plotted points.
@@ -463,7 +478,11 @@ def list_operational_hotspots(limit: int = 100) -> List[Dict[str, Any]]:
             "longitude": longitude,
             "location_accuracy": location_accuracy,
             "has_coordinates": latitude is not None and longitude is not None,
-            "detected_zone": source_report_zone(stored["source_report_id"]),
+            "detected_zone": stored["detected_zone"],
+            "zone_source": stored["zone_source"],
+            "assigned_at": stored["assigned_at"],
+            "assigned_by": stored["assigned_by"],
+            "boundary_version": stored["boundary_version"],
             "source": "operational_hotspots",
             "source_type": SourceType.AUTHORITATIVE_NMC.value,
             "verification_status": VerificationStatus.AUTHORITATIVE.value,
@@ -538,6 +557,8 @@ def promote_candidate(
                 "Candidate source report must currently be human-verified."
             )
         latitude, longitude, location_accuracy = _validated_source_coordinates(source)
+        # Jurisdiction and assignment provenance come from this same source read.
+        # Reports do not carry a real boundary version; leave that column NULL.
 
         try:
             conn.execute(
@@ -546,8 +567,9 @@ def promote_candidate(
                     hotspot_id, candidate_id, source_report_id, decision,
                     promotion_reason, candidate_decision_reason, promoted_by,
                     promoted_at, latitude, longitude, location_accuracy,
+                    detected_zone, zone_source, assigned_at, assigned_by,
                     data_classification
-                ) VALUES (?, ?, ?, 'promoted', ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, 'promoted', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     hotspot_id,
@@ -560,6 +582,10 @@ def promote_candidate(
                     latitude,
                     longitude,
                     location_accuracy,
+                    source["detected_zone"],
+                    source["zone_source"],
+                    source["assigned_at"],
+                    source["assigned_by"],
                     DataClassification.AUTHORITATIVE.value,
                 ),
             )
