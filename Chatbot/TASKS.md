@@ -427,9 +427,9 @@ Remaining stabilization order:
 
 1. [x] **Citizen report jurisdiction/scoping — COMPLETED**
 2. [x] **Public `/ask` + `/reports` prototype rate limiting — COMPLETED**
-3. [ ] **Prevent blocking vision/report processing in async `/reports`** ← CURRENT
+3. [x] **Prevent blocking vision/report processing in async `/reports` — COMPLETED**
 4. [x] **Snapshot operational-hotspot jurisdiction/provenance — COMPLETED**
-5. [ ] **Operational GIS frontend improvement**
+5. [ ] **Operational GIS frontend improvement** ← CURRENT
 6. [ ] **Automated Playwright critical E2E**
 7. [ ] **Final security/leakage regression pass**
 8. [ ] **Reproducible bootstrap**
@@ -453,7 +453,7 @@ Jurisdiction snapshot verification (2026-09-27):
   full offline suite 1,283 passed, 1 skipped (live Pinecone smoke excluded).
   The offline run disabled model downloads and preloaded PyTorch before pytest to
   avoid this host's native import crash. Compile/syntax and `git diff --check` passed.
-- Task 3 (async `/reports`) remains pending and CURRENT; the remaining order is unchanged.
+- Task 3 (async `/reports`) is complete; Task 5 is now CURRENT and the remaining order is unchanged.
 
 Later/P1 items — separate from current stabilization blockers:
 

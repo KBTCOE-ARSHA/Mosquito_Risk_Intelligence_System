@@ -518,7 +518,12 @@ async def _read_validated_photo(photo: UploadFile) -> tuple[bytes, str]:
                 raise HTTPException(status_code=413, detail="Photo file size exceeds 5MB limit.")
             chunks.append(chunk)
         image_bytes = b"".join(chunks)
-        actual_extension = validate_image_bytes(image_bytes, extension)
+        # Pillow verification/decode is synchronous and may be CPU-intensive for
+        # compressed images, so keep it off the event-loop thread.  The async
+        # upload reads above remain bounded and preserve the existing size limit.
+        actual_extension = await run_in_threadpool(
+            validate_image_bytes, image_bytes, extension
+        )
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -726,7 +731,11 @@ async def create_citizen_report(
     if photo is not None:
         image_bytes, image_extension = await _read_validated_photo(photo)
     try:
-        report = save_report(
+        # Keep the existing synchronous report unit coherent in one worker.  It
+        # performs the second defensive Pillow validation, vision inference,
+        # image write/cleanup, and the SQLite report + audit transaction.
+        report = await run_in_threadpool(
+            save_report,
             user_query=user_query,
             image_bytes=image_bytes,
             image_extension=image_extension,
