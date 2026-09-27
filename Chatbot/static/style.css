@@ -1794,29 +1794,99 @@ html, body {
 }
 
 .gis-summary-stats {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-  flex-wrap: wrap;
   margin-bottom: 16px;
 }
 
 .gis-stat-pill {
   background: var(--bg-surface, var(--bg-card));
   border: 1px solid var(--border-color);
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  padding: 12px 14px;
+  border-radius: 10px;
   color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gis-stat-pill span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .gis-stat-pill strong {
   color: var(--text-primary);
+  font-size: 1.35rem;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gis-stat-pill.mapped { border-top: 2px solid #22c55e; }
+.gis-stat-pill.unmapped { border-top: 2px solid #f59e0b; }
+.gis-stat-pill.selected { border-top: 2px solid #38bdf8; }
+
+.gis-loading {
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.gis-loading[style*="display: block"] {
+  display: flex !important;
+}
+
+.gis-loading-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-color);
+  border-top-color: #38bdf8;
+  border-radius: 50%;
+  animation: gisSpin 0.8s linear infinite;
+}
+
+@keyframes gisSpin {
+  to { transform: rotate(360deg); }
+}
+
+.gis-state {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-color);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--bg-surface, var(--bg-card));
+  font-size: 0.8rem;
+}
+
+.gis-state span { color: var(--text-secondary); }
+.gis-state.info, .gis-state.loading { border-left-color: #38bdf8; }
+.gis-state.success { border-left-color: #22c55e; }
+.gis-state.warning, .gis-state.empty { border-left-color: #f59e0b; }
+.gis-state.error { border-left-color: #ef4444; }
+
+@media (max-width: 760px) {
+  .gis-summary-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gis-state { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
 
 .operational-gis-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1.2fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.7fr) minmax(340px, 0.9fr);
+  gap: 18px;
   align-items: start;
 }
 
@@ -1830,7 +1900,7 @@ html, body {
   background: var(--bg-surface, var(--bg-card));
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  padding: 16px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1842,6 +1912,17 @@ html, body {
   align-items: center;
   border-bottom: 1px solid var(--border-color);
   padding-bottom: 8px;
+  gap: 16px;
+}
+
+.gis-auto-fit-label {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .gis-svg-wrapper {
@@ -1855,7 +1936,7 @@ html, body {
 
 .operational-map-svg {
   width: 100%;
-  height: auto;
+  height: clamp(430px, 56vh, 620px);
   display: block;
 }
 
@@ -1865,7 +1946,7 @@ html, body {
 }
 
 .gis-pin:hover, .gis-pin:focus {
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.7));
+  filter: drop-shadow(0 0 8px rgba(125, 211, 252, 0.9));
   outline: none;
 }
 
@@ -1881,6 +1962,24 @@ html, body {
   margin-top: 8px;
   font-size: 0.8rem;
 }
+
+.gis-legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.gis-legend .swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.gis-legend .swatch.promoted { background: #22c55e; }
+.gis-legend .swatch.selected { background: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22); }
+.gis-legend .swatch.unplotted { background: #64748b; }
 
 .gis-sidebar {
   display: flex;
@@ -1909,15 +2008,16 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 280px;
+  max-height: 360px;
   overflow-y: auto;
+  padding-right: 3px;
 }
 
 .unmapped-candidate-item {
   background: var(--bg-main);
   border: 1px solid var(--border-color);
-  border-radius: 4px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 11px 12px;
   cursor: pointer;
   transition: all 0.15s ease;
   font-size: 0.82rem;
@@ -1928,9 +2028,183 @@ html, body {
   background: var(--bg-card-hover);
 }
 
+.unmapped-candidate-item:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
 .unmapped-candidate-item.selected {
-  border-color: var(--route-rag);
-  background: rgba(56, 189, 248, 0.1);
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+.gis-list-item-heading,
+.gis-inspector-heading,
+.gis-detail-row,
+.gis-reference-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gis-list-item-heading strong,
+.gis-inspector-heading strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.gis-map-status {
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gis-map-status.mapped { color: #86efac; background: rgba(34, 197, 94, 0.12); }
+.gis-map-status.unmapped { color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+
+.gis-list-item-meta {
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.gis-list-item-reason {
+  margin-top: 7px;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gis-inspector-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gis-eyebrow {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.gis-authority-note {
+  padding: 9px 10px;
+  border-radius: 7px;
+  border-left: 3px solid #22c55e;
+  background: rgba(34, 197, 94, 0.08);
+  color: #bbf7d0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.gis-detail-section {
+  padding-top: 2px;
+}
+
+.gis-detail-section h4 {
+  margin: 0 0 7px;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.gis-detail-row,
+.gis-reference-row {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 0.76rem;
+}
+
+.gis-detail-row span,
+.gis-reference-row span,
+.gis-detail-copy > span {
+  color: var(--text-secondary);
+}
+
+.gis-detail-row strong {
+  color: var(--text-primary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.gis-reference-row code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gis-link-btn {
+  border: 0;
+  background: transparent;
+  color: #7dd3fc;
+  padding: 2px 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.gis-detail-copy {
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 0.76rem;
+}
+
+.gis-detail-copy p {
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.gis-provenance-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.gis-provenance-strip span {
+  background: var(--bg-main);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  padding: 4px 6px;
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+}
+
+.gis-list-empty,
+.gis-inspector-empty {
+  padding: 18px 12px;
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.gis-list-empty.error,
+.gis-inspector-empty.error,
+.gis-unmapped-text {
+  color: #fca5a5;
+}
+
+@media (max-width: 520px) {
+  .gis-summary-stats { grid-template-columns: 1fr; }
+  .gis-map-header { align-items: flex-start; flex-direction: column; }
+  .gis-auto-fit-label { white-space: normal; }
+  .operational-map-svg { height: 410px; }
 }
 
 /* ══════════════════════════════════════════════════════════

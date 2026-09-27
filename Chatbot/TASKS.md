@@ -429,13 +429,14 @@ Remaining stabilization order:
 2. [x] **Public `/ask` + `/reports` prototype rate limiting — COMPLETED**
 3. [x] **Prevent blocking vision/report processing in async `/reports` — COMPLETED**
 4. [x] **Snapshot operational-hotspot jurisdiction/provenance — COMPLETED**
-5. [ ] **Operational GIS frontend improvement** ← CURRENT
-6. [ ] **Automated Playwright critical E2E**
-7. [ ] **Final security/leakage regression pass**
-8. [ ] **Reproducible bootstrap**
-9. [ ] **Final evaluation**
-10. [ ] **Documentation reconciliation**
-11. [ ] **Prototype freeze**
+5. [x] **Operational GIS frontend improvement — COMPLETED**
+6. [ ] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface** ← CURRENT
+7. [ ] **Automated Playwright critical E2E**
+8. [ ] **Final security/leakage regression pass**
+9. [ ] **Reproducible bootstrap**
+10. [ ] **Final evaluation**
+11. [ ] **Documentation reconciliation**
+12. [ ] **Prototype freeze**
 
 Jurisdiction snapshot verification (2026-09-27):
 
@@ -453,7 +454,7 @@ Jurisdiction snapshot verification (2026-09-27):
   full offline suite 1,283 passed, 1 skipped (live Pinecone smoke excluded).
   The offline run disabled model downloads and preloaded PyTorch before pytest to
   avoid this host's native import crash. Compile/syntax and `git diff --check` passed.
-- Task 3 (async `/reports`) is complete; Task 5 is now CURRENT and the remaining order is unchanged.
+- Task 5 (operational GIS frontend) is complete; chatbot UI/UX client polish is now CURRENT before Playwright E2E.
 
 Later/P1 items — separate from current stabilization blockers:
 
