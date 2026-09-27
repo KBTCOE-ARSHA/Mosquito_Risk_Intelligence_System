@@ -28,22 +28,27 @@ def _run_dashboard_script(appended_js: str) -> str:
     driver = f"""
 const elements = new Map();
 function element() {{
-  return {{style: {{}}, hidden: false, src: "", value: "", innerHTML: "", textContent: "", children: [],
+  return {{style: {{}}, hidden: false, src: "", value: "", innerHTML: "", textContent: "", className: "",
+    children: [], attributes: {{}}, dataset: {{}},
     replaceChildren(...nodes) {{ this.children = nodes; this.innerHTML = ""; }},
     appendChild(node) {{ this.children.push(node); }}, addEventListener() {{}},
-    setAttribute() {{}}, getAttribute() {{ return ""; }},
-    closest() {{ return null; }}, classList: {{ add() {{}}, remove() {{}} }}}};
+    setAttribute(name, value) {{ this.attributes[name] = String(value); }},
+    getAttribute(name) {{ return this.attributes[name] || ""; }}, querySelector() {{ return null; }},
+    scrollIntoView() {{}}, closest() {{ return null; }},
+    classList: {{ add() {{}}, remove() {{}} }}}};
 }}
 ["staffTokenInput", "authBtn", "logoutBtn", "authStatusText", "tabReportsBtn", "tabCandidatesBtn", "tabGisBtn",
  "reportsSection", "candidatesSection", "gisSection", "reportsList", "reportsLoading", "refreshBtn",
  "candidatesList", "candidatesLoading", "refreshCandidatesBtn", "gisLoading", "refreshGisBtn",
  "operationalMapSvg", "gisMarkersLayer", "gisAccuracyLayer", "mapGrid", "gisInspectorContent",
- "unmappedList", "gisTotalCount", "gisMappedCount", "gisUnmappedCount", "unmappedCountBadge"]
+ "unmappedList", "gisTotalCount", "gisMappedCount", "gisUnmappedCount", "unmappedCountBadge",
+ "gisState", "gisStateTitle", "gisStateDetail", "gisLayout", "gisBrowserCount", "gisSelectedLabel"]
   .forEach((id) => elements.set(id, element()));
 global.window = {{ location: {{ origin: "https://dashboard.test" }} }};
 global.document = {{
   getElementById(id) {{ return elements.get(id) || null; }},
   createElement() {{ return element(); }},
+  createElementNS() {{ return element(); }},
   querySelectorAll() {{ return []; }},
   body: {{ contains() {{ return true; }} }},
 }};
@@ -74,6 +79,8 @@ elements.get("gisInspectorContent").innerHTML = "protected promoter identity";
 elements.get("gisTotalCount").textContent = "7";
 elements.get("gisMappedCount").textContent = "6";
 elements.get("gisUnmappedCount").textContent = "1";
+elements.get("gisBrowserCount").textContent = "7";
+elements.get("gisSelectedLabel").textContent = "ophs_secret";
 invalidateStaffSession(401);
 process.stdout.write(JSON.stringify({
   activeToken,
@@ -88,7 +95,9 @@ process.stdout.write(JSON.stringify({
   unmapped: elements.get("unmappedList").innerHTML,
   inspector: elements.get("gisInspectorContent").innerHTML,
   counts: [elements.get("gisTotalCount").textContent, elements.get("gisMappedCount").textContent,
-           elements.get("gisUnmappedCount").textContent, elements.get("unmappedCountBadge").textContent],
+           elements.get("gisUnmappedCount").textContent, elements.get("unmappedCountBadge").textContent,
+           elements.get("gisBrowserCount").textContent],
+  selectedLabel: elements.get("gisSelectedLabel").textContent,
 }));
 """
     )
@@ -100,7 +109,8 @@ process.stdout.write(JSON.stringify({
     assert state["selectedCandidateId"] is None
     for key in ("reports", "candidates", "markers", "accuracy", "grid", "unmapped", "inspector"):
         assert "protected" not in state[key]
-    assert state["counts"] == ["0", "0", "0", "0"]
+    assert state["counts"] == ["0", "0", "0", "0", "0"]
+    assert state["selectedLabel"] == "None"
 
 
 def test_report_card_escapes_every_untrusted_report_field_at_the_rendering_boundary():
@@ -393,6 +403,180 @@ def test_unmapped_candidate_item_escapes_every_untrusted_field():
     assert "&lt;img src=zone onerror=alert(1)&gt;" in rendered
     assert "&lt;svg onload=steal()&gt;" in rendered
     assert "onclick=" not in rendered
+
+
+def test_operational_gis_frontend_plots_only_valid_coordinates_and_lists_every_record():
+    hotspots = [
+        {
+            "operational_hotspot_id": "ophs_mapped",
+            "candidate_id": "cand_mapped",
+            "source_report_id": "rpt_mapped",
+            "status": "promoted",
+            "detected_zone": "West",
+            "latitude": 19.9975,
+            "longitude": 73.7898,
+            "location_accuracy": 12.5,
+            "has_coordinates": True,
+            "promotion_reason": "Mapped promotion",
+        },
+        {
+            "operational_hotspot_id": "ophs_missing",
+            "candidate_id": "cand_missing",
+            "source_report_id": "rpt_missing",
+            "status": "promoted",
+            "detected_zone": "West",
+            "latitude": None,
+            "longitude": None,
+            "has_coordinates": False,
+            "promotion_reason": "Missing coordinates",
+        },
+        {
+            "operational_hotspot_id": "ophs_invalid",
+            "candidate_id": "cand_invalid",
+            "source_report_id": "rpt_invalid",
+            "status": "promoted",
+            "detected_zone": "West",
+            "latitude": 95,
+            "longitude": 73.8,
+            "has_coordinates": True,
+            "promotion_reason": "Malformed legacy coordinates",
+        },
+    ]
+    output = _run_dashboard_script(
+        f"""
+activeToken = "authorized-token";
+fetch = async () => ({{ok: true, status: 200, json: async () => ({{hotspots: {json.dumps(hotspots)}}})}});
+(async () => {{
+  await loadGisData();
+  process.stdout.write(JSON.stringify({{
+    cacheSize: gisCandidatesCache.length,
+    markerCount: elements.get("gisMarkersLayer").children.length,
+    counts: [elements.get("gisTotalCount").textContent, elements.get("gisMappedCount").textContent,
+             elements.get("gisUnmappedCount").textContent, elements.get("gisBrowserCount").textContent],
+    list: elements.get("unmappedList").innerHTML,
+    state: elements.get("gisStateTitle").textContent,
+    selected: elements.get("gisSelectedLabel").textContent,
+    inspector: elements.get("gisInspectorContent").innerHTML,
+  }}));
+}})();
+"""
+    )
+    result = json.loads(output)
+
+    assert result["cacheSize"] == 3
+    assert result["markerCount"] == 1
+    assert result["counts"] == ["3", "1", "2", "3"]
+    for hotspot_id in ("ophs_mapped", "ophs_missing", "ophs_invalid"):
+        assert hotspot_id in result["list"]
+    assert result["list"].count(">Mapped<") == 1
+    assert result["list"].count(">Not plotted<") == 2
+    assert result["state"] == "1 of 3 hotspots mapped"
+    assert result["selected"] == "ophs_mapped"
+    assert "ophs_mapped" in result["inspector"]
+
+
+def test_operational_gis_frontend_renders_snapshot_details_and_selection():
+    hotspot = {
+        "operational_hotspot_id": "ophs_snapshot",
+        "candidate_id": "cand_snapshot",
+        "source_report_id": "rpt_snapshot",
+        "status": "promoted",
+        "detected_zone": "West",
+        "zone_source": "human_assigned",
+        "assigned_by": "dispatcher_01",
+        "assigned_at": "2026-09-26T09:30:00+00:00",
+        "boundary_version": None,
+        "latitude": None,
+        "longitude": None,
+        "has_coordinates": False,
+        "promotion_reason": "Human promotion after review",
+        "candidate_decision_reason": "Accepted after field inspection",
+        "promoted_by": "admin_01",
+        "promoted_at": "2026-09-26T10:00:00+00:00",
+        "source_type": "authoritative_nmc",
+        "verification_status": "authoritative",
+        "data_classification": "authoritative",
+    }
+    rendered = _run_dashboard_script(
+        f"gisCandidatesCache = [{json.dumps(hotspot)}]; "
+        "selectGisCandidate('ophs_snapshot'); "
+        "process.stdout.write(JSON.stringify({html: elements.get('gisInspectorContent').innerHTML, "
+        "selected: elements.get('gisSelectedLabel').textContent}));"
+    )
+    result = json.loads(rendered)
+
+    assert result["selected"] == "ophs_snapshot"
+    for expected in (
+        "Stored jurisdiction",
+        "West",
+        "human_assigned",
+        "dispatcher_01",
+        "Not plotted",
+        "cand_snapshot",
+        "rpt_snapshot",
+        "Human promotion after review",
+        "Accepted after field inspection",
+        "admin_01",
+        "authoritative_nmc",
+    ):
+        assert expected in result["html"]
+
+
+def test_operational_gis_frontend_has_honest_empty_and_error_states_without_stale_data():
+    empty_output = _run_dashboard_script(
+        """
+activeToken = "authorized-token";
+fetch = async () => ({ok: true, status: 200, json: async () => ({hotspots: []})});
+(async () => {
+  await loadGisData();
+  process.stdout.write(JSON.stringify({
+    title: elements.get("gisStateTitle").textContent,
+    detail: elements.get("gisStateDetail").textContent,
+    list: elements.get("unmappedList").innerHTML,
+    markers: elements.get("gisMarkersLayer").children.map(node => node.textContent),
+  }));
+})();
+"""
+    )
+    empty = json.loads(empty_output)
+    assert empty["title"] == "No operational hotspots in your current scope"
+    assert "server returned no promoted hotspot records" in empty["detail"]
+    assert "No promoted operational hotspots" in empty["list"]
+    assert "No operational hotspots to map" in empty["markers"]
+
+    error_output = _run_dashboard_script(
+        """
+activeToken = "authorized-token";
+gisCandidatesCache = [{operational_hotspot_id: "ophs_protected"}];
+selectedCandidateId = "ophs_protected";
+elements.get("gisMarkersLayer").innerHTML = "protected coordinates";
+elements.get("unmappedList").innerHTML = "protected provenance";
+elements.get("gisInspectorContent").innerHTML = "protected promoter";
+fetch = async () => { throw new Error("network offline"); };
+(async () => {
+  await loadGisData();
+  process.stdout.write(JSON.stringify({
+    cache: gisCandidatesCache,
+    selectedCandidateId,
+    title: elements.get("gisStateTitle").textContent,
+    detail: elements.get("gisStateDetail").textContent,
+    list: elements.get("unmappedList").innerHTML,
+    inspector: elements.get("gisInspectorContent").innerHTML,
+    markerHtml: elements.get("gisMarkersLayer").innerHTML,
+    counts: [elements.get("gisTotalCount").textContent, elements.get("gisMappedCount").textContent,
+             elements.get("gisUnmappedCount").textContent],
+  }));
+})();
+"""
+    )
+    error = json.loads(error_output)
+    assert error["cache"] == []
+    assert error["selectedCandidateId"] is None
+    assert error["title"] == "Unable to load operational GIS"
+    assert "network offline" in error["detail"]
+    assert error["counts"] == ["0", "0", "0"]
+    for field in ("list", "inspector", "markerHtml"):
+        assert "protected" not in error[field]
 
 
 def test_dashboard_cards_render_the_complete_protected_workflow_provenance():
