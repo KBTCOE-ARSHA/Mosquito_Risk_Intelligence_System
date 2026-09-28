@@ -1,5 +1,9 @@
 # Latest Benchmark Results (Canonical 37-Case Suite)
 
+> **Historical snapshot (2026-08-22).** These live-LLM benchmark numbers predate the
+> Phase 7 workflow and stabilization work and have not been re-run. Current verification
+> results are recorded in `TASKS.md` §16.
+
 **Benchmark Dataset**: `eval/golden_dataset.json` (v2.1, 37 canonical cases)  
 **Evaluation Date**: 2026-08-22  
 **Runtime**: Local Ollama `llama3.2:3b` | Embeddings `all-MiniLM-L6-v2` | Reranker `cross-encoder/ms-marco-MiniLM-L-6-v2`

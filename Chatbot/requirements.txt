@@ -3,8 +3,8 @@ pinecone>=5.0.0
 sentence-transformers
 langchain
 langchain-community
+langchain-text-splitters
 pypdf
-unstructured
 pandas
 python-dotenv
 requests

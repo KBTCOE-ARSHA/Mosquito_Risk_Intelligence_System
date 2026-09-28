@@ -40,3 +40,4 @@ playwright-report/
 
 # Generated evaluation run output
 eval/reports/
+.pytest_tmp/
