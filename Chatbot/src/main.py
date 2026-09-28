@@ -499,11 +499,16 @@ def _ranking_group_columns(intent: StructuredIntent) -> list[str]:
     return group_columns
 
 
+def _effective_ranking_direction(intent: StructuredIntent) -> str:
+    """Explicit ranking word wins; otherwise Low-risk lists ascend and all others descend."""
+    return intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+
+
 def _build_ranking_query(intent: StructuredIntent) -> tuple[str, tuple]:
     metric_column = _single_ranking_metric(intent)
     function = _aggregate_function_for_metric(metric_column)
     aggregate_alias = _aggregation_alias(metric_column, function)
-    direction = intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+    direction = _effective_ranking_direction(intent)
     group_columns = _ranking_group_columns(intent)
     where, params = _where_clause(intent)
     limit_clause = f" LIMIT {intent.limit}" if intent.limit is not None else ""
@@ -754,7 +759,7 @@ def _validate_ranking(intent: StructuredIntent, sql_lower: str, select_segment: 
     if not _projects_plain_columns(select_segment, _ranking_group_columns(intent)):
         return "Ranking SQL must project the ranked entity identifiers."
 
-    expected_direction = intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+    expected_direction = _effective_ranking_direction(intent)
     expected_order = rf"\border by\s+{re.escape(aggregate_alias.lower())}\s+{expected_direction.lower()}\b"
     if not re.search(expected_order, sql_lower):
         return "SQL ranking does not order by the requested aggregate and direction."
@@ -1074,7 +1079,7 @@ def _format_structured_answer(
             formatted_val = f"{value:,.2f}" if isinstance(value, float) and not float(value).is_integer() else f"{int(value):,}" if isinstance(value, (int, float)) else str(value)
             risk_label = f" [{risk} risk]" if risk else ""
             lines.append(f"{i}. {entity}{risk_label}: {_metric_display_name(metric_col)} = {formatted_val}")
-        header = f"{'Top' if intent.ranking_direction == 'DESC' else 'Bottom'} {_metric_display_name(metric_col)} in {scope_label}:"
+        header = f"{'Top' if _effective_ranking_direction(intent) == 'DESC' else 'Bottom'} {_metric_display_name(metric_col)} in {scope_label}:"
         return _label_structured_answer(
             f"{header}\n" + "\n".join(lines), structured_provenance
         )

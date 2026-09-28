@@ -1,60 +1,107 @@
-﻿# Mosquito RAG — Chatbot Component
-### Domain-Specific Public Health Intelligence & Vector Surveillance System
+# ARSHA — Nashik Vector Control Assistant (prototype)
 
-This directory contains the **Chatbot & RAG Intelligence** component for the **Mosquito Risk Intelligence System**.
+ARSHA is a locally hosted prototype for mosquito-borne disease awareness and vector-control
+operations in Nashik. It combines a citizen assistant, citizen breeding-site reporting, and a
+staff dashboard where human officials verify reports and govern operational hotspots.
+Internal identifiers (`mosquito-rag-nashik`, `authoritative_nmc` provenance labels, the API
+title) keep their original names for compatibility.
 
----
-
-## 📌 Features
-
-1. **Unstructured Knowledge RAG**: Hybrid semantic retrieval (Pinecone / Chroma + BM25 + Cross-Encoder Reranker) over WHO, NVBDCP, and ICMR vector control protocols.
-2. **Structured Analytics**: Deterministic natural-language-to-SQL engine with AST validation querying municipal larval indices (House, Breteau, Container, Pupal Index) and disease cases.
-3. **Multimodal Citizen Reporting**: Public photo submission with local computer vision risk assessment (`qwen2.5-vl:3b`).
-4. **Staff RBAC & Operational GIS**: Role-based access control (Citizen, Field Worker, Admin) with zone scoping and dynamic Leaflet.js mapping.
-5. **Multilingual Q&A**: Native query understanding and response generation in English, Hindi (हिन्दी), and Marathi (मराठी).
+> **Prototype status.** All structured ward figures, zones and map tiles are **synthetic demo
+> data** (`src/seed_db.py`, `static/demo_wards.geojson`), not Nashik Municipal Corporation (NMC)
+> records or boundaries. Nothing here is production-certified.
 
 ---
 
-## 🚀 Quick Start
+## 📌 What it does
 
-### 1. Install Dependencies
+1. **Deterministic routing, no LLM planner.** Each question is routed by rules to guideline
+   RAG, structured SQL, a hybrid of both, general knowledge, or a system answer.
+2. **Governed RAG.** Hybrid retrieval (local Chroma by default, optional Pinecone; dense +
+   BM25 + cross-encoder reranking) over the tracked WHO / NCVBDC guideline texts in
+   `raw/docs`. Chunks are filtered by the caller's role *before* the prompt is built.
+3. **Structured answers from the database.** Deterministic, parameterized, read-only SQL over
+   the synthetic surveillance DB; values in answers come from SQLite, not the model, and are
+   labelled as demo data.
+4. **Local LLM** (Ollama `llama3.2:3b`) phrases grounded answers and safe general knowledge;
+   it must not invent current, official or NMC-specific facts.
+5. **Citizen reporting.** Photo + optional GPS submission. An optional local vision model
+   (`qwen2.5-vl:3b`) adds an **advisory** assessment; the citizen gets a receipt without
+   location, zone or staff data.
+6. **Human-governed workflow.** Staff (bearer tokens, SHA-256 hashed at rest, zone-scoped)
+   assign jurisdiction, verify reports, propose candidates; only admins accept candidates and
+   explicitly promote them to operational hotspots. AI never verifies, accepts or promotes.
+7. **Operational GIS.** Staff-only map of promoted hotspots scoped by the jurisdiction
+   stored at promotion time; the public operational GIS endpoint returns nothing until an
+   explicit publication process exists.
+8. **English, Hindi and Marathi questions** via deterministic domain-term translation to
+   English before routing.
+
+## ⚠️ Known prototype limitations
+
+- Synthetic data only; no authoritative NMC surveillance data, ward geometry or WGS84
+  boundaries. Jurisdiction is assigned by a human dispatcher, not derived from GPS.
+- Staff identity is local bearer tokens (no SSO/OIDC); rate limiting and state are
+  per-process (single worker); SQLite is the only datastore.
+- Answer quality depends on the small local model; without Ollama, RAG answers fall back to
+  extractive guideline text and general questions return limited responses.
+- Citizens cannot yet track report status; there are no structured observation fields or
+  officer intervention lifecycle (deferred P1 items in `TASKS.md`).
+- The knowledge corpus is four tracked guideline texts; larger PDF manuals listed under
+  `dataset/` are not included in the repository.
+
+---
+
+## 🚀 Quick Start (Windows / PowerShell; same commands work in bash)
+
+Prerequisites:
+
+| Item | Needed for | Notes |
+|---|---|---|
+| Python 3.10+ (verified 3.13) | **required** | `pip install -r requirements.txt` |
+| Internet on first bootstrap | **required once** | downloads the `all-MiniLM-L6-v2` embedding model from Hugging Face |
+| [Ollama](https://ollama.com) with `llama3.2:3b` | optional (live chat answers) | `ollama pull llama3.2:3b`; without it, answers degrade to limited/deterministic responses |
+| Ollama `qwen2.5-vl:3b` | optional (advisory photo assessment) | `ollama pull qwen2.5-vl:3b`; reports are still accepted without it |
+| Node.js 18+ and Google Chrome | optional (browser E2E) | `npm ci` |
+
 ```bash
 cd Chatbot
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+python scripts/bootstrap.py
+python scripts/seed_demo.py
+python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
-### 2. Environment Configuration
-Copy `.env.example` to `.env` (optional, defaults to local Chroma and local Ollama):
-```bash
-cp .env.example .env
-```
+- `scripts/bootstrap.py` is idempotent: it creates `data/`, seeds the **synthetic demo**
+  surveillance database, initializes the reports/operations SQLite schemas, and builds the
+  local Chroma index from the tracked `raw/docs` corpus. It never overwrites existing data,
+  never creates credentials, and exits non-zero if a required item is missing.
+  `python scripts/bootstrap.py --check` is a read-only preflight.
+- `scripts/seed_demo.py` provisions a demo admin and a West/Central-scoped field worker and
+  **prints freshly generated bearer tokens** (nothing is stored in the repository). Staff
+  endpoints fail closed (503) until at least one staff user exists. For a real first admin
+  instead of demo data, set `ADMIN_TOKEN` and run `python -m src.staff_cli bootstrap --name "<name>"`.
+- Pinecone is optional; leave `PINECONE_API_KEY` unset to use the local Chroma index.
+  Copying `.env.example` to `.env` is optional — the defaults are local.
 
-### 3. Initialize Databases
-Seed the local synthetic surveillance and report databases:
-```bash
-python src/seed_db.py
-```
+Open:
 
-### 4. Ingest Knowledge Base
-Ingest the guideline documents into the vector store:
-```bash
-python src/ingest.py
-```
-
-### 5. Run the Service
-Start the FastAPI server:
-```bash
-python -m uvicorn src.api:app --host 0.0.0.0 --port 8000
-```
-- **Web UI & Citizen Portal**: `http://localhost:8000/ui`
-- **Staff Operational Dashboard**: `http://localhost:8000/ui/dashboard.html`
-- **Interactive Swagger API Docs**: `http://localhost:8000/docs`
+- Citizen assistant (ARSHA): `http://127.0.0.1:8000/ui`
+- Staff dashboard: `http://127.0.0.1:8000/dashboard` (paste a staff token)
+- Health: `http://127.0.0.1:8000/health/ready` (the first probe loads the embedding model and can take ~1 minute)
 
 ---
 
 ## 🧪 Testing
 
-Run the comprehensive pytest suite from the `Chatbot` directory:
+Offline suite (no Ollama, Pinecone, or network needed after bootstrap):
 ```bash
-python -m pytest tests/ -q --basetemp=.pytest_temp
+python -m pytest tests -q -p no:cacheprovider --ignore=tests/test_pinecone_smoke.py
+```
+`tests/test_pinecone_smoke.py` is a live Pinecone check and needs real credentials.
+
+Critical browser E2E (Playwright + installed Google Chrome; uses its own temporary databases,
+deterministic answer/vision fixtures and port 8765, so no Ollama is needed):
+```bash
+npm ci
+npx playwright test
 ```

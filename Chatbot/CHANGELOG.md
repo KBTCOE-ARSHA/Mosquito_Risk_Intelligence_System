@@ -1,6 +1,19 @@
 # Changelog
 
 ## Unreleased
+- **Prototype stabilization (TASKS.md §16)** — supersedes conflicting details in older entries below:
+  - Human jurisdiction assignment for citizen reports; unassigned reports and legacy hotspots with
+    unknown jurisdiction are hidden from zone-scoped staff (fail-closed). Promotion snapshots the
+    source report's jurisdiction, which then governs operational scope.
+  - Process-local rate limiting for public `POST /ask` and `POST /reports`; report vision work is
+    offloaded from the async event loop.
+  - Staff operational GIS at `GET /operational/hotspots/gis` (the candidate GIS route is deprecated);
+    public operational GIS stays empty until an explicit publication process exists.
+  - ARSHA client branding and UI polish; deterministic Playwright critical E2E suite (`npx playwright test`);
+    stale-response isolation between staff and citizen sessions.
+  - Reproducible bootstrap: `scripts/bootstrap.py` (+ `--check`), `requirements-dev.txt`, dependency
+    manifest corrections, and removal of committed pytest artifacts.
+  - Structured risk-list answers now label their order correctly ("Top" for descending lists).
 - **Phase 7I Operational GIS & Spatial Assistance**:
   - Implemented staff-only operational GIS endpoint `GET /operational/hotspot-candidates/gis` gated by `Permission.VIEW_OPERATIONAL_GIS` and server-side jurisdiction scope (`UserContext.is_in_scope()`).
   - Added dynamic WGS84 coordinate join from `reports.db` in `src/operations.py` (`list_candidates_gis()`, `get_source_report_gis_data()`), preserving database boundaries without copying spatial data into `operations.db`.

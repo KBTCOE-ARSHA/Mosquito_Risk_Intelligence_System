@@ -529,6 +529,19 @@ def test_deterministic_structured_answer_includes_zone_entity():
     assert "Satpur" in result or "satpur" in result.lower(), f"Answer must contain zone 'Satpur', got: {result}"
 
 
+def test_risk_list_header_matches_sql_order_direction():
+    """Risk lists without an explicit ranking word are ordered DESC (ASC for Low risk); the header must agree."""
+    from src.query_normalizer import normalize_query
+    records = [{"ward_id": 7, "ward_name": "Bhadrakali", "zone": "Nashik East", "risk_level": "High",
+                "average_breteau_index": 45.77}]
+    high = main_mod._format_structured_answer(records, normalize_query("Which wards in Nashik have high risk?"),
+                                              "Which wards in Nashik have high risk?")
+    assert "Bottom" not in high and "Top" in high, high
+    low = main_mod._format_structured_answer(records, normalize_query("Which wards in Nashik have low risk?"),
+                                             "Which wards in Nashik have low risk?")
+    assert "Top" not in low and "Bottom" in low, low
+
+
 def test_system_intent_does_not_intercept_mayor_query():
     """GOLD-U02 regression: 'Who is the mayor of Nashik?' must NOT be intercepted as system intent."""
     from src.system_intent import is_system_intent

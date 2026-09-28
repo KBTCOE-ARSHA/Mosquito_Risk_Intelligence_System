@@ -1,5 +1,8 @@
 # Current Progress
 
+> **Historical log.** Phase notes below are kept as history and may describe superseded
+> behaviour or test counts. `TASKS.md` is the current task ledger and verification record.
+
 Completed
 - Phase 1: Ingestion & Hybrid Retrieval Pipeline
 - Phase 2: Local LLM Grounding & Faithfulness Evaluation

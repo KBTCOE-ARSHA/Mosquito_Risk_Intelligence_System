@@ -381,7 +381,8 @@ Security:
 - [ ] Load/performance testing beyond obvious prototype blockers
 - [ ] Major frontend redesign
 - [ ] Demo presentation polish
-- [ ] Formal repository freeze
+- [ ] Formal repository freeze (release tagging/branch protection); the stabilization
+      "prototype freeze" gate in §16 is a verification gate, not this item
 - [ ] Production-readiness certification
 
 ---
@@ -413,7 +414,7 @@ For every task:
 
 # 16. Prototype Stabilization Order
 
-**Status: STABILIZATION IN PROGRESS**
+**Status: STABILIZATION COMPLETE — PROTOTYPE FROZEN (2026-09-28)**
 
 Completed milestones remain complete and are not reopened:
 
@@ -433,10 +434,10 @@ Remaining stabilization order:
 6. [x] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface + ARSHA branding — COMPLETED**
 7. [x] **Automated Playwright critical E2E — COMPLETED**
 8. [x] **Final security/leakage regression pass after the new changes — COMPLETED**
-9. [ ] **Reproducible prototype bootstrap** ← CURRENT
-10. [ ] **Final evaluation**
-11. [ ] **Documentation reconciliation**
-12. [ ] **Prototype freeze**
+9. [x] **Reproducible prototype bootstrap — COMPLETED**
+10. [x] **Final evaluation — COMPLETED**
+11. [x] **Documentation reconciliation — COMPLETED**
+12. [x] **Prototype freeze — COMPLETED**
 
 Jurisdiction snapshot verification (2026-09-27):
 
@@ -469,8 +470,77 @@ Playwright critical E2E verification (2026-09-28):
 - Browser validation exposed a malformed-PNG checksum path that returned 500; image
   validation now converts Pillow `SyntaxError` to the established safe 422 response,
   with focused regression coverage.
-- Task 7 is complete; final security/leakage regression pass after the new changes is now
-  the sole CURRENT task.
+- Task 7 is complete. Task 8 (final security/leakage regression pass) is also complete;
+  it fixed cross-session stale-response races in the chatbot and staff dashboard and added
+  a fourth E2E scenario for them.
+
+Reproducible bootstrap verification (2026-09-28):
+
+- Added `scripts/bootstrap.py` (idempotent prepare + `--check` read-only preflight):
+  data directories, synthetic surveillance DB, reports/operations schemas, and the local
+  Chroma index from tracked `raw/docs`. REQUIRED vs OPTIONAL (Ollama chat/vision models,
+  staff users, Node/Playwright) are reported separately; no credentials are created.
+- `requirements.txt` now declares `langchain-text-splitters` (directly imported) and drops
+  the unused `unstructured`; `requirements-dev.txt` adds `pytest` and `httpx`.
+  A from-scratch `pip install --dry-run --ignore-installed -r requirements-dev.txt` resolved.
+- Untracked 667 accidentally committed `.pytest_tmp/` test databases/images and ignored them.
+- README quick start/testing rewritten with the verified commands (dashboard is `/dashboard`).
+- Fresh `git clone` verification (no `data/`, `.env`, or `node_modules`): preflight failed
+  as expected, bootstrap succeeded (~60s; 992 synthetic hotspot rows, 74 chunks), reran
+  idempotently; `seed_demo.py` staff tokens worked (admin 200, bad token 403, unprovisioned
+  staff endpoints 503); live `/ask` RAG and structured answers worked with Ollama
+  `llama3.2:3b`; offline suite 1,299 passed, 1 skipped; `npm ci` + Playwright 4/4 passed.
+- Plain `python -m pytest` now passes without the earlier PyTorch preload workaround.
+
+Final evaluation (2026-09-28):
+
+- Runtime probe against a fresh-clone server (35 checks, run with Ollama unreachable and again
+  with live `llama3.2:3b` + `qwen2.5-vl:3b`), all passing: `/ask` RAG/structured/GENERAL answers;
+  graceful degradation without Ollama (extractive RAG text, "model temporarily unavailable" for
+  GENERAL); image+GPS report accepted with a receipt free of location/zone/staff fields; anonymous
+  and spoofed-header access to reports, images, events, candidates and operational GIS refused;
+  new reports unassigned and invisible to scoped staff; unconfigured zones rejected; field worker
+  cannot assign jurisdiction or accept candidates; AI never auto-verifies; unaccepted candidates
+  cannot be promoted; admin accept + explicit promotion puts the hotspot on scoped staff GIS while
+  public operational GIS stays empty; provenance events visible to staff; citizen chat does not
+  reveal report details; invalid tokens are 401. GENERAL/RAG declined to invent NMC facts.
+- Browser check: `/ui` and `/dashboard` render ARSHA branding; dashboard is fail-closed before login.
+- Deterministic routing-gap evaluation: 66/102 (64.7%; baseline 47.1%), 0 high-safety failures,
+  LLM-planner gate still NO-GO (consistent with deterministic routing).
+- Defect found and fixed: risk-list answers without an explicit ranking word (e.g. "Which wards
+  have high risk?") were ordered descending but headed "Bottom". Header and SQL now share
+  `_effective_ranking_direction()`; regression test added in `tests/test_pipeline_routes.py`.
+- Accepted citizen-visible behaviour: the report receipt includes the advisory AI assessment of the
+  citizen's own photo (existing tested contract).
+- Regression after fix: offline suite 1,300 passed, 1 skipped; Playwright 4/4.
+
+Documentation reconciliation (2026-09-28):
+
+- README rewritten around ARSHA: verified capabilities, known prototype limitations, bootstrap,
+  test and E2E commands. Root `Readme.md` (was empty) now points to `Chatbot/`.
+- ARCHITECTURE.md: removed the stale "Pinecone required" readiness claim; documents local Chroma
+  default, role filtering before prompts, workflow/GIS modules, policy engine and scripts.
+- ROADMAP.md phase status updated and deferred to this ledger; CHANGELOG gains a stabilization
+  entry superseding older conflicting details; TEST_RESULTS.md and PROGRESS.md marked historical;
+  stale agent session file SESSION.md removed; `.env.example` documents local defaults and that
+  staff tokens are never stored there.
+
+Prototype freeze gate (2026-09-28):
+
+- Final diff reviewed: bootstrap tooling, dependency manifests, the ranking-header fix + test,
+  documentation, and removal of committed `.pytest_tmp/` artifacts. No secrets, debug code, or
+  E2E fixture hooks in `src/`/`static/`; deterministic answer/vision fixtures remain confined to
+  `tests/e2e/`. Local runtime data (`data/`, `.env`, `logs/`) stays ignored and untouched.
+- `compileall` (src, scripts, tests, eval), `node --check` (static + E2E JS) and
+  `git diff --check` passed; `python scripts/bootstrap.py --check` passes on the main checkout.
+- Main checkout offline suite: 1,300 passed, 1 skipped (live Pinecone smoke excluded).
+- Fresh `git clone` + working changes, following README commands exactly:
+  `pip install -r requirements-dev.txt`, `scripts/bootstrap.py`, `scripts/seed_demo.py`,
+  offline suite 1,300 passed / 1 skipped, `npm ci` + `npx playwright test` 4/4 passed.
+- RBAC, protected images, RAG role filtering, human-only workflow authority, jurisdiction
+  scoping, fail-closed public operational GIS and logout/session cleanup are covered by the
+  passing suites, the Playwright scenarios and the Task 10 runtime probe. ARSHA branding intact.
+- No stale CURRENT marker remains. Deferred/P1 items below stay deferred.
 
 Later/P1 items — separate from current stabilization blockers:
 
