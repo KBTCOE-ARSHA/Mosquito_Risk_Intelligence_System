@@ -1,0 +1,105 @@
+# Malaria (NCVBDC disease pages)
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=1&sublinkid=5784&lid=3689
+Published/updated: NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## Introduction
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=417&lid=3697
+INTRODUCTION
+Malaria is a potentially life threatening parasitic disease caused by parasites known as Plasmodium viviax (P.vivax), Plasmodium falciparum (P.falciparum), Plasmodium malariae (P.malariae)and Plasmodium ovale (P.ovale)
+It is transmitted by the infective bite of Anopheles mosquito
+Man develops disease after 10 to 14 days of being bitten by an infective mosquito
+There are two types of parasites of human malaria, Plasmodium vivax, P. falciparum, which are commonly reported from India.
+Inside the human host, the parasite undergoes a series of changes as part of its complex life cycle. (Plasmodium is a protozoan parasite)
+The parasite completes life cycle in liver cells (pre-erythrocytic schizogony) and red blood cells (erythrocytic schizogony)
+Infection with P.falciparum is the most deadly form of malaria.
+
+## Magnitude of the Problem
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=420&lid=3699
+Malaria is a public health problem in several parts of the country. About 95% population in the country resides in malaria endemic areas and 80% of malaria reported in the country is confined to areas consisting 20% of population residing in tribal, hilly, difficult, and inaccessible areas. Directorate of National Vector Borne Disease Control Programme (NVBDCP) has framed technical guidelines/ policies and provides most of the resources for the programme. Indicators have been developed at national level for monitoring of the programme and there is uniformity in collection, compilation, and onward submissions of data. Passive surveillance of malaria is carried out by PHCs, Malaria Clinics, CHCs and other secondary and tertiary level health institutions that patients visit for treatment. Apart from that, ASHA- a village volunteer is involved in the programme to provide diagnostic and treatment services at the village level as a part of introduction of intervention like Rapid Diagnostic Tests and use of Artemisinin Combination Therapy (ACT) for the treatment of Pf cases.
+
+## Symptoms of Malaria
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=425&lid=3700
+SYMPTOMS OF MALARIA
+Typically, malaria produces fever, headache, vomiting and other flu-like symptoms.
+The parasite infects and destroys red blood cells resulting in easy fatigue-ability due to anemia, fits/convulsions and loss of consciousness.
+Parasites are carried by blood to the brain (cerebral malaria) and to other vital organs.
+Malaria in pregnancy poses a substantial risk to the mother, the fetus and the newborn infant. Pregnant women are less capable of coping with and clearing malaria infections, adversely affecting the unborn fetus.
+
+## Symptoms of Severe and Complicated Malaria
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=426&lid=3701
+The priority requirement is the early recognition of signs and symptoms of severe malaria that should lead to prompt emergency care of patient. The signs and symptoms that can be used are non-specific and may be due to any severe febrile disease, which may be severe malaria, other severe febrile disease or concomitant malaria and severe bacterial infection.
+The symptoms are a history of high fever, plus at least one of the following:-
+Prostration (inability to sit), altered consciousness lethargy or coma
+Breathing difficulties
+Severe anaemia
+Generalized convulsions/fits
+Inability to drink/vomiting
+Dark and/or limited production of urine
+Patients with prostration and/or breathing difficulties should, if at all possible, be treated with parenteral antimalarials and antibiotics. Oral treatment should be substituted as soon as reliably possible. Frequent monitoring of laboratory parameters is essential - blood sugar, blood urine, fluid balance, associated infection, etc. Drugs that increase gastro intestinal bleeding should be avoided.
+
+## Signs of Severe and Complicated Malaria
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=424&lid=3702
+Cerebral malaria, defined as unarousable coma not attributable to any other cause in a patient with falciparum malaria
+Generalized convulsions.
+Normocytic anaemia.
+Renal failure.
+Hypoglycaemia.
+Fluid, electrolyte and acid-base disturbances.
+Pulmonary oedema.
+Circulatory collapse and shock ("algid malaria").
+Spontaneous bleeding (disseminated intravascular coagulation).
+Hyperpyrexia.
+Hyperparasitaemia.
+Malarial haemoglobinuria.
+
+## Risk for Severe Complications
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=423&lid=3703
+In areas of low transmission - all age groups are vulnerable but adults develop more severe and multiple complications. The transmission pattern in most parts of India is usually low, but intense transmission is seen in north-eastern states and large areas of Orissa, Chattisgarh, Jharkhand and Madhya Pradesh.
+In areas of high transmission - children below 5 years, visitors, migratory labour.
+Association of pregnancy-pregnant women are less capable of coping with and clearing malaria infections, adversely affecting the unborn fetus.
+
+## Vectors of Malaria
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=429&lid=3706
+VECTORS OF MALARIA
+There are many vectors of malaria
+Anopheles culicifacies is the main vector of malaria
+It is a small to medium sized mosquito with Culex like sitting posture
+Feeding Habbits
+It is a zoophilic species
+When high densities build up relatively large numbers feed on men
+Resting habits
+Rests during daytime in human dwellings and cattlesheds
+Breeding places
+Breeds in rainwater pools and puddles, borrowpits, river bed pools, irrigation channels, seepages, rice fields, wells, pond margins, sluggish streams with sandy margins.
+Extensive breeding is generally encountered following monsoon rains.
+Biting time
+Biting time of each vector species is determined by its generic character, but can be readily influenced by environmental conditions.
+Most of the vectors, including Anopheles culicifacies, start biting soon after dusk. Therefore, biting starts much earlier in winter than in summer but the peak time varies from species to species.
+
+## Malaria Control Strategies
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=421&lid=3707
+1. Early Case Detection and Complete Treatment (EDCT)
+All fever cases are tested for malaria, and every confirmed case receives complete radical treatment to break transmission. Diagnosis is done through microscopy or RDTs, and treatment follows the national drug policy—chloroquine for sensitive cases and alternative regimens for resistant areas. Drug Distribution Centres (DDCs) and Fever Treatment Depots (FTDs) ensure easy community access to full-course treatment, with emphasis on adherence and cure.
+2. Vector Control:
+Vector Control includes chemical measures such as Indoor Residual Spraying (IRS) with approved insecticides, use of chemical larvicides in potable water, aerosol space sprays during the day, and Malathion fogging during outbreaks; biological control through deployment of larvivorous fish (e.g., Gambusia) and use of biocides in suitable habitats; and personal protective measures such as repellents, screened housing, insecticide-treated bed nets/LLINs, and wearing protective clothing to minimize mosquito contact.
+3. Community Participation:
+Community participation focuses on actively engaging people in identifying and eliminating Anopheles breeding sites, promoting local ownership of malaria prevention, and encouraging sustainable behaviours. Communities are mobilized through awareness drives, supported by NGO-led initiatives that strengthen programme strategies and outreach. Collaboration with industry bodies such as CII, ASSOCHAM and FICCI further enhances resource mobilization, advocacy and cross-sector involvement, ensuring wider participation and shared responsibility in malaria control efforts.
+4. Environmental Management and Source Reduction:
+Long-term malaria control requires management of vector breeding sources through environmental and engineering methods, including:
+Filling, leveling, or draining water collections that support mosquito breeding.
+Ensuring proper covering of stored water.
+Channelization of water bodies to prevent stagnation and larval proliferation.
+5. Monitoring and Evaluation:
+A robust monitoring and evaluation system tracks the implementation of malaria elimination activities, measures progress against targets, and identifies gaps for timely course correction. Programme managers at all levels continuously analyse data for decision-making, supported by strong quality-control systems, capacity building, and dynamic data repositories. DVBDCO/DMO reviews key indicators weekly and monthly, provides feedback to CHCs, PHCs and private facilities, and works with the District Surveillance Unit to interpret and present data through dashboards for easy performance assessment. IHIP serves as the primary platform for real-time reporting of cases, vector control measures, outbreaks and surveillance activities. Regular monthly, quarterly, mid-term and annual reviews guide resource allocation and programme adjustments, while national and state teams ensure oversight through field validation, surveys and updated M&E tools. Monitoring of output, outcome and impact indicators enables continuous assessment of epidemiological trends, intervention effectiveness and progress towards malaria elimination.
+Strategic Approaches as per National Strategic Plan-2023-27:
+1. Transforming malaria surveillance as a core intervention for malaria elimination:
+Under the National Strategic Plan 2023–27, malaria surveillance is defined as a case-based, real-time system that detects every infection, tracks its source, and triggers immediate action to stop onward transmission. Surveillance is applied across all settings—endemic, low-transmission, pre-elimination, and elimination districts—with increasing intensity and precision as transmission declines. Core surveillance actions follow the 1–3–7 timeline: notification of each case within 1 day, completion of case investigation within 3 days, and implementation of appropriate foci response measures within 7 days; classification of every case and focus; active and reactive case detection in and around reported cases; geo-tagging and GIS-based mapping of cases and foci; and complete reporting from public and private health sectors. ABER remains the key metric for ACD and PCD, with a minimum target of 10% in Category 2 and 3 areas. Also, surveillance must additionally maintain MBER of 1.5% in Category 3 and 1% in Category 2, while Category 1 should sustain ABER of 5-7% and Category 0 should sustain ABER of 1-3%.
+2. Ensuring universal access to malaria diagnosis and treatment by enhancing and optimizing case management - “testing, treating and tracking”: Universal access to malaria diagnosis and treatment is ensured through timely parasitological confirmation of every suspected case using quality-assured RDTs or microscopy, with strengthened services across all levels including hard-to-reach areas. The strategy prioritizes sensitive and specific diagnostics, continuous capacity building, robust supply chains, and strong quality-assurance systems. All confirmed cases receive prompt, guideline-based treatment with strict follow-up to ensure EDCT, while public, private and informal providers are engaged for reporting and adherence. Drug efficacy, safety, relapse, and treatment failures are routinely monitored through Therapeutic Efficacy Studies, pharmacovigilance, and operational research to maintain effective case management nationwide.
+3. Ensuring universal access to malaria prevention by enhancing and optimizing vector control Under NSP 2023–27, universal access to malaria prevention is ensured by strengthening entomological surveillance and implementing evidence-based integrated vector management. The strategy focuses on continuous monitoring of vector species, densities, breeding habitats and insecticide resistance; timely foci investigation; and targeted use of IRS, LLINs, larval source management and emergency vector control. Capacity building of entomology cadres, robust data reporting, collaboration with research institutions, and adherence to national guidelines support effective, area-specific vector control to interrupt transmission and sustain malaria-free status.
+4. Accelerating efforts towards elimination and attainment of malaria free status: Under NSP 2023–27, acceleration towards zero indigenous malaria combines focused leadership with six programmatic levers — planning & implementation, multisectoral coordination, human resources, advocacy & SBCC, procurement & supply-chain, and finance — to deliver rapid, targeted action nationwide. State and district PIPs translate national priorities into local micro-plans; near-real-time case reporting through IHIP-Malaria enables prompt decision-making and foci response; and regular program reviews ensure adaptive course-corrections.
+Capacity building is delivered through a cascade training model covering all cadres (ASHAs, CHOs, clinicians, entomologists, lab staff and private providers) with annual refreshers, while multisectoral task forces and community engagement drive ownership and service access for vulnerable groups. Procurement, LMIS and financial management systems are strengthened to ensure uninterrupted supplies and transparent use of resources.
+Sustained financing, routine monitoring, operational research (TES, IRM, pharmacovigilance) and clear accountability mechanisms underpin the effort — ensuring interventions are evidence-driven, cost-efficient and scalable to achieve and sustain a malaria-free India.
+5. Promoting research and supporting the generation of strategic information for malaria elimination and prevention of re-establishment of malaria transmission: The 5th strategy emphasises Research and Development as a continuous pillar for accelerating malaria elimination, focusing on generating evidence to refine policies and guide interventions at national, state and district levels. Priority areas include regular TES, quality assurance of diagnostics, vector biology and insecticide resistance studies, GIS-based mapping, and operational research on surveillance, case management, vector control and community engagement. Special emphasis is placed on Plasmodium vivax elimination, treatment-seeking behaviour in remote and tribal areas, private-sector engagement, and gender-related vulnerabilities. Research institutions such as ICMR, NCDC, medical colleges and universities will lead these studies in collaboration with NCVBDC. With the roll-out of IHIP-Malaria, the program will leverage real-time data for forecasting, modelling and climate-linked risk assessments. Additional operational research—such as costing studies, migration surveillance, KAP assessments chemoprevention in high-transmission settings—will support evidence-based, locally tailored interventions and help prevent re-establishment of transmission.

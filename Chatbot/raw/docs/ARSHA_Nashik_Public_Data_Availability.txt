@@ -1,0 +1,20 @@
+# ARSHA project note (unofficial): what Nashik mosquito-borne disease data is publicly available
+Source: ARSHA project maintainers, from a review of public official websites on 2026-09-28
+Not an official NMC, Maharashtra or NCVBDC document. It records what was and was not found.
+
+## Official Nashik ward-level hotspot data is not publicly available
+No public official source reviewed (nmc.gov.in pages, NMC Environmental Status Reports 2019-20 to 2022-23, NMC news listings, NHM Maharashtra pages) publishes a ward-level (prabhag-level) dengue or malaria hotspot list for Nashik.
+No public official source reviewed publishes ward-level dengue, malaria or chikungunya case counts for Nashik.
+No public official source reviewed publishes House Index, Container Index or Breteau Index values for Nashik wards.
+No ward-boundary GIS file (shapefile, GeoJSON or KML) for Nashik Municipal Corporation was found; the 2025-26 prabhag delimitation is published only as PDF maps.
+Therefore ARSHA cannot state current or official NMC hotspots, ward case counts or ward larval indices. The ward-level values in ARSHA's structured database are synthetic demo data.
+
+## What official Nashik information is publicly available
+Nashik Municipal Corporation Environmental Status Reports publish city-wide annual counts of dengue, malaria and chikungunya patients and deaths (not ward-wise). Figures for the same year can differ between report editions, so the edition must be quoted.
+The NMC Health Department page describes the Malaria Department, anti-larval and fogging work in the six divisions, and citizen advice such as observing a weekly dry day.
+NMC has six divisions (ward offices): Satpur, CIDCO (New Nashik), Nashik East, Nashik West, Nashik Road and Panchavati. The Environmental Status Report 2022-23 lists 31 wards as per the 2017 election.
+NMC published a planned fogging schedule for July 2023 by division and prabhag. It is a work plan, not a hotspot list.
+NCVBDC publishes state-wise dengue, chikungunya and malaria figures that include Maharashtra (not Nashik city).
+
+## How to obtain official ward-level data
+Ward-level surveillance data would have to be requested from the NMC Health (Malaria) Department, for example through a formal request or a Right to Information application.

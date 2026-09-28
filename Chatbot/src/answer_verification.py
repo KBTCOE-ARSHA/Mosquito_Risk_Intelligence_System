@@ -11,6 +11,12 @@ from src.provenance import SYNTHETIC_DEMO_ANSWER_NOTICE
 
 _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
 _CITATION = re.compile(r"\[\s*Chunk\s*\d+(?:\s*,\s*Chunk\s*\d+)*\s*\]", re.IGNORECASE)
+# Echoed prompt chunk headers ("| Source: x | Chunk ID: 118 | Page: 1") are
+# retrieval metadata, not answer claims; their numbers must not fail verification.
+_CHUNK_HEADER = re.compile(
+    r"\|?\s*(?:Source:\s*[^|\n]*\|\s*)?Chunk ID:\s*\d+(?:\s*\|\s*Page:\s*\w+)?", re.IGNORECASE
+)
+_HEADER_LINE = re.compile(r"^\s*\[\s*Chunk\s*\d+\s*\]\s*\|[^\n]*$", re.IGNORECASE | re.MULTILINE)
 _LOCAL_TERMS = (
     "nashik", "maharashtra", "mumbai", "pune", "thane", "nagpur", "aurangabad",
     "kolhapur", "solapur", "panchavati", "cidco", "satpur", "nashik road",
@@ -29,7 +35,7 @@ _STOPWORDS = {
 
 
 def _normalized_numbers(text: str) -> set[str]:
-    clean = _CITATION.sub("", text or "")
+    clean = _CITATION.sub("", _CHUNK_HEADER.sub("", _HEADER_LINE.sub("", text or "")))
     return {token.replace(",", "") for token in _NUMBER.findall(clean)}
 
 

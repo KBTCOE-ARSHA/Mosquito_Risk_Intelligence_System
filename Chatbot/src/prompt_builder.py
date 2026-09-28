@@ -122,11 +122,9 @@ class PromptBuilder:
 
             # Build header line
             header_parts = [f"[Chunk {i}]"]
-            header_parts.append(f"Source: {source}")
-            if chunk_id is not None:
-                header_parts.append(f"Chunk ID: {chunk_id}")
-            if page is not None:
-                header_parts.append(f"Page: {page}")
+            # Title only: chunk ids/pages are logged below but kept out of the prompt,
+            # because an echoed "Chunk ID: 118" reads as an unsupported numeric claim.
+            header_parts.append(f"Source: {meta.get('title') or source}")
             header = " | ".join(header_parts)
 
             section = f"{header}\n{doc.page_content.strip()}"

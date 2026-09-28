@@ -1,0 +1,54 @@
+# Dengue Cases and Deaths in the Country (2021-2026, provisional till 30th April 2026)
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/Doc/Dengue-Cases-deaths-2021-2026-till-April.pdf
+Published/updated: 2026 figures provisional till 30th April 2026 (as stated in table)
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## About this table
+State-wise dengue cases and deaths reported to NCVBDC, linked from the NCVBDC Dengue page as 'Dengue Situation in India'. Columns: for each year, Cases and Deaths. Values copied as printed.
+
+## State-wise dengue cases and deaths
+State/UT | Year: cases, deaths
+Andhra Pradesh: dengue cases and deaths reported to NCVBDC | 2021: cases 4760, deaths 0 | 2022: cases 6391, deaths 0 | 2023: cases 6453, deaths 0 | 2024: cases 5555, deaths 2 | 2025: cases 2686, deaths 5 | 2026 (Prov. till 30th April): cases 770, deaths 0
+Arunachal Pradesh: dengue cases and deaths reported to NCVBDC | 2021: cases 7, deaths 0 | 2022: cases 114, deaths 0 | 2023: cases 130, deaths 0 | 2024: cases 20, deaths 0 | 2025: cases 170, deaths 0 | 2026 (Prov. till 30th April): cases 14, deaths 0
+Assam: dengue cases and deaths reported to NCVBDC | 2021: cases 103, deaths 0 | 2022: cases 1826, deaths 2 | 2023: cases 8208, deaths 7 | 2024: cases 2271, deaths 0 | 2025: cases 679, deaths 0 | 2026 (Prov. till 30th April): cases 53, deaths 0
+Bihar: dengue cases and deaths reported to NCVBDC | 2021: cases 633, deaths 2 | 2022: cases 13972, deaths 32 | 2023: cases 20224, deaths 74 | 2024: cases 10157, deaths 16 | 2025: cases 3902, deaths 2 | 2026 (Prov. till 30th April): cases 97, deaths 0
+Chhattisgarh: dengue cases and deaths reported to NCVBDC | 2021: cases 1086, deaths 0 | 2022: cases 2679, deaths 10 | 2023: cases 2412, deaths 0 | 2024: cases 3523, deaths 2 | 2025: cases 513, deaths 0 | 2026 (Prov. till 30th April): cases 30, deaths 0
+Goa: dengue cases and deaths reported to NCVBDC | 2021: cases 649, deaths 0 | 2022: cases 443, deaths 1 | 2023: cases 512, deaths 3 | 2024: cases 567, deaths 3 | 2025: cases 105, deaths 0 | 2026 (Prov. till 30th April): cases 12, deaths 0
+Gujarat: dengue cases and deaths reported to NCVBDC | 2021: cases 10983, deaths 14 | 2022: cases 6682, deaths 7 | 2023: cases 7222, deaths 7 | 2024: cases 7891, deaths 6 | 2025: cases 4233, deaths 0 | 2026 (Prov. till 30th April): cases 339, deaths 0
+Haryana: dengue cases and deaths reported to NCVBDC | 2021: cases 11835, deaths 13 | 2022: cases 8996, deaths 18 | 2023: cases 8081, deaths 11 | 2024: cases 6469, deaths 9 | 2025: cases 2626, deaths 0 | 2026 (Prov. till 30th April): cases 27, deaths 0
+Himachal Pradesh: dengue cases and deaths reported to NCVBDC | 2021: cases 349, deaths 0 | 2022: cases 3326, deaths 1 | 2023: cases 1989, deaths 0 | 2024: cases 3359, deaths 0 | 2025: cases 229, deaths 0 | 2026 (Prov. till 30th April): cases 18, deaths 0
+Jharkhand: dengue cases and deaths reported to NCVBDC | 2021: cases 220, deaths 1 | 2022: cases 290, deaths 0 | 2023: cases 2578, deaths 4 | 2024: cases 1528, deaths 0 | 2025: cases 401, deaths 1 | 2026 (Prov. till 30th April): cases 29, deaths 0
+Karnataka: dengue cases and deaths reported to NCVBDC | 2021: cases 7393, deaths 7 | 2022: cases 9889, deaths 9 | 2023: cases 19300, deaths 11 | 2024: cases 32886, deaths 27 | 2025: cases 7325, deaths 0 | 2026 (Prov. till 30th April): cases 978, deaths 0
+Kerala: dengue cases and deaths reported to NCVBDC | 2021: cases 3251, deaths 27 | 2022: cases 4432, deaths 29 | 2023: cases 17426, deaths 153 | 2024: cases 20674, deaths 128 | 2025: cases 10923, deaths 65 | 2026 (Prov. till 30th April): cases 1403, deaths 10
+Madhya Pradesh: dengue cases and deaths reported to NCVBDC | 2021: cases 15592, deaths 11 | 2022: cases 3318, deaths 2 | 2023: cases 6979, deaths 0 | 2024: cases 10224, deaths 6 | 2025: cases 1941, deaths 0 | 2026 (Prov. till 30th April): cases 242, deaths 0
+Meghalaya: dengue cases and deaths reported to NCVBDC | 2021: cases 129, deaths 0 | 2022: cases 26, deaths 0 | 2023: cases 114, deaths 0 | 2024: cases 74, deaths 0 | 2025: cases 81, deaths 0 | 2026 (Prov. till 30th April): cases 11, deaths 0
+Maharashtra: dengue cases and deaths reported to NCVBDC | 2021: cases 12720, deaths 42 | 2022: cases 8578, deaths 27 | 2023: cases 19034, deaths 55 | 2024: cases 19385, deaths 40 | 2025: cases 14168, deaths 24 | 2026 (Prov. till 30th April): cases 1525, deaths 0
+Manipur: dengue cases and deaths reported to NCVBDC | 2021: cases 203, deaths 0 | 2022: cases 503, deaths 4 | 2023: cases 2548, deaths 0 | 2024: cases 2463, deaths 5 | 2025: cases 5519, deaths 1 | 2026 (Prov. till 30th April): cases 25, deaths 0
+Mizoram: dengue cases and deaths reported to NCVBDC | 2021: cases 83, deaths 0 | 2022: cases 1868, deaths 5 | 2023: cases 2060, deaths 2 | 2024: cases 744, deaths 1 | 2025: cases 1482, deaths 0 | 2026 (Prov. till 30th April): cases 110, deaths 0
+Nagaland: dengue cases and deaths reported to NCVBDC | 2021: cases 24, deaths 0 | 2022: cases 154, deaths 0 | 2023: cases 4943, deaths 2 | 2024: cases 42, deaths 0 | 2025: cases 97, deaths 0 | 2026 (Prov. till 30th April): cases 1, deaths 0
+Odisha: dengue cases and deaths reported to NCVBDC | 2021: cases 7548, deaths 0 | 2022: cases 7063, deaths 0 | 2023: cases 12845, deaths 1 | 2024: cases 9892, deaths 0 | 2025: cases 2635, deaths 0 | 2026 (Prov. till 30th April): cases 93, deaths 0
+Punjab: dengue cases and deaths reported to NCVBDC | 2021: cases 23389, deaths 55 | 2022: cases 11030, deaths 41 | 2023: cases 13687, deaths 39 | 2024: cases 6260, deaths 13 | 2025: cases 4981, deaths 8 | 2026 (Prov. till 30th April): cases 47, deaths 0
+Rajasthan: dengue cases and deaths reported to NCVBDC | 2021: cases 20749, deaths 96 | 2022: cases 13491, deaths 10 | 2023: cases 13924, deaths 14 | 2024: cases 12514, deaths 5 | 2025: cases 4348, deaths 3 | 2026 (Prov. till 30th April): cases 219, deaths 0
+Sikkim: dengue cases and deaths reported to NCVBDC | 2021: cases 243, deaths 1 | 2022: cases 264, deaths 0 | 2023: cases 311, deaths 0 | 2024: cases 374, deaths 0 | 2025: cases 169, deaths 0 | 2026 (Prov. till 30th April): cases 21, deaths 0
+Tamil Nadu: dengue cases and deaths reported to NCVBDC | 2021: cases 6039, deaths 8 | 2022: cases 6430, deaths 8 | 2023: cases 9121, deaths 12 | 2024: cases 27378, deaths 13 | 2025: cases 23407, deaths 12 | 2026 (Prov. till 30th April): cases 4973, deaths 2
+Tripura: dengue cases and deaths reported to NCVBDC | 2021: cases 349, deaths 0 | 2022: cases 56, deaths 0 | 2023: cases 1447, deaths 0 | 2024: cases 1198, deaths 0 | 2025: cases 741, deaths 0 | 2026 (Prov. till 30th April): cases 222, deaths 0
+Telangana: dengue cases and deaths reported to NCVBDC | 2021: cases 7135, deaths 0 | 2022: cases 8972, deaths 0 | 2023: cases 8016, deaths 1 | 2024: cases 10077, deaths 0 | 2025: cases 8412, deaths 0 | 2026 (Prov. till 30th April): cases 417, deaths 0
+Uttar Pradesh: dengue cases and deaths reported to NCVBDC | 2021: cases 29750, deaths 29 | 2022: cases 19821, deaths 33 | 2023: cases 35402, deaths 36 | 2024: cases 15868, deaths 9 | 2025: cases 9206, deaths 3 | 2026 (Prov. till 30th April): cases 206, deaths 0
+Uttarakhand: dengue cases and deaths reported to NCVBDC | 2021: cases 738, deaths 2 | 2022: cases 2337, deaths 0 | 2023: cases 4320, deaths 17 | 2024: cases 494, deaths 0 | 2025: cases 992, deaths 0 | 2026 (Prov. till 30th April): cases 0, deaths 0
+West Bengal: dengue cases and deaths reported to NCVBDC | 2021: cases 8264, deaths 7 | 2022: cases 67271, deaths 30 | 2023: cases 30683*, deaths 4 | 2024: cases 441**, deaths 0 | 2025: cases NR, deaths NR | 2026 (Prov. till 30th April): cases 770, deaths 0
+A&N Islands: dengue cases and deaths reported to NCVBDC | 2021: cases 175, deaths 0 | 2022: cases 1014, deaths 3 | 2023: cases 846, deaths 0 | 2024: cases 59, deaths 0 | 2025: cases 370, deaths 0 | 2026 (Prov. till 30th April): cases 63, deaths 0
+Chandigarh: dengue cases and deaths reported to NCVBDC | 2021: cases 1596, deaths 3 | 2022: cases 910, deaths 1 | 2023: cases 454, deaths 0 | 2024: cases 349, deaths 0 | 2025: cases 66, deaths 0 | 2026 (Prov. till 30th April): cases 0, deaths 0
+Delhi: dengue cases and deaths reported to NCVBDC | 2021: cases 13089, deaths 23 | 2022: cases 10183, deaths 9 | 2023: cases 16866, deaths 19 | 2024: cases 10585, deaths 11 | 2025: cases 4665, deaths 4 | 2026 (Prov. till 30th April): cases 213, deaths 0
+D&N Haveli: dengue cases and deaths reported to NCVBDC | 2021: cases 547, deaths 0 | 2022: cases 685, deaths 0 | 2023: cases 1178, deaths 0 | 2024: cases 403, deaths 0 | 2025: cases 212, deaths 0 | 2026 (Prov. till 30th April): cases 5, deaths 0
+Daman & Diu: dengue cases and deaths reported to NCVBDC | 2021: cases 279, deaths 0 | 2022: cases 228, deaths 0 | 2023: cases 284, deaths 1 | 2024: cases 278, deaths 0 | 2025: cases 132, deaths 0 | 2026 (Prov. till 30th April): cases 53, deaths 0
+J&K: dengue cases and deaths reported to NCVBDC | 2021: cases 1709, deaths 4 | 2022: cases 8269, deaths 18 | 2023: cases 6403, deaths 10 | 2024: cases 6876, deaths 1 | 2025: cases 3381, deaths 2 | 2026 (Prov. till 30th April): cases 24, deaths 0
+Ladakh: dengue cases and deaths reported to NCVBDC | Non endemic
+Lakshadweep: dengue cases and deaths reported to NCVBDC | 2021: cases 1, deaths 0 | 2022: cases 67, deaths 0 | 2023: cases 445, deaths 0 | 2024: cases 513, deaths 0 | 2025: cases 125, deaths 0 | 2026 (Prov. till 30th April): cases 49, deaths 0
+Puducherry: dengue cases and deaths reported to NCVBDC | 2021: cases 1625, deaths 1 | 2022: cases 1673, deaths 3 | 2023: cases 2790, deaths 2 | 2024: cases 2128, deaths 0 | 2025: cases 902, deaths 1 | 2026 (Prov. till 30th April): cases 277, deaths 0
+TOTAL: dengue cases and deaths reported to NCVBDC | 2021: cases 193245, deaths 346 | 2022: cases 233251, deaths 303 | 2023: cases 289235, deaths 485 | 2024: cases 233519, deaths 297 | 2025: cases 121824, deaths 131 | 2026 (Prov. till 30th April): cases 13336, deaths 12
+
+## Notes
+*Till 13.9.2023; **Till 21.2.2024; NR=Not reported
+(Footnote markers apply to West Bengal: 2023 cases 30683* and 2024 cases 441**.)

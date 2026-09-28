@@ -1,0 +1,37 @@
+# Insecticides - Formulations and Dosage (IRS and Larvicide)
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/Doc/tech-specification/Insecticides-Formulations_Dosage(IRS%20and%20Larvicide).pdf
+Published/updated: Updated on 09.12.2022
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## IRS formulations and dosage
+(Insecticide | Class | Amount of insecticide to prepare 10 litres of suspension | Dosage per sq.metre of active ingredient | Residual effect in weeks | Area (sq.m) covered by 10 litres of suspension | Requirement per million population (MT))
+DDT 50% WP | Organochlorine | 1.000 Kg | 1 gm. | 10-12 | 500 | 150.00
+Malathion 25% WP | Organophosphate | 2.000 Kg | 2 gm. | 6-8 | 500 | 900.00
+Deltamethrin 2.5% WP | Synthetic pyrethroid | 0.400 Kg | 20 mg. | 10-12 | 500 | 60.00
+Cyfluthrin 10% WP | Synthetic pyrethroid | 0.125 Kg | 25 mg. | 10-12 | 500 | 18.75
+Lambdacyhalothrin 10% WP | Synthetic pyrethroid | 0.125 Kg | 25 mg. | 10-12 | 500 | 18.75
+Alphacypermethrin 5% WP | Synthetic pyrethroid | 0.250 Kg | 25 mg. | 10-12 | 500 | 37.50
+Bifenthrin 10% WP | Synthetic pyrethroid | 0.125 Kg | 25 mg. | 10-12 | 500 | 18.75
+
+## Indoor space spray
+(Insecticide | Class | Commercial formulation | Preparation of formulation | Equipment | Remarks)
+Pyrethrum Extract | Plant Extract | 2.0% extract | 1:19 i.e. 1 part of 2% Pyrethrum Extract in 19 parts of Kerosene (50 ml in 1 litre K.Oil) | Pressurised Spray machine or fogging machine | Used for Indoor Space Spray
+Cyphenothrin | Synthetic pyrethroid | 5% EC | 0.5 mg a.i per sq.mt. (5 ml in 200 ml kerosene oil for 500 sq. mts.) (Flow rate @ 20 ml per minute) | Pressurised Spray machine or fogging machine | Used for Indoor Space Spray
+
+## Outdoor fogging
+(Insecticide | Class | Commercial formulation | Preparation of formulation | Equipment | Remarks)
+Malathion | Organophosphate | Technical Malathion | 1:19 i.e. 1 part of Malathion Tech in 19 parts of Diesel (50 ml in 1 litre diesel) | Shoulder mounted Fogging machine or Vehicle mounted thermal Fogging machine | Used for Outdoor Thermal Fogging
+Cyphenothrin | Synthetic pyrethroid | 5% EC | 3.5 g a.i per hectare (70 ml in 500 ml Diesel for 1 hectare) (Flow rate @ 30 ml per minute) | Shoulder mounted Fogging machine or Vehicle mounted thermal Fogging machine | Used for Outdoor Thermal Fogging
+
+## Larvicide formulations and dosage
+(Larvicide | Class | Commercial formulation | Preparation of ready to spray formulation | Dosage of suspension per 1 sq. mtr / 50 linear meter / hectare | Frequency | Equipment | Remarks)
+MLO | 100% petroleum product | As it is | 20 c.c. / 1 Litre / 200 Litres | Weekly | Knapsack/Hand compression Sprayer | To be applied along the shore of water body
+Temephos (EC) | Organophosphate | 50% EC | 2.5 cc in 10 Litres of potable water | 20 c.c. / 1 Litre / 200 Litres | Weekly | Knapsack/Hand compression Sprayer | Can be applied in clean water
+Bacillus thuringiensis var israelensis 5% WP Strain-164, Serotype H-14 | Biolarvicide | 5% Wettable Powder | 5 Kg in 200 litres of Water (250 gms in 10 litre of water) | per hectare 200 litres | Fortnightly | Knapsack/Hand compression Sprayer | For both clean and non-potable polluted water
+Pyriproxyfen GR | Insect growth regulator | 0.5% Granular | Ready-to-use | per hectare 2 kg. (clean water) / 4 kg. (polluted water) | 3 Weekly | - | -
+Note: The source PDF also lists Bti 5% WP (Strain ABIL), Bti 12 AS, Bti 5% AS (Strain ABIL-96) and Diflubenzuron 25% WP (100 gms (25 gm a.i) in 100 Litres of water for clean water; 200 gms (50 gm a.i) in 100 Litres for polluted water). Their row layout was not reliably recoverable from the PDF text, so per-product frequencies and dilutions for those rows are omitted here; refer to the source document.
+
+## Disclaimer in source
+Any user should verify the details mentioned in the lists from the CIB certificate; and in case there is any difference in information available in the list and the CIB certificate, the information in the CIB certificate should be considered as the correct information. For any further information regarding any product in this list, the CIB registration certificate for the product may be referred to.

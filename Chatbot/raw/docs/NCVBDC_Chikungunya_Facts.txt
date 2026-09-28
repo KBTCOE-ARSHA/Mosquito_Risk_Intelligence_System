@@ -1,0 +1,61 @@
+# Facts about the Chikungunya
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=2&sublinkid=5968&lid=3764
+Published/updated: NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## Key facts
+Chikungunya is a viral illness is spread by the bite of infected mosquitoes.
+The disease resembles dengue fever, and is characterized by severe, sometimes persistent, joint pain (arthiritis), as well as fever and rash. It is rarely life-threatening.
+Chikungunya occurs in Africa, India and Southeast Asia. It is primarily found in urban /peri-urban areas.
+There is no specific treatment for chikungunya.
+Prevention centers on avoiding mosquito bites in areas where chikungunya virus may be present, and by eliminating mosquito breeding sites.
+
+## 1. What is Chikungunya?
+Chikungunya (also known as chikungunya virus disease or chikungunya fever) is a debilitating, but non-fatal, viral illness that is spread by the bite of infected mosquitoes. It resembles dengue fever.
+
+## 2. Which are the states affected by Chikungunya?
+All States/ Union Territories (except Ladakh) are affected by Chikungunya.
+
+## 3. What is the infectious agent that causes Chikungunya?
+Chikungunya is caused by the chikungunya virus, which is classified in the family Togaviridae, genus Alphavirus.
+
+## 4. How is Chikungunya spread?
+Chikungunya is spread by the bite of an Aedes mosquito, primarily Aedes aegypti. Humans are thought to be the major source, or reservoir, of chikungunya virus for mosquitoes. Therefore, the mosquito usually transmits the disease by biting an infected person and then biting someone else. An infected person cannot spread the infection directly to other persons (i.e. it is not a contagious disease). Aedes aegypti mosquitoes bite during the day time.
+
+## 5. Where is chikungunya found?
+Chikungunya occurs mainly in Africa and Southeast Asia. It is sustained by the human-mosquito-human transmission cycle
+
+## 6. What are the symptoms of chikungunya?
+Chikungunya usually starts suddenly with fever, chills, headache, nausea, vomiting, joint pain, and rash. In Swahili, "chikungunya" means "that which contorts or bends up". This refers to the contorted (or stooped) posture of patients who are afflicted with the severe joint pain (arthritis) which is the most common feature of the disease. Frequently, the infection causes no symptoms, especially in children. While recovery from chikungunya is the expected outcome, convalescence can be prolonged and persistent joint pain may require analgesic (pain medication) and long-term anti-inflammatory therapy. Infection appears to confer lasting immunity.
+
+## 7. How soon after exposure do symptoms appear?
+The time between the bite of a mosquito carrying chikungunya virus and the start of symptoms ranges from 4 to 7 days.
+
+## 8.How is chikungunya diagnosed?
+Chikungunya is diagnosed by blood tests (ELISA). Since the clinical appearance of both chikungunya and dengue are similar, laboratory confirmation is important especially in areas where dengue is present. These tests are conducting by identified Sentinel Surveillance Hospitals (869) and Apex Referral laboratories (27) by IgM kits supplied by NIV.
+
+## 9. Who is at risk for chikungunya?
+Anyone who is bitten by an infected mosquito can get chikungunya.
+
+## 10.What is the treatment for chikungunya?
+There is no specific treatment for chikungunya. NCVBDC recommends to follow Clinical Management of Chikungunya Fever- 2023 which are available at   https://ncvbdc.mohfw.gov.in/Doc/National-Guidelines-for-Clinical-Management-of-Chikungunya-Fever-2023
+
+## 11.How can chikungunya be prevented?
+There is neither chikungunya virus vaccine nor drugs are available to cure the infection. Prevention, therefore, centres on avoiding mosquito bites. Eliminating mosquito breeding sites is another key prevention measure. To prevent mosquito bites, do the following:
+Use mosquito repellents on skin and clothing
+When indoors, stay in well-screened areas. Use bed nets if sleeping in areas that are not screened or air-conditioned.
+When working outdoors during day times, wear long-sleeved shirts and long pants to avoid mosquito bite.
+
+## 12.How can Aedes mosquito breeding be controlled?
+(a) Source reduction Method
+By elimination of all potential vector breeding places near the domestic or peri-domestic areas.
+Not allowing the storage of water for more than a week. This could be achieved by emptying and drying the water containers once in a week.
+Straining of the stored water by using a clean cloth once a week to remove the mosquito larvae from the water and the water can be reused. The sieved cloth should be dried in the sun to kill immature stages of mosquitoes.
+(b) Use of larvicides
+Where the water cannot be removed but used for cattle or other purposes, Temephos can be used once a week at a dose of 1 ppm (parts per million).
+Pyrethrum extract (0.1% ready-to-use emulsion) can be sprayed in rooms (not outside) to kill the adult mosquitoes hiding in the house.
+(c) Biological control
+Like introduction of larvivorous fish, namely Gambusia and Guppy in water tanks and other water sources.
+For details follow Integrated Vector Management 2022. Link is https://ncvbdc.mohfw.gov.in/Doc/Guidelines/Manual-Integrated-Vector-Management-2022.pdf

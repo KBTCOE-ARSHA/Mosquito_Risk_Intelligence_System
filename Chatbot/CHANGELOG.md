@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Demo RAG hardening (TASKS.md §17):**
+  - 36-file governed public corpus (WHO, CDC, NCVBDC, ICMR-NIMR, NMC, PMC) with the
+    `raw/docs/SOURCES.json` provenance manifest.
+  - Grounding-verifier fix for echoed chunk metadata.
+  - Published-source / advice / out-of-coverage-statistics routing to RAG.
+  - Idempotent, machine-independent ingestion; bootstrap `--reindex`, model pull and warm-up.
+  - `eval/demo_questions.py`.
 - **Prototype stabilization (TASKS.md §16)** — supersedes conflicting details in older entries below:
   - Human jurisdiction assignment for citizen reports; unassigned reports and legacy hotspots with
     unknown jurisdiction are hidden from zone-scoped staff (fail-closed). Promotion snapshots the

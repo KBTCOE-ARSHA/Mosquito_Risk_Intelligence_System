@@ -199,3 +199,28 @@ def test_blocked_capability_makes_zero_llm_or_db_or_retrieval_calls():
     assert pipeline.llm.generate.call_count == 0, "LLM must NOT be called for blocked capability"
     assert pipeline.hybrid_retriever.search.call_count == 0, "Retriever must NOT be called for blocked capability"
     assert pipeline.structured_engine.execute_structured_query.call_count == 0, "DB must NOT be called for blocked capability"
+
+
+@pytest.mark.parametrize("question", [
+    "What does the Nashik Environmental Status Report say about dengue?",
+    "According to the NMC Environmental Status Report, how many dengue cases were there in 2022-23?",
+    "Does NMC publish ward-level dengue hotspot data?",
+    "How many dengue cases were reported in Maharashtra in 2024?",
+    "What advice does Nashik Municipal Corporation give citizens about dengue?",
+    "What is source reduction and how can households do it?",
+])
+def test_published_source_and_advice_questions_use_governed_rag(router, question):
+    """Published NMC/NCVBDC/WHO text answers these, never the synthetic Nashik DB."""
+    res = router.authorize_and_route(question, "citizen_ask")
+    assert res.capability == Capability.RAG, f"{question} -> {res.capability}"
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("show mosquito hotspots across Maharashtra", Capability.STRUCTURED_SQL),
+    ("dengue cases in ward 5", Capability.STRUCTURED_SQL),
+    ("What is the Breteau index in Satpur?", Capability.STRUCTURED_SQL),
+    ("hotspots near me", Capability.STRUCTURED_SQL),
+    ("What are treatment recommendations and what is the Breteau index in CIDCO?", Capability.HYBRID_RAG_SQL),
+])
+def test_record_and_hybrid_lookups_keep_their_routes(router, question, expected):
+    assert router.authorize_and_route(question, "citizen_ask").capability == expected

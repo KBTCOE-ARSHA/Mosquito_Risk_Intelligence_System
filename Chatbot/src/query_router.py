@@ -131,6 +131,8 @@ NEUTRAL_VOCAB = [
     "measures", "chemical", "chemicals", "who", "nvbdcp", "government",
     "ministry", "bites", "bite", "temephos", "larvicide", "larvicides",
     "insecticide", "insecticides", "fogging", "spray", "spraying",
+    "source reduction", "stagnant water", "standing water", "repellent",
+    "repellents", "bed net", "bed nets",
 ]
 
 
@@ -186,6 +188,13 @@ def _is_pure_definition(query_lower: str) -> bool:
     for prefix in ("define ", "meaning of "):
         if stripped.startswith(prefix):
             return True
+    # "Explain/Describe <concept>" without data, place or time scoping is a definition.
+    for prefix in ("explain ", "describe "):
+        if stripped.startswith(prefix):
+            remainder = stripped[len(prefix):]
+            if not (_contains_data_marker(remainder) or _contains_any(remainder, GEO_SCOPING)
+                    or _contains_any(remainder, TEMPORAL_SCOPING)):
+                return True
 
     # 3. Difference and comparison queries
     if " difference between " in f" {stripped} " or " comparison between " in f" {stripped} " or " size comparison " in stripped:

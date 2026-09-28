@@ -1,0 +1,62 @@
+# Nashik Municipal Corporation Environmental Status Report Year 2022-2023: Chapter 7 Health & Environment (vector-borne disease extract) and city profile
+Source: Nashik Municipal Corporation (NMC), Environment Department. The disease tables are credited "Sources - Health Department, NMC".
+URL: https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2022-2023.pdf
+Published/updated: report year 2022-2023; exact publication date not stated. Listed on the NMC Environment Department page https://nmc.gov.in/home/getfrontpage/128/11/E
+Retrieved: 2026-09-28
+Licence: NMC Website Policy (https://nmc.gov.in/home/getfrontpage/237): content is owned by Nashik Municipal Corporation; the source must be acknowledged as "Nashik Municipal Corporation"; not for commercial use.
+Scope note: CITY-WIDE annual patient and death counts for NMC (financial years 2021-22 and 2022-23) as reported in the ESR, plus the city profile (wards and ward offices). It contains NO ward-wise or division-wise case counts, NO hotspot list, NO larval or entomological indices, and NO monthly breakdown. Figures for the same year differ between ESR editions (see the other NMC_Nashik_ESR_* files); report them as "as stated in ESR 2022-23".
+
+## Table 3.1 - Details of Nashik City (extract, ESR 2022-23, "Source: NMC Website")
+| Sr. No. | Description | Details |
+| 1 | Municipality Establishment | 1864 |
+| 2 | Corporation Establishment | 7 November 1982 |
+| 3 | Total Area | 259 Sq. Kilometers |
+| 6 | Altitude | 560.61 m above Sea Level |
+| 7 | Population (Census 2011) | 1,486,053 |
+| 8 | Population Density | 6200 per sq.km. |
+| 9 | Average Rainfall | 1233.6 mm |
+| 10 | Temperature (Average) | 24.7° C |
+| 11 | Number of Villages within Municipal Corporation | 22 |
+| 12 | Rivers Flowing through city | Godavari, Nandini, Darna, Waghadi, Waldevi, Kapila |
+| 13 | No. of Wards | 31 (As per 2017 Election) |
+| 14 | Number of Corporators | Elected Members 122; Nominated Members 5; Total Members 127 |
+| 15 | No. of Ward Offices | 06: Satpur, CIDCO, Nashik (East), Nashik (West), Nashik Road, Panchwati |
+| 16 | Slum population (as per census 2011) | 192959 |
+| 17 | Number of Slums (as per 2002) | 159 |
+
+Also from the report (section 3): "NMC was established on 7th November, 1982 under BPMC Act 1949. Roughly, the NMC is spread around 260 square kilometer area. The Administrative activities are conducted with the help of six different Ward offices namely Satpur, New Nashik, Nashik (East), Nashik (West), Nashik Road and Panchavati." Section 3.5 states: "Total no. of Hutments in Nashik city is 41,023 in which, population of 189,721 resides. This is around 12.77% of total population of Nashik city (Census, 2011)."
+
+## 7.0 Introduction (Chapter 7, Health and Environment)
+"The status of health of residents is one of the most crucial indicators of the environmental status of a city. ... The following section presents the status of various diseases recorded in NMC in the year 2021-22 and the actions taken in the sensitive wards in NMC area." (No ward-level details are actually given in the chapter.)
+
+## 7.1 Health Care Facilities in NMC Area (extract)
+"In Nashik, there are 4 municipal hospitals, 5 municipal nursing homes, 30 municipal dispensaries & primary health centers, along with 1 leprosy unit and 11 leprosy centers." Table 7.1 lists the municipal hospitals: J.D.C Bytco Hospital, Nashik Road (200 beds); Dr. Zakhir Hussain Hospital, Kathda, Nashik (100 beds); Indira Gandhi Hospital, Panchvati, Nashik (60 beds); Shri Swami Samarth Hospital, Morwadi, CIDCO, Nashik (40 beds). Table 7.2 (2022-2023) lists 13 NMC Hospitals, 30 Dispensaries & City primary health centers and 35 vaccination centres, among other items.
+
+## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2022-23; Sources - Health Department, NMC)
+| Sr. No. | Source | Condition/Disease | No. of Patients 2021-22 | No. of Patients 2022-23 | No. of Deaths 2021-22 | No. of Deaths 2022-23 |
+| 1 | Mosquito | Malaria | 3 | 01 | 0 | 0 |
+| 1 | Mosquito | Dengue | 1177 | 722 | 0 | 0 |
+| 2 | Water | Gastro | 09 | 28 | 0 | 0 |
+| 2 | Water | Jaundice | 15 | 31 | 0 | 0 |
+| 2 | Water | Typhoid/Typhoid fever | 175 | 148 | 0 | 0 |
+| 4 | Air | Respiratory Disease | 105 | 249 | 0 | 0 |
+| 4 | Air | Swine Flu | 143 | 154 | 10 | 10 |
+| 4 | Air | Chicken Guinea [chikungunya, listed under "Air" in the source table] | 805 | 25 | 0 | 0 |
+(Other rows of the table are omitted here: AIDS, S.T.D., heart attack, meningitis, cancer, natural deaths, infant mortality and corona virus.)
+Note: the 2021-22 chikungunya figure here (805) does not match ESR 2021-22, which reports 0 patients for 2021-22. Both are reproduced as published.
+
+## 7.3.2 Vector borne diseases (text as published)
+Malaria: "Malaria, a parasitic infectious disease, is transmitted by mosquitoes which breed in fresh or occasionally brackish water. The species of Plasmodium, a casual parasite of malaria resides in the body of Anopheles mosquito, which acts as a vector in transmission of the malarial infection is showing the no of the patients in 2022-23, while no deaths occurred due to malaria."
+
+Dengue: "Dengue fever, also known as break bone fever, is a tropical disease caused by the dengue virus. The Aedes sp. of mosquito acts as the vector for transmission of dengue infection. Symptoms of Dengue include fever, headache, muscle and joint pains, and characteristics of skin rash that is similar to measles. Dengue and dengue hemorrhagic fevers could be prevented by following good practices like managing water containers and avoiding accumulation and stagnation of freshwater in and around houses. Significant number of dengue patients was found in 2021-22 which gradually decreased in 2022-23. As per table 7.3 zero deaths occurred in 2021-22 and zero death occurred in 2022-23."
+
+## Preventive measures (as listed in ESR 2022-23)
+1. Proper management of the water resources would ultimately lead to clean and healthier environment.
+2. Disinfecting of the city's water supply.
+3. Chemical spraying and fumigation of the breeding sites.
+4. Direct surveys by visiting the patient's home, collecting blood samples and providing medication.
+5. Indirect surveys by examining the blood samples of the patients suffering from fever and visiting the primary health care centers, women and child hospitals and other government hospitals.
+6. Awareness to the public about disinfection of the water using house method like boiling and filtration.
+
+## Health services and facilities provided by NMC (list as published)
+Nashik Municipal Corporation regularly carries out the following measures for the well-being of citizens: 24 hour ambulance; TB eradication programme; Management & control of communicable diseases; AIDS detection and guidance centre; Registration of private practitioners, sonography center and hospitals; Action against unauthorized practitioners; Sterilization of stray dogs; Malaria/Dengue detection, prevention and control Program.

@@ -68,7 +68,8 @@ DERIVED_AI_ASSESSMENT_LABEL = "derived_ai_assessment"
 # response so model wording can never remove or weaken it.
 SYNTHETIC_DEMO_ANSWER_NOTICE = (
     "Demo/synthetic data only: these values come from the local demo SQLite "
-    "dataset and are not current or official NMC facts."
+    "dataset and are not current or official NMC facts. ARSHA has no official "
+    "NMC hotspot, ward case-count or larval-survey data."
 )
 
 
