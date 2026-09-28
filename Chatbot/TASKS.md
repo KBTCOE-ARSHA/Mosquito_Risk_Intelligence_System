@@ -432,8 +432,8 @@ Remaining stabilization order:
 5. [x] **Operational GIS frontend improvement — COMPLETED**
 6. [x] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface + ARSHA branding — COMPLETED**
 7. [x] **Automated Playwright critical E2E — COMPLETED**
-8. [ ] **Final security/leakage regression pass after the new changes** ← CURRENT
-9. [ ] **Reproducible bootstrap**
+8. [x] **Final security/leakage regression pass after the new changes — COMPLETED**
+9. [ ] **Reproducible prototype bootstrap** ← CURRENT
 10. [ ] **Final evaluation**
 11. [ ] **Documentation reconciliation**
 12. [ ] **Prototype freeze**

@@ -113,6 +113,87 @@ process.stdout.write(JSON.stringify({
     assert state["selectedLabel"] == "None"
 
 
+def test_delayed_protected_responses_cannot_repopulate_dashboard_after_logout():
+    """Responses authorized under an old page session must become inert after logout."""
+    output = _run_dashboard_script(
+        """
+(async () => {
+  const releases = {};
+  global.fetch = (url) => new Promise((resolve) => {
+    if (url.includes("/operational/hotspots/gis")) releases.gis = resolve;
+    else if (url.includes("/hotspot-candidates")) releases.candidates = resolve;
+    else releases.reports = resolve;
+  });
+  activeToken = "staff-token";
+  verifiedSession = {user_id: "staff_admin", role: "admin"};
+
+  const pending = Promise.all([loadReports(), loadCandidates(), loadGisData()]);
+  activeToken = "";
+  verifiedSession = null;
+  updateAuthUI();
+
+  releases.reports({
+    status: 200,
+    ok: true,
+    json: async () => ({
+      reports: [{
+        report_id: "rpt_0123456789ab",
+        created_at: "2026-09-28T00:00:00+00:00",
+        status: "pending_verification",
+        user_query: "PROTECTED_DELAYED_REPORT",
+        image_url: null,
+        ai_assessment_snapshot: null,
+      }],
+    }),
+  });
+  releases.candidates({
+    status: 200,
+    ok: true,
+    json: async () => ({candidates: [{
+      candidate_id: "cand_0123456789abcdef0123456789abcdef",
+      source_report_id: "rpt_0123456789ab",
+      status: "pending_operational_review",
+      creation_reason: "PROTECTED_DELAYED_CANDIDATE",
+    }]}),
+  });
+  releases.gis({
+    status: 200,
+    ok: true,
+    json: async () => ({hotspots: [{
+      operational_hotspot_id: "ophs_delayed",
+      candidate_id: "cand_0123456789abcdef0123456789abcdef",
+      source_report_id: "rpt_0123456789ab",
+      status: "promoted",
+      detected_zone: "West",
+      has_coordinates: false,
+      promotion_reason: "PROTECTED_DELAYED_GIS",
+    }]}),
+  });
+  await pending;
+  process.stdout.write(JSON.stringify({
+    reports: elements.get("reportsList").innerHTML,
+    candidates: elements.get("candidatesList").innerHTML,
+    gis: elements.get("unmappedList").innerHTML,
+    inspector: elements.get("gisInspectorContent").innerHTML,
+    gisCache: gisCandidatesCache,
+  }));
+})().catch((error) => {
+  process.stderr.write(error.stack || String(error));
+  process.exitCode = 1;
+});
+"""
+    )
+
+    state = json.loads(output)
+    serialized = json.dumps(state)
+    assert "PROTECTED_DELAYED_REPORT" not in serialized
+    assert "PROTECTED_DELAYED_CANDIDATE" not in serialized
+    assert "PROTECTED_DELAYED_GIS" not in serialized
+    assert "report-card" not in state["reports"]
+    assert "candidate-card" not in state["candidates"]
+    assert state["gisCache"] == []
+
+
 def test_report_card_escapes_every_untrusted_report_field_at_the_rendering_boundary():
     payload = {
         "report_id": "rpt_0123456789ab",
@@ -264,6 +345,7 @@ const image = element();
 elements.set("report-image-rpt_0123456789ab", image);
 let request = null;
 activeToken = "field-worker-secret";
+verifiedSession = {user_id: "field_worker_1", role: "field_worker"};
 fetch = async (url, options) => {
   request = { url, options };
   return { ok: true, blob: async () => ({ type: "image/jpeg" }) };
@@ -445,6 +527,7 @@ def test_operational_gis_frontend_plots_only_valid_coordinates_and_lists_every_r
     output = _run_dashboard_script(
         f"""
 activeToken = "authorized-token";
+verifiedSession = {{user_id: "staff_admin", role: "admin"}};
 fetch = async () => ({{ok: true, status: 200, json: async () => ({{hotspots: {json.dumps(hotspots)}}})}});
 (async () => {{
   await loadGisData();
@@ -526,6 +609,7 @@ def test_operational_gis_frontend_has_honest_empty_and_error_states_without_stal
     empty_output = _run_dashboard_script(
         """
 activeToken = "authorized-token";
+verifiedSession = {user_id: "staff_admin", role: "admin"};
 fetch = async () => ({ok: true, status: 200, json: async () => ({hotspots: []})});
 (async () => {
   await loadGisData();
@@ -547,6 +631,7 @@ fetch = async () => ({ok: true, status: 200, json: async () => ({hotspots: []})}
     error_output = _run_dashboard_script(
         """
 activeToken = "authorized-token";
+verifiedSession = {user_id: "staff_admin", role: "admin"};
 gisCandidatesCache = [{operational_hotspot_id: "ophs_protected"}];
 selectedCandidateId = "ophs_protected";
 elements.get("gisMarkersLayer").innerHTML = "protected coordinates";

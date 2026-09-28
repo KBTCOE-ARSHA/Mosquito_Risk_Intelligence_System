@@ -57,6 +57,32 @@ test.describe.serial("ARSHA critical browser workflows", () => {
     await expect(page.locator("#sovereigntyPanel")).toHaveAttribute("aria-hidden", "true");
   });
 
+  test("staff answer in flight cannot reappear after switching to citizen", async ({ page }) => {
+    await openCitizenUi(page);
+
+    await page.locator("#roleSwitchBtn").click();
+    await page.locator('input[name="userRoleChoice"][value="administrator"]').check();
+    await page.locator("#staffTokenInput").fill(ADMIN_TOKEN);
+    await page.locator("#saveRoleBtn").click();
+    await expect(page.locator("#currentRoleBadge")).toContainText("Administrator");
+
+    await page.locator("#questionInput").fill("E2E delayed staff response");
+    await page.locator("#sendBtn").click();
+    await expect(page.locator("#sendBtn")).toBeDisabled();
+
+    await page.evaluate(() => {
+      const citizenRole = document.querySelector('input[name="userRoleChoice"][value="citizen"]');
+      citizenRole.checked = true;
+      citizenRole.dispatchEvent(new Event("change", { bubbles: true }));
+      document.getElementById("saveRoleBtn").click();
+    });
+    await expect(page.locator("#currentRoleBadge")).toContainText("Citizen");
+
+    await page.waitForTimeout(1000);
+    await expect(page.getByText("PROTECTED_DELAYED_STAFF_ANSWER")).toHaveCount(0);
+    await expect(page.getByText("Protected staff evidence")).toHaveCount(0);
+  });
+
   test("report submission completes the human workflow and authorized GIS path", async ({ browser, request }) => {
     const citizenContext = await browser.newContext({
       permissions: ["geolocation"],
