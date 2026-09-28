@@ -728,6 +728,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function resetConversationContextForRole() {
+    // A response authorized for the previous role must never append into the
+    // replacement conversation. Invalidate its request id before clearing or
+    // restoring any public chat state; the completion path then becomes inert.
+    activeRequestId++;
+    if (isRequestPending) {
+      finishRequest();
+    }
     conversations = [];
     activeConversationId = null;
     chatStream.innerHTML = "";

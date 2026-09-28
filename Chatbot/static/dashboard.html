@@ -338,6 +338,10 @@
     // Demo credentials intentionally live only for the current dashboard page.
     // They are never persisted in web storage or embedded in resource URLs.
     let activeToken = "";
+    // Every authentication transition invalidates responses started by the prior
+    // page session. Token equality alone is insufficient because a user may log
+    // out and back in with the same credential while an old request is in flight.
+    let staffSessionEpoch = 0;
     const imageObjectUrls = new Set();
 
     const tokenInput = document.getElementById("staffTokenInput");
@@ -382,11 +386,6 @@
     const unmappedCountBadge = document.getElementById("unmappedCountBadge");
     const gisBrowserCount = document.getElementById("gisBrowserCount");
     const gisSelectedLabel = document.getElementById("gisSelectedLabel");
-
-    function getAuthHeaders() {
-      if (!activeToken) return {};
-      return { "Authorization": `Bearer ${activeToken}` };
-    }
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -549,13 +548,15 @@
     async function loadProtectedImage(reportId, imageUrl) {
       const endpoint = reportImageEndpoint(imageUrl);
       const image = document.getElementById(`report-image-${reportId}`);
-      if (!endpoint || !image) return;
+      const requestContext = captureStaffRequest();
+      if (!endpoint || !image || !requestContext) return;
 
       try {
         const response = await fetch(endpoint, {
-          headers: getAuthHeaders(),
+          headers: requestContext.headers,
           cache: "no-store",
         });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (response.status === 401 || response.status === 403) {
           invalidateStaffSession(response.status);
           return;
@@ -563,7 +564,7 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         const imageUrlObject = URL.createObjectURL(await response.blob());
-        if (!document.body.contains(image)) {
+        if (!isCurrentStaffRequest(requestContext) || !document.body.contains(image)) {
           URL.revokeObjectURL(imageUrlObject);
           return;
         }
@@ -571,6 +572,7 @@
         image.src = imageUrlObject;
         image.hidden = false;
       } catch (_error) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         image.closest(".protected-image-container")?.remove();
       }
     }
@@ -620,6 +622,24 @@
     // Only this, never the typed string, decides what the access-mode banner says.
     let verifiedSession = null;
 
+    function captureStaffRequest() {
+      if (!activeToken || !verifiedSession) return null;
+      return {
+        epoch: staffSessionEpoch,
+        token: activeToken,
+        headers: { "Authorization": `Bearer ${activeToken}` },
+      };
+    }
+
+    function isCurrentStaffRequest(requestContext) {
+      return Boolean(
+        requestContext
+        && verifiedSession
+        && requestContext.epoch === staffSessionEpoch
+        && requestContext.token === activeToken
+      );
+    }
+
     // A token must never travel in a URL (browser history, server access logs).
     // Older links used ?token=; drop it from the address bar without using it.
     if (new URLSearchParams(window.location.search).has("token")) {
@@ -659,6 +679,7 @@
     }
 
     function invalidateStaffSession(status) {
+      staffSessionEpoch += 1;
       activeToken = "";
       verifiedSession = null;
       tokenInput.value = "";
@@ -707,6 +728,7 @@
         });
         const session = resp.ok ? await resp.json() : null;
         if (!session || !session.authenticated) {
+          staffSessionEpoch += 1;
           activeToken = "";
           verifiedSession = null;
           updateAuthUI();
@@ -715,6 +737,7 @@
           return;
         }
         // Held in page memory only: never persisted to browser storage or put in the URL.
+        staffSessionEpoch += 1;
         activeToken = val;
         verifiedSession = session;
         tokenInput.value = "";
@@ -728,6 +751,7 @@
     });
 
     logoutBtn.addEventListener("click", () => {
+      staffSessionEpoch += 1;
       activeToken = "";
       verifiedSession = null;
       tokenInput.value = "";
@@ -764,7 +788,8 @@
     // ──────────────────────────────────────────────────────────
 
     async function loadReports() {
-      if (!activeToken) return;
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
       reportsLoading.style.display = "block";
       reportsList.replaceChildren();
 
@@ -772,18 +797,21 @@
       if (currentFilter) url += `&status=${encodeURIComponent(currentFilter)}`;
 
       try {
-        const resp = await fetch(url, { headers: getAuthHeaders() });
+        const resp = await fetch(url, { headers: requestContext.headers });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        if (!isCurrentStaffRequest(requestContext)) return;
         assignableReportZones = Array.isArray(data.assignable_jurisdictions)
           ? data.assignable_jurisdictions
           : [];
         renderReports(data.reports || []);
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         setReportsMessage(`Error loading reports: ${err.message}`, "#ef4444");
       } finally {
         reportsLoading.style.display = "none";
@@ -970,13 +998,15 @@
     async function updateStatus(reportId, newStatus, expectedStatus) {
       const notesEl = document.getElementById(`notes-${reportId}`);
       const notes = notesEl ? notesEl.value.trim() : "";
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/reports/${reportId}`, {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
-            ...getAuthHeaders()
+            ...requestContext.headers
           },
           body: JSON.stringify({
             status: newStatus,
@@ -984,6 +1014,7 @@
             expected_status: expectedStatus || undefined,
           })
         });
+        if (!isCurrentStaffRequest(requestContext)) return;
 
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
@@ -1003,6 +1034,7 @@
         }
         loadReports();
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         alert(`Error updating report: ${err.message}`);
       }
     }
@@ -1018,13 +1050,16 @@
         }
         return;
       }
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
       try {
         const resp = await fetch(`${API_BASE}/reports/${reportId}/jurisdiction`, {
           method: "PATCH",
-          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+          headers: { "Content-Type": "application/json", ...requestContext.headers },
           body: JSON.stringify({ zone, expected_zone: expectedZone || null }),
         });
         const data = await resp.json().catch(() => ({}));
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
@@ -1046,6 +1081,7 @@
         }
         loadReports();
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (feedbackEl) {
           feedbackEl.textContent = `Error: ${err.message}`;
           feedbackEl.style.color = "#ef4444";
@@ -1068,13 +1104,15 @@
         feedbackEl.textContent = "Submitting proposal...";
         feedbackEl.style.color = "var(--text-secondary)";
       }
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/hotspot-candidates`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...getAuthHeaders()
+            ...requestContext.headers
           },
           body: JSON.stringify({
             source_report_id: reportId,
@@ -1083,6 +1121,7 @@
         });
 
         const data = await resp.json().catch(() => ({}));
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
@@ -1108,6 +1147,7 @@
         if (reasonEl) reasonEl.value = "";
         loadReports();
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (feedbackEl) {
           feedbackEl.textContent = `Error: ${err.message}`;
           feedbackEl.style.color = "#ef4444";
@@ -1125,19 +1165,24 @@
 
       el.style.display = "block";
       el.innerHTML = "Loading audit events...";
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/reports/${reportId}/events`, {
-          headers: getAuthHeaders()
+          headers: requestContext.headers
         });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        if (!isCurrentStaffRequest(requestContext)) return;
         el.innerHTML = renderAuditEvents(data.events || []);
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         el.innerHTML = `Failed to load audit events: ${escapeHtml(err.message)}`;
       }
     }
@@ -1147,26 +1192,30 @@
     // ──────────────────────────────────────────────────────────
 
     async function loadCandidates() {
-      if (!activeToken) return;
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
       candidatesLoading.style.display = "block";
       candidatesList.replaceChildren();
 
       const url = `${API_BASE}/hotspot-candidates?limit=100`;
 
       try {
-        const resp = await fetch(url, { headers: getAuthHeaders() });
+        const resp = await fetch(url, { headers: requestContext.headers });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        if (!isCurrentStaffRequest(requestContext)) return;
         let candidates = data.candidates || [];
         if (currentCandidateFilter) {
           candidates = candidates.filter(c => c.status === currentCandidateFilter);
         }
         renderCandidates(candidates);
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         setCandidatesMessage(`Error loading candidates: ${err.message}`, "#ef4444");
       } finally {
         candidatesLoading.style.display = "none";
@@ -1361,13 +1410,15 @@
         msgEl.textContent = "Submitting decision...";
         msgEl.style.color = "var(--text-secondary)";
       }
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/decision`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...getAuthHeaders()
+            ...requestContext.headers
           },
           body: JSON.stringify({
             status: targetStatus,
@@ -1377,6 +1428,7 @@
         });
 
         const data = await resp.json().catch(() => ({}));
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
@@ -1398,6 +1450,7 @@
 
         loadCandidates();
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (msgEl) {
           msgEl.textContent = `Error: ${err.message}`;
           msgEl.style.color = "#ef4444";
@@ -1423,13 +1476,15 @@
         msgEl.textContent = "Promoting...";
         msgEl.style.color = "var(--text-secondary)";
       }
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/promote`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...getAuthHeaders()
+            ...requestContext.headers
           },
           body: JSON.stringify({
             promotion_reason: reason,
@@ -1437,6 +1492,7 @@
           })
         });
         const data = await resp.json().catch(() => ({}));
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
@@ -1452,6 +1508,7 @@
         }
         await loadCandidates();
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (msgEl) {
           msgEl.textContent = `Error: ${err.message}`;
           msgEl.style.color = "#ef4444";
@@ -1469,11 +1526,14 @@
 
       el.style.display = "block";
       el.innerHTML = "Loading candidate audit events...";
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
 
       try {
         const resp = await fetch(`${API_BASE}/hotspot-candidates/${candidateId}/events`, {
-          headers: getAuthHeaders()
+          headers: requestContext.headers
         });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
@@ -1483,8 +1543,10 @@
           throw new Error(err.detail || `HTTP ${resp.status}`);
         }
         const data = await resp.json();
+        if (!isCurrentStaffRequest(requestContext)) return;
         el.innerHTML = renderCandidateAuditEvents(data.events || []);
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         el.innerHTML = `Failed to load candidate audit events: ${escapeHtml(err.message)}`;
       }
     }
@@ -1836,7 +1898,8 @@
     }
 
     async function loadGisData() {
-      if (!activeToken) return;
+      const requestContext = captureStaffRequest();
+      if (!requestContext) return;
       if (gisLoading) gisLoading.style.display = "block";
       if (gisLayout) gisLayout.setAttribute("aria-busy", "true");
       setGisState(
@@ -1851,13 +1914,15 @@
       }
 
       try {
-        const resp = await fetch(url, { headers: getAuthHeaders() });
+        const resp = await fetch(url, { headers: requestContext.headers });
+        if (!isCurrentStaffRequest(requestContext)) return;
         if (resp.status === 401 || resp.status === 403) {
           invalidateStaffSession(resp.status);
           return;
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        if (!isCurrentStaffRequest(requestContext)) return;
         const hotspots = data.hotspots || [];
         gisCandidatesCache = Array.isArray(hotspots)
           ? hotspots.filter(hotspot => hotspot && typeof hotspot === "object")
@@ -1932,6 +1997,7 @@
           }
         }
       } catch (err) {
+        if (!isCurrentStaffRequest(requestContext)) return;
         gisCandidatesCache = [];
         selectedCandidateId = null;
         [gisMarkersLayer, gisAccuracyLayer, mapGrid].forEach((element) => {

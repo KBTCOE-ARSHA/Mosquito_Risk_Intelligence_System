@@ -93,7 +93,18 @@ def _deterministic_answer(
     user_context: Any = None,
 ) -> Dict[str, Any]:
     """Return a canonical public answer without loading Ollama or retrieval."""
-    del question, language, user_context
+    del language, user_context
+    if question == "E2E delayed staff response":
+        # Exercise the real browser's role-change cancellation path while the
+        # server-side worker continues to completion, as a real slow response can.
+        time.sleep(0.75)
+        return {
+            "answer": "PROTECTED_DELAYED_STAFF_ANSWER",
+            "sources": [{"title": "Protected staff evidence"}],
+            "metadata": {"route": "rag", "request_id": request_id},
+            "capability": "RAG",
+            "evidence": [],
+        }
     return {
         "answer": "ARSHA deterministic offline guidance is ready for browser verification.",
         "sources": [{"title": "Deterministic E2E guidance fixture"}],

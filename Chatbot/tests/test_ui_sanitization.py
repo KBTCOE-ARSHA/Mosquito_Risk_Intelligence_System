@@ -191,6 +191,12 @@ def test_staff_conversations_are_memory_only_and_role_or_auth_changes_reset_cont
                           js_code.index("} else {", js_code.index("if (!response.ok)", js_code.index('fetch("/ask"')))]
     assert "invalidateChatStaffSession();" in ask_failure
 
+    reset_start = js_code.index("function resetConversationContextForRole()")
+    reset_end = js_code.index("function invalidateChatStaffSession()", reset_start)
+    reset_body = js_code[reset_start:reset_end]
+    assert "activeRequestId++;" in reset_body
+    assert "finishRequest();" in reset_body
+
 
 def test_ask_headers_authenticate_staff_but_leave_public_requests_anonymous():
     """Only a selected staff role with a tab-scoped token sends bearer auth to /ask."""
