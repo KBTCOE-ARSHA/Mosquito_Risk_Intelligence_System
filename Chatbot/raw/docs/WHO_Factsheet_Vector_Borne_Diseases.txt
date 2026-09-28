@@ -1,0 +1,37 @@
+# Vector-borne diseases
+Source: World Health Organization
+URL: https://www.who.int/news-room/fact-sheets/detail/vector-borne-diseases
+Published/updated: 26 September 2024
+Retrieved: 2026-09-28
+Licence: WHO fact sheet (c) World Health Organization; WHO website content reusable under WHO copyright/licensing terms (CC BY-NC-SA 3.0 IGO); attribution required
+
+## Key facts
+- Vector-borne diseases account for more than 17% of all infectious diseases, causing more than 700 000 deaths annually. They can be caused by either parasites, bacteria or viruses.
+- Malaria is a parasitic infection transmitted by Anopheline mosquitoes. It causes an estimated 249 million cases globally, and results in more than 608 000 deaths every year. Most of the deaths occur in children under the age of 5 years.
+- Dengue is the most prevalent viral infection transmitted by Aedes mosquitoes. More than 3.9 billion people in over 132 countries are at risk of contracting dengue, with an estimated 96 million symptomatic cases and an estimated 40 000 deaths every year.
+- Other viral diseases transmitted by vectors include chikungunya fever, Zika virus fever, yellow fever, West Nile fever, Japanese encephalitis (all transmitted by mosquitoes), tick-borne encephalitis (transmitted by ticks) and Oropouche fever (transmitted by Culicoides flies)
+- Many of vector-borne diseases are preventable through protective measures and community mobilization.
+
+## Overview
+Vectors are living organisms that can transmit infectious pathogens between humans, or from animals to humans. Many of these vectors are bloodsucking insects which ingest disease-producing microorganisms during a blood meal from an infected host (human or animal) and later transmit it into a new host, after the pathogen has replicated. Often, once a vector becomes infectious, they are capable of transmitting the pathogen for the rest of their life during each subsequent bite/blood meal.
+
+## Vector-borne diseases
+Vector-borne diseases are human illnesses caused by parasites, viruses and bacteria that are transmitted by vectors. Every year there are more than 700 000 deaths from diseases such as malaria, dengue, schistosomiasis, human African trypanosomiasis, leishmaniasis, Chagas disease, yellow fever, Japanese encephalitis and onchocerciasis.
+The burden of these diseases is highest in tropical and subtropical areas, and they disproportionately affect the poorest populations. Since 2014, major outbreaks of dengue, malaria, chikungunya, yellow fever and Zika have afflicted populations, claimed lives, and overwhelmed health systems in many countries. Other diseases such as chikungunya, leishmaniasis and lymphatic filariasis cause chronic suffering, life-long morbidity, disability and occasional stigmatization.
+Distribution of vector-borne diseases is determined by a complex set of demographic, environmental and social factors. Global travel and trade, unplanned urbanization, climate change and silent spread and adaptation of the vectors have all contributed to the spread of vector-borne diseases.
+Climate change substantially affects pathogens (parasites, viruses and bacteria), vectors, and reservoir hosts, with implications for the transmission of many vector-borne diseases. Several vectors have expanded their latitude and altitude ranges, and the length of the season during which they are active is increasing. These trends are expected to continue as the climate continues to get warmer.
+
+## List of vector-borne diseases, according to their vector
+Vector | Disease caused | Type of pathogen
+Mosquito | Aedes | Chikungunya Dengue Lymphatic filariasis Rift Valley fever Yellow Fever Zika | Virus Virus Parasite Virus Virus Virus
+Anopheles | Lymphatic filariasis Malaria O'nyong'nyong virus | Parasite Parasite Virus
+Culex | Japanese encephalitis Lymphatic filariasis West Nile fever | Virus Parasite Virus
+Aquatic snails | Schistosomiasis ( bilharziasis ) | Parasite
+Culicoides flies | Oropouche fever | Virus
+Blackflies | Onchocerciasis (river blindness) | Parasite
+Fleas | Plague (transmitted from rats to humans) Tungiasis | Bacteria Ecto parasite
+Lice | Typhus Louse-borne relapsing fever | Bacteria Bacteria
+Sandflies | Leishmaniasis Sandfly fever ( phlebotomus fever) | Parasite Virus
+Ticks | Crimean-Congo haemorrhagic fever Lyme disease Relapsing fever (borreliosis) Rickettsial diseases ( eg : spotted fever and Q fever) Tick-borne encephalitis Tularaemia | Virus Bacteria Bacteria Bacteria Virus Bacteria
+Triatome bugs | Chagas disease (American trypanosomiasis) | Parasite
+Tsetse flies | Sleeping sickness (African trypanosomiasis) | Parasite

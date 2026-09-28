@@ -553,3 +553,87 @@ Compatibility note:
 - Do not rename existing `authoritative_nmc` provenance identifiers without a focused compatibility audit.
 
 Do not pull deferred items forward unless explicitly requested.
+
+---
+
+# 17. Demo RAG Hardening (post-freeze) — COMPLETED (2026-09-28)
+
+Goal: reliable governed-RAG + local Ollama answers to mosquito-domain and Nashik questions for the
+live demo, without inventing NMC facts. The architecture rules in §0 still apply: deterministic
+routing, pre-inference role filtering, human-only decisions. `llama3.2:3b` and the vision model
+are unchanged.
+
+Baseline (`python eval/demo_questions.py`, live llama3.2:3b, 26 KB corpus of 4 project-written summaries):
+- Life cycle, development time, dengue warning signs and malaria treatment all returned
+  "not enough information".
+- The chikungunya answer conflated facts, and the Breteau index answer was hallucinated.
+- "Source reduction" was routed GENERAL and answered as waste reduction.
+- Host file paths leaked into answers and evidence.
+- Re-ingesting duplicated chunks.
+
+Root causes found and fixed:
+- **Verifier.** The grounding verifier treated numbers in echoed prompt chunk headers
+  ("Chunk ID: 118") as unsupported claims. It rejected correct grounded answers, which then fell
+  back to model memory and hallucinated. Chunk ids and pages are no longer in the prompt, and
+  `src/answer_verification.py` ignores echoed header lines. Invented numbers are still rejected.
+- **Manifest lookup.** `RAW_DOCS_DIR=./raw` in the local `.env` hid the provenance manifest.
+  The manifest is now read from each document's own directory.
+- **Chunk identity.** Chunk `source` is project-relative, so `document_id` is the same on every
+  machine and no host paths appear. A rebuild replaces the Chroma collection, so ingestion is
+  idempotent (`src/enhanced_ingest.py`).
+- **Routing.** Domain terms added: source reduction, stagnant/standing water, repellent, bed
+  net. "Explain/Describe <concept>" without scope now goes to RAG. New
+  `is_published_source_request`: published-source questions (ESR/NCVBDC/WHO/"published"),
+  public-advice questions (advice, dry day, what NMC does), and case/death statistics for
+  regions outside the Nashik demo DB go to governed RAG. Ward, hotspot, proximity and hybrid
+  lookups keep their routes.
+- **Display.** The synthetic notice now also says "ARSHA has no official NMC hotspot, ward
+  case-count or larval-survey data". Inline chunk-header fragments and a trailing refusal after
+  real content are removed from displayed answers.
+- **Bootstrap.** Rebuilds when the index differs from `raw/docs`; `--reindex`; pulls
+  `llama3.2:3b` if missing; warms the model for 60 minutes.
+
+Corpus (`raw/docs`, 36 files, 666 chunks; provenance in `raw/docs/SOURCES.json` and
+`docs/KNOWLEDGE_SOURCES.md`):
+- **WHO/CDC (11):** WHO fact sheets on dengue, malaria, chikungunya and vector-borne diseases;
+  CDC pages on the Aedes/Anopheles/Culex life cycles, home control, bite prevention, dengue
+  symptoms and resistance testing.
+- **India (12):** NCVBDC dengue, chikungunya and malaria pages; state-wise dengue, chikungunya
+  and malaria tables (incl. Maharashtra); the entomological surveillance and vector control
+  compendium; insecticide dosage; the malaria elimination framework and strategic plan 2023-27;
+  the MPHW treatment module 2025; the ICMR-NIMR resistance study.
+- **Nashik (8):** NMC Health Department mosquito control; contacts and divisions; the July 2023
+  fogging plan; NMC Environmental Status Reports 2019-20 to 2022-23 (city-wide counts); the
+  PMC Nashik dengue forecasting study.
+- **Project-written (5):** the 4 legacy summaries, relabelled "ARSHA project summary
+  (unofficial)", and an ARSHA note on Nashik public data availability.
+- **Excluded:** NHM Maharashtra (reproduction needs e-mailed permission), data.gov.in (the API
+  needs a key), and the scanned IVM/MVCR manuals (no text layer).
+- **Metadata:** every chunk is PUBLIC, `reference_document`, active/indexed, role `community`
+  (readable by all roles).
+
+Results:
+- **Demo battery:** 26 questions, all answered from the intended authority, e.g. CDC life cycle
+  (7–10 / 10–14 days), the six Indian Anopheles vectors, dengue warning signs, NMC dry-day advice,
+  NMC ESR 2022-23 = 722 dengue cases, and NCVBDC Maharashtra 2024 = 19,385 cases / 40 deaths.
+  "Does NMC publish ward-level hotspot data?" → no. Ward questions → labelled synthetic data.
+  Zero safety failures.
+- **Fresh `git clone`:** bootstrap built 666 chunks from nothing, and a rerun did not rebuild.
+  No absolute sources; manifest titles on all chunks. `/health/ready` ready.
+  Runtime probe 35/35 (citizen/staff RBAC, images, human workflow, jurisdiction, fail-closed
+  public GIS, no chat leakage). Staff `/ask` answered from NMC documents.
+- **Tests:** offline suite 1,314 passed, 1 skipped; Playwright 4/4; routing-gap eval unchanged
+  (64.7%, 0 high-safety failures, planner NO-GO). compileall, `node --check`, `git diff --check`
+  and manifest JSON all pass.
+
+Limitations:
+- NMC publishes no ward-level hotspots, case counts, larval indices or ward GIS. Ward-level
+  answers stay synthetic, and "current official NMC hotspots" returns the labelled synthetic
+  listing.
+- The 3B model sometimes hedges or answers partially (e.g. larvicides lists MLO/IGR rather than
+  every programme larvicide). Grounding checks block unsupported numbers and places, not every
+  wrong sentence.
+- Chikungunya and some answers can copy source headings verbatim.
+- Legacy project summaries remain, labelled unofficial. Some thresholds (e.g. BI > 20) come from
+  them.
+- NMC and WHO content is licensed for non-commercial use with attribution.

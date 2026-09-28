@@ -212,3 +212,29 @@ def test_governance_metadata_survives_pinecone_adapter_round_trip():
         assert store._index.vectors[0]["metadata"][field] == metadata[field]
         assert retrieved.metadata[field] == metadata[field]
     assert "text" not in retrieved.metadata
+
+
+def test_enhanced_ingest_uses_relative_source_and_manifest_provenance(tmp_path):
+    """Chunks carry a machine-independent source and the manifest's attribution."""
+    from src import enhanced_ingest
+
+    doc = enhanced_ingest.PROJECT_ROOT / "raw" / "docs" / "WHO_Example.txt"
+    manifest = {"WHO_Example.txt": {"file": "WHO_Example.txt", "title": "WHO: Example",
+                                    "organization": "WHO", "url": "https://www.who.int/x",
+                                    "licence": "CC BY-NC-SA 3.0 IGO", "ignored": "x"}}
+    meta = enhanced_ingest.infer_metadata(str(doc), manifest)
+    assert meta["source"] == "raw/docs/WHO_Example.txt"
+    assert meta["title"] == "WHO: Example" and meta["url"] == "https://www.who.int/x"
+    assert "ignored" not in meta
+    governed = govern_index_metadata(meta)
+    assert governed["source_type"] == "reference_document" and governed["classification"] == "public"
+    # Identity is derived from the relative source, so it matches on every clone.
+    assert governed["document_id"] == govern_index_metadata(dict(meta))["document_id"]
+
+
+def test_inline_chunk_headers_are_removed_from_answers():
+    from src.response_formatter import sanitize_answer_text
+
+    leaked = r"Fog at dawn and dusk. | Source: D:\x\guide.txt | Chunk ID: 50 | Page: 1"
+    assert sanitize_answer_text(leaked) == "Fog at dawn and dusk."
+    assert sanitize_answer_text("Breteau Index > 20 | high risk") == "Breteau Index > 20 | high risk"

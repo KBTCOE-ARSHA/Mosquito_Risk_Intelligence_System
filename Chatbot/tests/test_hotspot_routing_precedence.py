@@ -124,13 +124,13 @@ def test_conceptual_hotspot_queries_use_rag(router, question):
     assert _route(router, question) == Capability.RAG
 
 
-def test_explain_phrasing_still_over_routes_to_hybrid(router):
-    """Pre-existing, unchanged by this fix, and recorded so it is not mistaken
-    for a regression: "explain what a mosquito hotspot is" trips the generic
-    knowledge+structured hybrid rule. Still document-grounded — it retrieves and
-    queries rather than answering from model memory — so the safety invariant
-    holds, but it is a conceptual question being served a data join."""
-    assert _route(router, "explain what a mosquito hotspot is") == Capability.HYBRID_RAG_SQL
+def test_explain_phrasing_is_a_conceptual_rag_question(router):
+    """"Explain/Describe <concept>" without data, place or time scoping is a
+    definition (demo RAG hardening). It previously over-routed to a hybrid data
+    join; it must stay document-grounded and never become GENERAL."""
+    assert _route(router, "explain what a mosquito hotspot is") == Capability.RAG
+    assert _route(router, "explain the house index and container index") == Capability.RAG
+    assert _route(router, "explain the dengue cases in satpur") != Capability.RAG
     assert _route(router, "explain what a mosquito hotspot is") != Capability.GENERAL
 
 

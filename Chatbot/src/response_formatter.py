@@ -65,6 +65,15 @@ def sanitize_answer_text(text: str) -> str:
     )
 
 
+    # Remove inline chunk-header fragments a model copied mid-sentence, e.g.
+    # "... at dawn/dusk. | Source: raw/docs/x.txt | Chunk ID: 50 | Page: 1"
+    sanitized = re.sub(
+        r'\s*\|?\s*Source:\s*[^|\n]*\|\s*Chunk ID:\s*\d+(?:\s*\|\s*Page:\s*\w+)?',
+        '',
+        sanitized,
+        flags=re.IGNORECASE,
+    )
+
     # Remove standalone or inline chunk markers e.g. "[Chunk 1]"
     sanitized = re.sub(
         r'\[\s*Chunk\s*\d+(?:\s*,\s*Chunk\s*\d+)*\s*\]',
@@ -108,6 +117,12 @@ def sanitize_answer_text(text: str) -> str:
 
     # Clean up empty chunk divider artifacts ("---") left by fallback blocks
     sanitized = re.sub(r'^\s*---\s*$', '', sanitized, flags=re.MULTILINE)
+
+    # A small model sometimes answers from the evidence and then appends the
+    # canonical refusal line. Keep the refusal only when it is the whole answer.
+    refusal = re.compile(r"^\s*I don't have enough information in the provided documents\.?\s*$", re.MULTILINE)
+    if refusal.sub('', sanitized).strip() and refusal.search(sanitized):
+        sanitized = refusal.sub('', sanitized)
 
     # Remove exact repeated lines/sentences without paraphrasing or changing any
     # grounded facts. This catches small-model repetition deterministically.

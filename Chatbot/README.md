@@ -17,8 +17,12 @@ title) keep their original names for compatibility.
 1. **Deterministic routing, no LLM planner.** Each question is routed by rules to guideline
    RAG, structured SQL, a hybrid of both, general knowledge, or a system answer.
 2. **Governed RAG.** Hybrid retrieval (local Chroma by default, optional Pinecone; dense +
-   BM25 + cross-encoder reranking) over the tracked WHO / NCVBDC guideline texts in
-   `raw/docs`. Chunks are filtered by the caller's role *before* the prompt is built.
+   BM25 + cross-encoder reranking) over 36 tracked public texts in `raw/docs` (WHO, CDC,
+   NCVBDC/MoHFW, ICMR-NIMR, Nashik Municipal Corporation, an open-access study, and labelled
+   ARSHA project summaries), with per-file provenance in `raw/docs/SOURCES.json`; see
+   [`docs/KNOWLEDGE_SOURCES.md`](docs/KNOWLEDGE_SOURCES.md). Chunks are filtered by the
+   caller's role *before* the prompt is built, and answers whose numbers or local names are
+   not in the retrieved evidence are rejected.
 3. **Structured answers from the database.** Deterministic, parameterized, read-only SQL over
    the synthetic surveillance DB; values in answers come from SQLite, not the model, and are
    labelled as demo data.
@@ -46,8 +50,13 @@ title) keep their original names for compatibility.
   extractive guideline text and general questions return limited responses.
 - Citizens cannot yet track report status; there are no structured observation fields or
   officer intervention lifecycle (deferred P1 items in `TASKS.md`).
-- The knowledge corpus is four tracked guideline texts; larger PDF manuals listed under
-  `dataset/` are not included in the repository.
+- NMC publishes no ward-level hotspot lists, ward case counts, ward larval indices or ward GIS.
+  ARSHA's ward-level values are synthetic, while its real Nashik figures are city-wide (NMC
+  Environmental Status Reports) and its state figures come from NCVBDC.
+- Four legacy corpus files are unofficial ARSHA project summaries, labelled as such. Scanned
+  PDF manuals (e.g. the NCVBDC IVM manual) have no text layer and are not in the corpus.
+- The 3B local model occasionally gives partial answers or hedges. The grounding check
+  blocks unsupported numbers and places but does not prove every sentence is correct.
 
 ---
 
@@ -72,10 +81,12 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
 - `scripts/bootstrap.py` is idempotent: it creates `data/`, seeds the **synthetic demo**
-  surveillance database, initializes the reports/operations SQLite schemas, and builds the
-  local Chroma index from the tracked `raw/docs` corpus. It never overwrites existing data,
-  never creates credentials, and exits non-zero if a required item is missing.
-  `python scripts/bootstrap.py --check` is a read-only preflight.
+  surveillance database and initializes the reports/operations SQLite schemas. It also
+  (re)builds the local Chroma index whenever the index does not match the files in `raw/docs`
+  (a rebuild replaces the collection, so chunks are never duplicated). If Ollama is running, it
+  pulls `llama3.2:3b` when missing and pre-loads it for 60 minutes. It never overwrites
+  databases, never creates credentials, and exits non-zero if a required item is missing.
+  `--check` is a read-only preflight; `--reindex` forces an index rebuild.
 - `scripts/seed_demo.py` provisions a demo admin and a West/Central-scoped field worker and
   **prints freshly generated bearer tokens** (nothing is stored in the repository). Staff
   endpoints fail closed (503) until at least one staff user exists. For a real first admin
@@ -90,6 +101,42 @@ Open:
 - Health: `http://127.0.0.1:8000/health/ready` (the first probe loads the embedding model and can take ~1 minute)
 
 ---
+
+## 🎤 Live demo run-sheet
+
+```bash
+cd Chatbot
+python scripts/bootstrap.py
+python scripts/seed_demo.py
+python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
+```
+
+1. **`python scripts/bootstrap.py`:** every line should be `[OK  ]`. `ollama warm-up` means the
+   model is loaded, so the first answer is fast. Run it again within 60 minutes of the demo,
+   or ask one question before presenting.
+2. **`python scripts/seed_demo.py`:** keep the two printed staff tokens for the dashboard.
+3. **Start the server,** then check `http://127.0.0.1:8000/health/ready` until it reports
+   `"status":"ready"`. The first probe takes about a minute.
+4. **Optional rehearsal:** with the server running, `python eval/demo_questions.py
+   http://127.0.0.1:8000` asks the tested demo questions. It prints each answer's route and
+   sources and fails if an answer claims official NMC facts or omits the synthetic-data notice.
+
+Questions tested for the demo (answer source in brackets):
+- *What is the life cycle of a mosquito?* / *How long do mosquito eggs take to become adults?* [CDC]
+- *What are the symptoms and warning signs of dengue?* [CDC, WHO, NCVBDC]
+- *Which Anopheles species transmit malaria in India?* / *How is malaria prevented and treated in India?* [NCVBDC]
+- *What is source reduction and how can households do it?* [NCVBDC, WHO]
+- *What is insecticide resistance and how is it managed?* [CDC, ICMR-NIMR]
+- *What does Nashik Municipal Corporation do to control mosquitoes?* / *What advice does NMC give citizens about dengue?* [NMC]
+- *According to the NMC Environmental Status Report, how many dengue cases were there in 2022-23?* [NMC ESR: 722]
+- *How many dengue cases were reported in Maharashtra in 2024?* [NCVBDC: 19,385 cases, 40 deaths]
+- *Does NMC publish ward-level dengue hotspot data?* [ARSHA note: no]
+- *Which wards in Nashik have high risk?* / *What is the Breteau index in Satpur?* [synthetic
+  demo database, always labelled "Demo/synthetic data only"]
+
+Source notes: answers name their documents in the evidence panel. Figures from NMC, NCVBDC or
+WHO are quoted as those authorities published them. Ward-level Nashik numbers are always
+synthetic and labelled. ARSHA does not have current official NMC hotspot data.
 
 ## 🧪 Testing
 

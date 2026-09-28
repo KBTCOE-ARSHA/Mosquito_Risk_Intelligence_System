@@ -1,4 +1,5 @@
-# WHO Guidelines on Integrated Vector Management (IVM) & Vector Control Operations
+# ARSHA project summary (unofficial) based on WHO Guidelines on Integrated Vector Management (IVM) & Vector Control Operations
+Not an official NCVBDC, WHO or NMC document: condensed by ARSHA project maintainers for this prototype. Verify figures against the official sources before operational use.
 
 ## 1. Principles of Integrated Vector Management (IVM)
 Integrated Vector Management (IVM) is a rational decision-making process for the optimal use of resources for vector control. Key pillars include:

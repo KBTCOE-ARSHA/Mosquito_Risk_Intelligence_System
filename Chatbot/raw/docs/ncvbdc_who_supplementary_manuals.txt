@@ -1,4 +1,5 @@
-# National Vector Borne Disease Control Programme (NCVBDC) & WHO SEARO Supplementary Manuals
+# ARSHA project summary (unofficial) based on National Vector Borne Disease Control Programme (NCVBDC) & WHO SEARO Supplementary Manuals
+Not an official NCVBDC, WHO or NMC document: condensed by ARSHA project maintainers for this prototype. Verify figures against the official sources before operational use.
 
 ## 1. Vector Identification & Mosquito Biology
 

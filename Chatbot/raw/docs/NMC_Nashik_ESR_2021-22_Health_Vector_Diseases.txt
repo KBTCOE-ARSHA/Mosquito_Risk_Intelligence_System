@@ -1,0 +1,22 @@
+# Nashik Municipal Corporation Environment Status Report 2021-22: Table 7.3 Details of Patients in Nashik city (vector-borne extract)
+Source: Nashik Municipal Corporation (NMC), Environment Department. The table is credited "Sources - Health Department, NMC".
+URL: https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2021-2022.pdf
+Published/updated: report year 2021-22; exact publication date not stated
+Retrieved: 2026-09-28
+Licence: NMC Website Policy (https://nmc.gov.in/home/getfrontpage/237): content is owned by Nashik Municipal Corporation; the source must be acknowledged as "Nashik Municipal Corporation"; not for commercial use.
+Scope note: CITY-WIDE annual patient and death counts for NMC for 2020-21 and 2021-22 as stated in ESR 2021-22. NO ward-level data, hotspot list or larval indices. Some figures differ from other ESR editions; quote them as "as stated in ESR 2021-22".
+
+## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2021-22; vector-relevant rows)
+| Source | Condition/Disease | No. of Patients 2020-21 | No. of Patients 2021-22 | No. of Deaths 2020-21 | No. of Deaths 2021-22 |
+| Mosquito | Malaria | 01 | 3 | 0 | 0 |
+| Mosquito | Dengue | 420 | 1177 | 0 | 0 |
+| Air [as classified in the source] | Chicken Guinea [chikungunya] | 347 | 0 | 0 | 0 |
+(Other rows are omitted here. The same table reports "Registered Private nursing homes, Maternity & Hospitals -588 number".)
+Note: ESR 2022-23 gives 805 chikungunya patients for 2021-22, not 0. Both are reproduced as published.
+
+## 7.3.2 Vector borne diseases: dengue (text as published)
+"Dengue fever, also known as break bone fever, is a tropical disease caused by the dengue virus. The Aedes sp. of mosquito acts as the vector for transmission of dengue infection. ... Significant number of dengue patients was found in 2020-21 which gradually increased in 2021-22. As per table 7.3 zero deaths occurred in 2020-21 and zero death occurred in 2021-22."
+Malaria text: "... is showing the no of the patients in 2021-22, while no deaths occurred due to malaria."
+
+## Health services listed (as published)
+The ESR lists "Malaria/Dengue detection, prevention and control Program" among the measures Nashik Municipal Corporation regularly carries out, alongside 24 hour ambulance, the TB eradication programme, and management & control of communicable diseases.

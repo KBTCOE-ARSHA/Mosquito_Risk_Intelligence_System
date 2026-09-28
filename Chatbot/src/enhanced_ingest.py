@@ -9,6 +9,7 @@ Features:
 4. Persists to an expanded vector store at data/processed/chroma_enhanced.
 """
 
+import json
 import os
 import sys
 import re
@@ -21,6 +22,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 import uuid
+from functools import lru_cache
 
 # Support direct script execution as used by the local ingestion workflow.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,11 +44,25 @@ CHROMA_ENHANCED_DIR = os.path.abspath(str(PROJECT_ROOT / "data" / "processed" / 
 EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 
 
-def infer_metadata(filepath: str):
+# Manifest keys copied onto every chunk of a listed file (all flat strings for Chroma).
+_MANIFEST_FIELDS = ("title", "organization", "doc_type", "url", "published", "licence", "jurisdiction")
+
+
+@lru_cache(maxsize=None)
+def load_sources_manifest(directory: str) -> dict:
+    """Per-file provenance (title, authority, URL, licence) from ``SOURCES.json`` in ``directory``."""
+    manifest = Path(directory) / "SOURCES.json"
+    if not manifest.is_file():
+        return {}
+    with open(manifest, encoding="utf-8") as fh:
+        return {entry["file"]: entry for entry in json.load(fh)}
+
+
+def infer_metadata(filepath: str, manifest: dict | None = None):
     """Infers organization, document type, and clean title from file path."""
     filename = os.path.basename(filepath)
     rel_path = os.path.relpath(filepath, str(PROJECT_ROOT))
-    
+
     org = "NCVBDC"
     if "WHO_SEARO" in rel_path:
         org = "WHO_SEARO"
@@ -65,12 +81,20 @@ def infer_metadata(filepath: str):
     elif "Report" in filename:
         doc_type = "Report"
         
-    return {
-        "source": filepath,
+    # Project-relative source keeps document_id stable across machines and keeps
+    # host paths out of evidence and prompts.
+    source = Path(rel_path).as_posix() if not rel_path.startswith("..") else filepath
+    meta = {
+        "source": source,
         "doc_name": filename,
         "organization": org,
         "doc_type": doc_type
     }
+    if manifest is None:
+        manifest = load_sources_manifest(os.path.dirname(os.path.abspath(filepath)))
+    entry = manifest.get(filename, {})
+    meta.update({key: str(entry[key]) for key in _MANIFEST_FIELDS if entry.get(key)})
+    return meta
 
 
 def process_txt_file(filepath: str):
@@ -230,6 +254,11 @@ def build_enhanced_vectorstore(chunks, persist_dir: str):
     else:
         print(f"Storing {len(chunks)} enhanced chunks in ChromaDB at '{persist_dir}'...", flush=True)
         os.makedirs(persist_dir, exist_ok=True)
+        # Rebuild rather than append so re-ingestion never duplicates chunks.
+        import chromadb
+        client = chromadb.PersistentClient(path=persist_dir)
+        for collection in client.list_collections():
+            client.delete_collection(collection.name)
         vectorstore = Chroma.from_documents(
             documents=chunks,
             embedding=embeddings,

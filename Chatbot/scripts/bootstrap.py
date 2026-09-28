@@ -115,42 +115,96 @@ def prepare_structured(check_only: bool) -> None:
                f"schema ready ({rows} rows)" if rows >= 0 else "missing; run without --check")
 
 
-def prepare_retrieval(check_only: bool) -> None:
-    from src.vectorstore import BASE_CHROMA_DIR, ENHANCED_CHROMA_DIR, PINECONE_API_KEY
+def indexed_sources(path: Path) -> set[str]:
+    if not path.is_dir():
+        return set()
+    import chromadb
+
+    client = chromadb.PersistentClient(path=str(path))
+    sources: set[str] = set()
+    for c in client.list_collections():
+        metas = client.get_collection(c.name).get(include=["metadatas"])["metadatas"]
+        sources.update(str((m or {}).get("source", "")) for m in metas)
+    return sources
+
+
+def corpus_sources() -> set[str]:
+    """Project-relative paths the governed ingester would index (see src/enhanced_ingest.py)."""
+    from src.enhanced_ingest import KNOWLEDGE_DIR, RAW_DOCS_DIR
+
+    found = set()
+    for base in (Path(RAW_DOCS_DIR), Path(KNOWLEDGE_DIR)):
+        for f in base.rglob("*") if base.is_dir() else ():
+            if f.suffix in (".txt", ".pdf"):
+                found.add(f.resolve().relative_to(PROJECT_ROOT).as_posix())
+    return found
+
+
+def prepare_retrieval(check_only: bool, reindex: bool) -> None:
+    from src.vectorstore import ENHANCED_CHROMA_DIR, PINECONE_API_KEY
 
     if PINECONE_API_KEY.strip():
         report("OK", "retrieval index", "Pinecone configured (not probed; see /health/ready)")
         return
-    count = max(chroma_count(ENHANCED_CHROMA_DIR), chroma_count(BASE_CHROMA_DIR))
-    if count <= 0 and not check_only:
-        print("Building local Chroma index from raw/docs (first run downloads the embedding model)...")
+    expected = corpus_sources()
+    current = indexed_sources(ENHANCED_CHROMA_DIR)
+    if (reindex or current != expected) and not check_only:
+        print(f"Rebuilding local Chroma index from {len(expected)} corpus files "
+              "(first run downloads the embedding model)...")
         from src.enhanced_ingest import main as ingest
 
         ingest()
-        count = chroma_count(ENHANCED_CHROMA_DIR)
-    report("OK" if count > 0 else "FAIL", "retrieval index",
-           f"local Chroma, {count} chunks" if count > 0 else "empty; run without --check")
+        current = indexed_sources(ENHANCED_CHROMA_DIR)
+    count = chroma_count(ENHANCED_CHROMA_DIR)
+    if count > 0 and current == expected:
+        report("OK", "retrieval index", f"local Chroma, {count} chunks from {len(expected)} corpus files")
+    else:
+        report("FAIL", "retrieval index",
+               "empty or out of date with raw/docs; run: python scripts/bootstrap.py --reindex")
 
 
-def check_optional() -> None:
+def ollama_models(base_url: str) -> set[str] | None:
+    import requests
+
+    try:
+        tags = requests.get(f"{base_url}/api/tags", timeout=5).json().get("models", [])
+        return {m.get("name", "") for m in tags}
+    except Exception:
+        return None
+
+
+def prepare_ollama(check_only: bool) -> None:
+    """Pull the chat model if missing, then load it so the first demo answer is fast."""
+    import subprocess
+
     import requests
     from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL
     from src.vision import OLLAMA_VISION_MODEL
 
-    try:
-        tags = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5).json().get("models", [])
-        names = {m.get("name", "") for m in tags}
-    except Exception:
-        names = None
+    names = ollama_models(OLLAMA_BASE_URL)
     if names is None:
         report("WARN", "ollama", f"unreachable at {OLLAMA_BASE_URL}; chat answers degrade to "
                "deterministic/limited responses. Install Ollama and start it.")
-    else:
-        for purpose, model in (("chat model", OLLAMA_MODEL), ("vision model", OLLAMA_VISION_MODEL)):
-            present = model in names or f"{model}:latest" in names
-            report("OK" if present else "WARN", f"ollama {purpose}",
-                   model if present else f"{model} not pulled; run: ollama pull {model}")
+        return
+    present = lambda model: model in names or f"{model}:latest" in names  # noqa: E731
+    if not check_only and not present(OLLAMA_MODEL) and shutil.which("ollama"):
+        print(f"Pulling {OLLAMA_MODEL} (about 2 GB)...")
+        subprocess.run(["ollama", "pull", OLLAMA_MODEL], check=False)
+        names = ollama_models(OLLAMA_BASE_URL) or set()
+    for purpose, model in (("chat model", OLLAMA_MODEL), ("vision model", OLLAMA_VISION_MODEL)):
+        report("OK" if present(model) else "WARN", f"ollama {purpose}",
+               model if present(model) else f"{model} not pulled; run: ollama pull {model}")
+    if not check_only and present(OLLAMA_MODEL):
+        try:
+            requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
+                "model": OLLAMA_MODEL, "prompt": "ok", "stream": False,
+                "keep_alive": "60m", "options": {"num_predict": 1}})
+            report("OK", "ollama warm-up", f"{OLLAMA_MODEL} loaded (kept for 60 min)")
+        except Exception:
+            report("WARN", "ollama warm-up", "model did not load; first answer may be slow")
 
+
+def check_optional() -> None:
     from src.auth import is_staff_configured
 
     report("OK" if is_staff_configured() else "WARN", "staff users",
@@ -168,13 +222,15 @@ def check_optional() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="read-only preflight; change nothing")
+    parser.add_argument("--reindex", action="store_true", help="rebuild the local Chroma index from raw/docs")
     args = parser.parse_args()
 
     print(f"ARSHA bootstrap ({'preflight only' if args.check else 'prepare + preflight'}) in {PROJECT_ROOT}")
     check_python()
     if check_modules():
         prepare_structured(args.check)
-        prepare_retrieval(args.check)
+        prepare_retrieval(args.check, args.reindex)
+        prepare_ollama(args.check)
         check_optional()
 
     if failures:

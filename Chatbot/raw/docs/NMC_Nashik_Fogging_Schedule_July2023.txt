@@ -1,0 +1,204 @@
+# धुर फवारणी मासिक शेडयुल्ड जुलै २०२३ (Monthly fogging schedule, July 2023) - Nashik Municipal Corporation
+Source: Nashik Municipal Corporation (NMC). The schedule was prepared for NMC by a contracted firm ("सेवार्थ नाशिक महानगरपालिका, नाशिक"; the firm's name does not extract reliably from the PDF)
+URL: https://nmc.gov.in/assets/admin/upload/download/%E0%A4%A7%E0%A5%81%E0%A4%B0_%E0%A4%AB%E0%A4%B5%E0%A4%BE%E0%A4%B0%E0%A4%A3%E0%A5%80_%E0%A4%AE%E0%A4%BE%E0%A4%B8%E0%A4%BF%E0%A4%95_%E0%A4%B6%E0%A5%87%E0%A4%A1%E0%A4%AF%E0%A5%81%E0%A4%B2%E0%A5%8D%E0%A4%A1_%E0%A4%9C%E0%A5%81%E0%A4%B2%E0%A5%88_%E0%A5%A8%E0%A5%A6%E0%A5%A8%E0%A5%A9_.pdf
+Published/updated: posted on the NMC news page (https://nmc.gov.in/home/news) with "Posted Date: 30-06-2023"; PDF metadata creation date 2023-06-30
+Retrieved: 2026-09-28
+Licence: NMC Website Policy (https://nmc.gov.in/home/getfrontpage/237): content is owned by Nashik Municipal Corporation; the source must be acknowledged as "Nashik Municipal Corporation"; not for commercial use.
+Scope note: A PLANNED vehicle-mounted fogging (धूर फवारणी) timetable for July 2023 only, by division and prabhag (electoral ward) number, under the 2017 31-prabhag structure. It is NOT a hotspot list, NOT case data and NOT a record of fogging actually done. It must not be presented as current (2026) operations. Locality names inside each prabhag are omitted because the PDF's Devanagari text extracts garbled. The Nashik West division pages (PDF pages 16-17) have no extractable text.
+
+## Document header (as printed on each division page)
+- Title line: "वाहनाद्वारे धुर फवारणी मासिक शेडयुल्ड / नियोजित" (vehicle-mounted fogging monthly schedule / planned)
+- Month: जुलै - २०२३ (July 2023)
+- Time: सायं ०५.०० ते रात्री ०९.०० (5.00 pm to 9.00 pm)
+- Columns: serial no., date, day, prabhag (ward) number, planned fogging area (four sub-areas labelled अ/ब/क/ड), remarks
+- Every Sunday is marked "रविवार सुट्टी" (Sunday holiday)
+
+## Note printed at the end of each division's schedule
+Marathi, reconstructed from the garbled PDF text: "टीप : सदर नियोजित धूरफवारणीच्या दिवशी मा. प्रशासन तसेच पदाधिकारी यांच्या सूचना/तक्रारीनुसार अंशतः बदल केला जाईल."
+English translation (unofficial, by ARSHA maintainers): "Note: the schedule may be partly changed on the planned fogging day according to instructions or complaints from the administration and office-bearers."
+
+## Division-to-prabhag mapping implied by this schedule
+This mapping is derived only from which prabhag numbers appear under each division heading in this July 2023 document:
+- Panchavati: prabhags 1, 2, 3, 4, 5, 6
+- Satpur: prabhags 8, 9, 10, 11, 26
+- Nashik East: prabhags 14, 15, 16, 23, 30
+- Nashik Road: prabhags 17, 18, 19, 20, 21, 22
+- New Nashik (CIDCO): prabhags 24, 25, 27, 28, 29, 31
+- Nashik West: not extractable (scanned pages). Prabhags 7, 12 and 13 appear under no other division; this document does NOT confirm them as Nashik West.
+Caution: NMC adopted a new prabhag delimitation for the 2025-26 general election (https://nmc.gov.in/home/getfrontpage/244/204/M), so these 2017-structure numbers may not match current prabhag boundaries.
+
+## Daily schedule by division (dates and prabhag numbers exactly as extracted)
+### Division: Panchavati (पंचवटी) (PDF pages 1-3)
+| Date | Prabhag (ward) no. scheduled |
+| 01.07.2023 | 6 |
+| 02.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 03.07.2023 | 6 |
+| 04.07.2023 | 1 |
+| 05.07.2023 | 1 |
+| 06.07.2023 | 1 |
+| 07.07.2023 | 1 |
+| 08.07.2023 | 2 |
+| 09.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 10.07.2023 | 2 |
+| 11.07.2023 | 2 |
+| 12.07.2023 | 2 |
+| 13.07.2023 | 3 |
+| 14.07.2023 | 3 |
+| 15.07.2023 | 3 |
+| 16.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 17.07.2023 | 3 |
+| 18.07.2023 | 4 |
+| 19.07.2023 | 4 |
+| 20.07.2023 | 4 |
+| 21.07.2023 | 4 |
+| 22.07.2023 | 5 |
+| 23.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 24.07.2023 | 5 |
+| 25.07.2023 | 5 |
+| 26.07.2023 | 5 |
+| 27.07.2023 | 6 |
+| 28.07.2023 | 6 |
+| 29.07.2023 | 6 |
+| 30.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 31.07.2023 | 6 |
+Prabhags covered in this division's July 2023 schedule: 1, 2, 3, 4, 5, 6
+
+### Division: Nashik Road (नाशिक रोड) (PDF pages 4-6)
+| Date | Prabhag (ward) no. scheduled |
+| 01.07.2023 | 17 |
+| 02.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 03.07.2023 | 17 |
+| 04.07.2023 | 17 |
+| 05.07.2023 | 17 |
+| 06.07.2023 | 18 |
+| 07.07.2023 | 18 |
+| 08.07.2023 | 18 |
+| 09.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 10.07.2023 | 18 |
+| 11.07.2023 | 19 |
+| 12.07.2023 | 19 |
+| 13.07.2023 | 19 |
+| 14.07.2023 | 19 |
+| 15.07.2023 | 20 |
+| 16.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 17.07.2023 | 20 |
+| 18.07.2023 | 20 |
+| 19.07.2023 | 20 |
+| 20.07.2023 | 21 |
+| 21.07.2023 | 21 |
+| 22.07.2023 | 21 |
+| 23.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 24.07.2023 | 21 |
+| 25.07.2023 | 22 |
+| 26.07.2023 | 22 |
+| 27.07.2023 | 22 |
+| 28.07.2023 | 22 |
+| 29.07.2023 | 17 |
+| 30.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 31.07.2023 | 17 |
+Prabhags covered in this division's July 2023 schedule: 17, 18, 19, 20, 21, 22
+
+### Division: New Nashik / CIDCO (नवीन नाशिक (सिडको)) (PDF pages 7-9)
+| Date | Prabhag (ward) no. scheduled |
+| 01.07.2023 | 31 |
+| 02.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 03.07.2023 | 31 |
+| 04.07.2023 | 24 |
+| 05.07.2023 | 24 |
+| 06.07.2023 | 25 |
+| 07.07.2023 | 25 |
+| 08.07.2023 | 27 |
+| 09.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 10.07.2023 | 27 |
+| 11.07.2023 | 28 |
+| 12.07.2023 | 28 |
+| 13.07.2023 | 29 |
+| 14.07.2023 | 29 |
+| 15.07.2023 | 31 |
+| 16.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 17.07.2023 | 31 |
+| 18.07.2023 | 24 |
+| 19.07.2023 | 24 |
+| 20.07.2023 | 25 |
+| 21.07.2023 | 25 |
+| 22.07.2023 | 27 |
+| 23.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 24.07.2023 | 27 |
+| 25.07.2023 | 28 |
+| 26.07.2023 | 28 |
+| 27.07.2023 | 29 |
+| 28.07.2023 | 29 |
+| 29.07.2023 | 31 |
+| 30.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 31.07.2023 | 31 |
+Prabhags covered in this division's July 2023 schedule: 24, 25, 27, 28, 29, 31
+
+### Division: Satpur (सातपूर) (PDF pages 10-12)
+| Date | Prabhag (ward) no. scheduled |
+| 01.07.2023 | 10 |
+| 02.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 03.07.2023 | 9 |
+| 04.07.2023 | 8 |
+| 05.07.2023 | 26 |
+| 06.07.2023 | 11 |
+| 07.07.2023 | 10 |
+| 08.07.2023 | 9 |
+| 09.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 10.07.2023 | 8 |
+| 11.07.2023 | 26 |
+| 12.07.2023 | 11 |
+| 13.07.2023 | 10 |
+| 14.07.2023 | 9 |
+| 15.07.2023 | 8 |
+| 16.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 17.07.2023 | 26 |
+| 18.07.2023 | 11 |
+| 19.07.2023 | 10 |
+| 20.07.2023 | 9 |
+| 21.07.2023 | 8 |
+| 22.07.2023 | 26 |
+| 23.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 24.07.2023 | 11 |
+| 25.07.2023 | 10 |
+| 26.07.2023 | 9 |
+| 27.07.2023 | 8 |
+| 28.07.2023 | 26 |
+| 29.07.2023 | 11 |
+| 30.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 31.07.2023 | 10 |
+Prabhags covered in this division's July 2023 schedule: 8, 9, 10, 11, 26
+
+### Division: Nashik East (नाशिक पूर्व) (PDF pages 13-15)
+| Date | Prabhag (ward) no. scheduled |
+| 01.07.2023 | 16 |
+| 02.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 03.07.2023 | 16 |
+| 04.07.2023 | 23 |
+| 05.07.2023 | 23 |
+| 06.07.2023 | 30 |
+| 07.07.2023 | 30 |
+| 08.07.2023 | 14 |
+| 09.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 10.07.2023 | 14 |
+| 11.07.2023 | 15 |
+| 12.07.2023 | 15 |
+| 13.07.2023 | 16 |
+| 14.07.2023 | 16 |
+| 15.07.2023 | 23 |
+| 16.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 17.07.2023 | 23 |
+| 18.07.2023 | 30 |
+| 19.07.2023 | 30 |
+| 20.07.2023 | 14 |
+| 21.07.2023 | 14 |
+| 22.07.2023 | 15 |
+| 23.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 24.07.2023 | 15 |
+| 25.07.2023 | 16 |
+| 26.07.2023 | 16 |
+| 27.07.2023 | 23 |
+| 28.07.2023 | 23 |
+| 29.07.2023 | 30 |
+| 30.07.2023 | none (Sunday holiday / रविवार सुट्टी) |
+| 31.07.2023 | 30 |
+Prabhags covered in this division's July 2023 schedule: 14, 15, 16, 23, 30

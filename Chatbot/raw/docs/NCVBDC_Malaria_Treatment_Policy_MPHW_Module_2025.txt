@@ -1,0 +1,67 @@
+# Malaria Training Module for MPHW 2025 (treatment and transmission sections)
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/Doc/Malaria-Training-Module-MPHW-2025.pdf
+Published/updated: 2025
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## Introduction
+Malaria is an acute febrile infectious disease caused by a Plasmodium parasite and transmitted by female anopheles mosquito vector. There are five species of malaria parasite of which Plasmodium falciparum and P.vivax are most common in India. Malaria is a global public health problem. It affects all population groups, regardless of gender or age, although children and pregnant women are at higher risk. Around 80% of malaria is reported from the eastern and central part of the country having forest, hilly and tribal areas. These states include Odisha, Chhattisgarh, Jharkhand, Madhya Pradesh, Maharashtra and some north-eastern states like Tripura, Meghalaya and Mizoram and the International Cross Border districts. In 1947, there were estimated 7.5 crore cases of malaria and 8 lakh deaths. In 1953, National Malaria Control Programme was launched with focus on three key activities i.e., Insecticidal residual spray (IRS) with DDT; monitoring and surveillance of cases; and treatment of patients. By 1965, the malaria cases sharply declined to only one lakh with zero deaths. In 1976, there was a resurgence of malaria with 64.6 lakh cases. Thereafter several modifications were made in operational plan of malaria control, resulting into reduction in cases to 20 lakhs by 1984. From 2005 onwards, with the introduction of several new tools of intervention, the cases have come down gradually. In 2015, there were 11.3 lakh cases and 384 deaths due to malaria in the country.
+Encouraged by the success of malaria control, the focus was shifted from control to sustained malaria elimination. In 2016, a National Framework for Malaria Elimination (NFME), (2016 -2030) was launched in the country.
+In 2023, there were 227,564 cases and 83 deaths due to malaria were reported in the country. Support by MPHW/ASHA has greatly contributed to success of malaria programme in India and their continued momentum will go a long way to achieve malaria elimination goal. The National Vector Borne Disease Contr ol Programme (NVBDCP) targets to achieve zero indigenous malaria cases in the country by year 2027 and targets certification of malaria elimination by year 2030. With the strengthened intervention measures, malaria burden has reduced significantly even in hard core malarious areas. However, MPHW/ASHA are expected to maintain surveillance and control measures for malaria till such time the malaria is eliminated from the country. MPHW/ASHA working in even low malarious areas will have to continue effective surveillance and control measures till the malaria incidence reaches to zero in their areas. Similarly, MPHW/ASHA working in areas with zero malaria cases will have to maintain effective surveillance and regularly report even “ZERO” malaria cases till such time malaria is certified to be eliminated from the country.
+
+## Malaria transmission
+- When a female anopheles mosquito bites a person suffering from malaria, the parasite enters the body of the mosquito where it multiplies. This mosquito becomes capable of further spread of disease to healthy persons after 10-14 days.
+- When this infected female mosquito bites a healthy person, the parasites enter the blood, and the healthy person may develop malaria in 9-30 days.
+- In patients who have suffered from P.vivax infection, sometimes relapse (repeated disease episodes), without even mosquito bite, as the parasites may remain hidden in the liver of the infected person.
+- Rarely, malaria can also be trans mitted by blood transfusion or from infected mother to infant before or during delivery.
+
+## Summary of treatment (Table 1)
+The treatment for P.vivax and P.falciparum is different. For vivax, chloroquine for 3 days and primaquine for 14 days is given.
+Summary of treatment for P. vivax, P. falciparum or mixed infection (Result | Treatment):
+Negative | No anti-malarial treatment
+Positive for P.vivax | Chloroquine 3 Days + Primaquine 14 Days
+Positive for P.falciparum | In North-eastern states: Treat with age specific ACT-AL for 3 days + Primaquine single dose 2nd day. In other states: Treat with ACT-SP for 3 days + Primaquine single dose on 2nd day
+Positive for mixed infection | In North-eastern states: Treat with Age specific ACT-AL for 3 days + Primaquine* 0.25mg per kg body weight daily for 14 days. In other states: ACT-SP 3 days + Primaquine* 0.25mg per kg body weight daily for 14 days
+*Primaquine is not given to infants (<1 year), pregnant and lactating women.
+
+## Treatment cautions
+- SP is not to be prescribed for children <5 months of age and should be treated with alternate ACT.
+- ACT is not to be given to pregnant women in first trimester (first 3 months) of pregnancy.
+- Dose of Primaquine for P. falciparum is same whether ACT- AL or ACT-SP is used.
+- Primaquine NOT TO BE GIVEN in known G6PD deficient individuals, pregnant women, infants, and lactating women.
+The antimalarials for treatment of P. falciparum are Artesunate, Sulphadoxine Pyrimethamine, Primaquine and Lumefantrine. The treatment of P.falciparum malaria in north-eastern states is different than other states.
+
+## Special groups, severe malaria and pre-referral care
+- In children, if the temperature is high due to any cause, convulsions, repeated vomiting and dehydration are common. If RDT is positive for malaria and child can take the medicine orally, give first dose of antimalarial drug and refer to higher facility for further management.
+- In pregnancy, malaria due to any species can cause serious disease, such patients should be referred to nearest health facility. These high-risk groups should be referred to higher facility, after performing RDT and taking blood smear.
+3.4 How to identify severe malaria
+Patient with any of the following danger signs can be a case of severe malaria. In such cases, arrangement to take patient to nearest health facility should be done.
+- Continuous vomiting and inability to take medication orally
+- Inability to sit or stand
+- Not able to drink or breastfeed
+- Breathing difficulty
+- Dehydration - dry skin and sunken eyes
+- Confusion, drowsiness, or convulsions
+- Bleeding
+- Jaundice (yellowness of eyes, dark coloured urine)
+- Hypothermia (decrease in body temperature)
+- No relief of symptoms within 48 - 72 hours of initial treatment 3.5 Pre-Referral Supportive Care All attempts should be made to transfer patient immediately. However, immediate supportive care while awaiting transfer can be lifesaving.
+- Treat fever with paracetamol as per dosage chart given below.
+- In case of diarrhoea or dehydration, give ORS and ask caretaker of the patient to increase intake of clean water/ fluids by patient.
+- Give instructions for tap water sponging and fanning in case of high fever.
+Dosage Chart for Paracetamol tablets (500mg) Less than 1 year ¼ 1-4 years ½ 5-8 years ¾ 9-14 years 1 15 years or more 1 or 2
+
+## Follow up and instructions to patients
+- In case of P.vivax malaria, treatment with Primaquine is given for 14 days.
+- ASHA/MPHW should visit the patient each day to ensure that patient takes the medicine by pill count and monitor safety.
+- ASHA/MPHW should collect empty strips of medicine.
+- In case patient reports passing dark coloured urine or blue coloration of lips, the Primaquine treatment should be stopped and patient should be referred.
+3.7 Instructions to patients
+- Once a suspected case is diagnosed positive by RDT or blood slide, the first dose of medicines should be given under observation by the health worker.
+- Give medicines preferably after food.
+- Hand over the remaining strip to the patient/caretaker with instructions.
+- Observe the patient for 30 min. If patient vomits within this period, repeat the first dose.
+- If the patient vomits again, refer the patient immediately to the nearest health facility.
+- Complete the full treatment. Incomplete treatment will lead to recurrence of malaria or complications.
+- Contact the health worker or the nearest sub-center/health facility, in case of no improvement after 48-72 hours of treatment or in case of danger signs/condition worsens at any time.

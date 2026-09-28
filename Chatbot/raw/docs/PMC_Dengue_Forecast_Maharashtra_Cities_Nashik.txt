@@ -1,0 +1,40 @@
+# Forecasting Dengue Hotspots Associated With Variation in Meteorological Parameters Using Regression and Time Series Models
+Source: Patil S, Pandya S (Symbiosis Institute of Technology, Symbiosis International (Deemed University), Pune). Frontiers in Public Health 2021;9:798034. doi:10.3389/fpubh.2021.798034. PMCID: PMC8661059, PMID: 34900929
+URL: https://pmc.ncbi.nlm.nih.gov/articles/PMC8661059/ (full text also retrieved as XML from https://www.ebi.ac.uk/europepmc/webservices/rest/PMC8661059/fullTextXML)
+Published/updated: 26 November 2021 (epub)
+Retrieved: 2026-09-28
+Licence: Creative Commons Attribution License (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/ ("This is an open-access article distributed under the terms of the Creative Commons Attribution License (CC BY)"). Copyright © 2021 Patil and Pandya.
+Scope note: Peer-reviewed modelling study of monthly dengue incidence against climate in nine Maharashtra cities, including Nashik, using NVBDCP monthly data for 2009-2019. It is city-level only: NO ward-level data, NO entomological or larval data, and NO vector-control variables. The Nashik model fit is weak (best R² 0.524), so it is not an operational forecast for Nashik. This extract keeps only the study design and the Nashik-relevant findings, quoted or closely paraphrased.
+
+## Abstract (verbatim)
+For forecasting the spread of dengue, monitoring climate change and its effects specific to the disease is necessary. Dengue is one of the most rapidly spreading vector-borne infectious diseases. This paper proposes a forecasting model for predicting dengue incidences considering climatic variability across nine cities of Maharashtra state of India over 10 years. The work involves the collection of five climatic factors such as mean minimum temperature, mean maximum temperature, relative humidity, rainfall, and mean wind speed for 10 years. Monthly incidences of dengue for the same locations are also collected. Different regression models such as random forest regression, decision trees regression, support vector regress, multiple linear regression, elastic net regression, and polynomial regression are used. Time-series forecasting models such as holt's forecasting, autoregressive, Moving average, ARIMA, SARIMA, and Facebook prophet are implemented and compared to forecast the dengue outbreak accurately. The research shows that humidity and mean maximum temperature are the major climate factors and exhibit strong positive and negative correlation, respectively, with dengue incidences for all locations of Maharashtra state. Mean minimum temperature and rainfall are moderately positively correlated with dengue incidences. Mean wind speed is a less significant factor and is weakly negatively correlated with dengue incidences. Root mean square error (RMSE), mean absolute error (MAE), and R square error (R2) evaluation metrics are used to compare the performance of the prediction model. Random Forest Regression is the best-fit regression model for five out of nine cities, while Support Vector Regression is for two cities. Facebook Prophet Model is the best fit time series forecasting model for six out of nine cities. Based on the prediction, Mumbai, Thane, Nashik, and Pune are the high-risk regions, especially in August, September, and October. The findings exhibit an effective early warning system that would predict the outbreak of other infectious diseases. It will help the relevant authorities to take accurate preventive measures.
+
+## Data sources (as described in the article)
+- Cities studied: Mumbai, Thane, Ratnagiri, Pune, Solapur, Satara, Nashik, Nagpur and Amaravati, chosen "based on the intensity of the disease and varied climatic conditions".
+- Climate data: monthly data from the India Meteorological Department (IMD) for 2009 to 2019: monthly mean maximum temperature (MMAX), monthly mean minimum temperature (MMIN), total monthly rainfall (TMRF), relative humidity (RH) and mean wind speed (MWS).
+- Health data: "The monthly dengue disease incidence data is collected from the National Vector Borne Disease Control Program (NVBDCP) for targeted cities of Maharashtra state ... for 10 years from 2009 to 2019. The data collected is in excel format, having inconsistent and missing values."
+- The article's city table lists Nashik (Nashik region) with population "14.86" (lakhs) and weather conditions "Mild tropical climate".
+
+## Nashik-specific results
+- Feature engineering (Table 2, dropped variables): for Nashik, MMIN (monthly mean minimum temperature) was dropped as a redundant or low-relevance variable.
+- Table 7, performance metrics for Nashik:
+| Regression model | RMSE | MAE | R² |
+| Random forest | 24.16 | 18.88 | 0.21 |
+| Decision tree | 44.55 | 29.5 | −1.68 |
+| Support vector | 33.36 | 21.18 | −0.5 |
+| Multiple linear | 31.32 | 24.07 | −0.32 |
+| ElasticNet | 30.2 | 22.94 | −0.23 |
+| Polynomial | 73.39 | 50.83 | −6.27 |
+| Time-series model | RMSE | MAE | R² |
+| Holt's forecasting | 19.99 | 17.69 | −3.63 |
+| AR | 11.95 | 10.59 | −0.66 |
+| MA | 15.36 | 13.33 | −1.73 |
+| ARIMA | 11.72 | 10.28 | −0.59 |
+| SARIMA | 12.17 | 7.86 | −0.72 |
+| Facebook prophet | 23.27 | 16.19 | 0.524 |
+- Text: "Random forest demonstrates the best performance for metrics RMSE (24.16), MAE (18.88), and R2 (0.21) for Nashik city." Random Forest Regression was the best-fit regression model for Nagpur, Nashik, Pune, Ratnagiri and Satara.
+- Results text: "Mumbai is the most affected city, with monthly average dengue cases going up to more than 80, while Amravati is the least affected location of Maharashtra. Other cities are ranged between 5 and 35 cases. Also, Thane, Nashik, and Pune are the cities at high risk, especially in August, September, and October."
+- Consistency note: the article's Conclusion section names "Mumbai, Thane, and Pune" as hot spots "especially from July to October" and does not name Nashik, whereas the Abstract and Results name Nashik among the high-risk cities for August to October.
+
+## Limitations (verbatim from the article)
+The study only considers climate factors. Non-climatic factors such as the demography, immunity within the population, society's socio-economic structure, availability of affordable public health facilities, and other environmental modifications initiatives are not considered for the study. Also, there is scope to add additional time-variant factors such as changes in mosquito density, population movements and habits, and vector control measures. The study is limited to a few cities of Maharashtra state of India to analyze monthly climate and dengue incidence data due to the unavailability of weekly or daily reports that could have helped better predictions.

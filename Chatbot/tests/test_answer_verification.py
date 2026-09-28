@@ -260,3 +260,16 @@ def test_auth_denial_never_invokes_answer_verifier_or_handler():
     assert result.success is False
     verifier.assert_not_called()
     handler.execute.assert_not_called()
+
+
+def test_echoed_chunk_header_numbers_do_not_reject_a_grounded_answer():
+    """Regression: "Chunk ID: 118" echoed by the model is metadata, not a claim.
+    Rejecting it sent correct grounded answers to an ungrounded model fallback."""
+    from langchain_core.documents import Document
+    from src.answer_verification import verify_grounded_answer
+
+    docs = [Document(page_content="A BI exceeding 20 indicates imminent epidemic risk per 100 houses.")]
+    echoed = "A BI exceeding 20 indicates risk.\n\n[Chunk 3] | Source: x.txt | Chunk ID: 118 | Page: 1"
+    assert verify_grounded_answer(echoed, docs)
+    assert verify_grounded_answer("[Chunk 1] | Chunk ID: 47 | Page: 1\nBI above 20 per 100 houses.", docs)
+    assert not verify_grounded_answer("A BI exceeding 35 indicates risk.", docs)

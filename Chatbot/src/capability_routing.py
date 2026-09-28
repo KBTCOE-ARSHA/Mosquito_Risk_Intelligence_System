@@ -253,6 +253,43 @@ def is_out_of_coverage_region(*texts: Any) -> bool:
     )
 
 
+# Questions answered by the governed public corpus (published NMC/NCVBDC/WHO/CDC
+# text), not by the synthetic Nashik demo database. RAG still verifies every
+# number against retrieved evidence and never falls back to model memory for them.
+PUBLISHED_SOURCE_SIGNALS = (
+    "environmental status report", "status report", "esr", "ncvbdc", "nvbdcp",
+    "fact sheet", "who say", "cdc", "published", "publish", "publishes",
+    "according to the", "according to nmc",
+)
+PUBLIC_ADVICE_SIGNALS = (
+    "advice", "advise", "tips", "recommendations", "helpline", "helplines",
+    "malaria department", "health department", "nmc do", "corporation do", "does nmc",
+    "dry day", "anti-larval", "anti larval",
+)
+_PUBLISHED_STATISTIC_SIGNALS = ("case", "cases", "death", "deaths", "incidence", "situation")
+_RECORD_SCOPE_SIGNALS = ("hotspot", "hotspots", "ward", "wards", "near me", "nearby", "location")
+
+
+def is_published_source_request(text: Any) -> bool:
+    """True when the governed public corpus, not the synthetic DB, should answer."""
+    if not isinstance(text, str) or not text:
+        return False
+    lowered = text.lower()
+    if re.search(r"\b(?:ward|zone|prabhag)\s*\d+", lowered):
+        return False
+    if _matches_signal(lowered, PUBLISHED_SOURCE_SIGNALS):
+        return True
+    # Advice plus a surveillance lookup ("... and the Breteau index in CIDCO") stays hybrid.
+    if _matches_signal(lowered, PUBLIC_ADVICE_SIGNALS) and not is_official_data_request(lowered):
+        return True
+    # The demo DB holds Nashik only; published state/national statistics live in documents.
+    return (
+        is_out_of_coverage_region(lowered)
+        and _matches_signal(lowered, _PUBLISHED_STATISTIC_SIGNALS)
+        and not _matches_signal(lowered, _RECORD_SCOPE_SIGNALS)
+    )
+
+
 def can_structured_general_fallback(query: Any) -> bool:
     """Whether a structured request the data cannot answer may get general information.
 
@@ -400,6 +437,9 @@ class CapabilityRouter:
             "larva", "larvae", "pupae", "breeding", "vector control",
             "public health", "health", "disease", "symptom", "symptoms",
             "fogging", "larvicide", "insecticide", "temephos", "bti",
+            "source reduction", "stagnant water", "standing water",
+            "repellent", "repellents", "bed net", "bed nets", "vector-borne",
+            "vector borne",
             "prevention measure", "prevention measures", "breteau index",
             "house index", "container index", "pupal index",
             "guideline", "guidelines", "protocol", "manual", "document",
@@ -520,6 +560,17 @@ class CapabilityRouter:
                 intent=Intent.OPERATIONAL_ACTION,
                 confidence=0.8,
                 reason="Matched operational / staff keywords"
+            )
+
+        # 5b. Published-source, public-advice and out-of-coverage statistics
+        # questions are answered from the governed public corpus (never from
+        # model memory, never from the synthetic Nashik demo database).
+        if is_published_source_request(query_lower):
+            return RoutingDecision(
+                capability=Capability.RAG,
+                intent=Intent.KNOWLEDGE_QUESTION,
+                confidence=0.9,
+                reason="Published-source or public-advice question; answer from governed documents",
             )
 
         # 6. Official surveillance-data requests (location / proximity / listing).
