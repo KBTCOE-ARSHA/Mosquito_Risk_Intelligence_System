@@ -144,9 +144,17 @@ def test_spoofed_mime_and_malformed_image_are_rejected(client):
         data={"user_query": "photo"},
         files={"photo": ("hotspot.jpg", b"not-an-image", "image/jpeg")},
     )
+    corrupt_crc = bytearray(image_bytes("PNG"))
+    corrupt_crc[corrupt_crc.index(b"IDAT") + 4] ^= 0x01
+    corrupt_png = client.post(
+        "/reports",
+        data={"user_query": "photo"},
+        files={"photo": ("hotspot.png", bytes(corrupt_crc), "image/png")},
+    )
 
     assert spoofed.status_code == 422
     assert malformed.status_code == 422
+    assert corrupt_png.status_code == 422
 
 
 def test_oversized_and_dangerous_filename_uploads_are_rejected(client):

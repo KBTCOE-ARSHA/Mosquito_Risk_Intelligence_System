@@ -431,8 +431,8 @@ Remaining stabilization order:
 4. [x] **Snapshot operational-hotspot jurisdiction/provenance — COMPLETED**
 5. [x] **Operational GIS frontend improvement — COMPLETED**
 6. [x] **Chatbot UI/UX client polish — ChatGPT/Codex-style black interface + ARSHA branding — COMPLETED**
-7. [ ] **Automated Playwright critical E2E** ← CURRENT
-8. [ ] **Final security/leakage regression pass**
+7. [x] **Automated Playwright critical E2E — COMPLETED**
+8. [ ] **Final security/leakage regression pass after the new changes** ← CURRENT
 9. [ ] **Reproducible bootstrap**
 10. [ ] **Final evaluation**
 11. [ ] **Documentation reconciliation**
@@ -454,7 +454,23 @@ Jurisdiction snapshot verification (2026-09-27):
   full offline suite 1,283 passed, 1 skipped (live Pinecone smoke excluded).
   The offline run disabled model downloads and preloaded PyTorch before pytest to
   avoid this host's native import crash. Compile/syntax and `git diff --check` passed.
-- Task 6 (chatbot UI/UX client polish and ARSHA branding) is complete; automated Playwright critical E2E is now CURRENT.
+- Task 6 (chatbot UI/UX client polish and ARSHA branding) is complete.
+
+Playwright critical E2E verification (2026-09-28):
+
+- Added three deterministic Chrome/Playwright scenarios for citizen chat and overlays,
+  image-plus-GPS report submission through the complete human workflow and authorized
+  operational GIS, logout cleanup, and mobile-width usability.
+- The production FastAPI app runs against per-run temporary reports/operations databases;
+  deterministic in-process answer and vision fixtures avoid Ollama, model downloads, and
+  external services without adding routes or bypassing authorization.
+- Two complete E2E runs passed (3/3 each). Focused report/auth/workflow/GIS regressions
+  passed (229), and the explicit offline full suite passed (1,298 passed, 2 skipped).
+- Browser validation exposed a malformed-PNG checksum path that returned 500; image
+  validation now converts Pillow `SyntaxError` to the established safe 422 response,
+  with focused regression coverage.
+- Task 7 is complete; final security/leakage regression pass after the new changes is now
+  the sole CURRENT task.
 
 Later/P1 items — separate from current stabilization blockers:
 

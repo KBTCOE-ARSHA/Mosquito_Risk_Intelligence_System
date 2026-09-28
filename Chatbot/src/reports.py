@@ -252,7 +252,14 @@ def validate_image_bytes(image_bytes: bytes, extension: str) -> str:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 detected_format = image.format
                 image.load()
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, UnidentifiedImageError, ValueError) as exc:
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        OSError,
+        SyntaxError,
+        UnidentifiedImageError,
+        ValueError,
+    ) as exc:
         raise ReportValidationError("Photo is not a valid supported image.") from exc
 
     expected_extension = ALLOWED_IMAGE_FORMATS.get(detected_format or "")
