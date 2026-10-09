@@ -105,7 +105,9 @@ test.describe.serial("ARSHA critical browser workflows", () => {
     const submissionPromise = citizenPage.waitForResponse(
       (response) => response.url().endsWith("/reports") && response.request().method() === "POST",
     );
-    await citizenPage.locator("#sendBtn").click();
+    await citizenPage.locator("#sidebarToggleBtn").click();
+    await citizenPage.getByRole("button", { name: "Report a breeding site", exact: true }).click();
+    await citizenPage.locator("#reportSubmitBtn").click();
     const submissionResponse = await submissionPromise;
     expect(submissionResponse.status()).toBe(200);
     const submittedReport = await submissionResponse.json();

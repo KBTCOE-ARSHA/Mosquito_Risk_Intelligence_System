@@ -224,3 +224,19 @@ def test_published_source_and_advice_questions_use_governed_rag(router, question
 ])
 def test_record_and_hybrid_lookups_keep_their_routes(router, question, expected):
     assert router.authorize_and_route(question, "citizen_ask").capability == expected
+
+
+def test_nmc_divisions_question_uses_governed_rag(router):
+    """Published NMC civic structure is document knowledge, not a surveillance lookup."""
+    assert router.authorize_and_route(
+        "What are the six divisions of Nashik Municipal Corporation?", "citizen_ask"
+    ).capability == Capability.RAG
+    assert router.authorize_and_route(
+        "How many dengue cases in each division of Nashik?", "citizen_ask"
+    ).capability == Capability.STRUCTURED_SQL
+
+
+def test_citizen_report_listing_is_refused_in_chat_for_every_boundary(router):
+    """Citizen reports are protected records reviewed in the staff dashboard only."""
+    for q in ("Show citizen reports from West Zone.", "list citizen reports in Satpur"):
+        assert router.authorize_and_route(q, "citizen_ask").capability == Capability.UNSUPPORTED

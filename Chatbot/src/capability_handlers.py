@@ -12,11 +12,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from src.access_policy import filter_authorized_documents
+from src.multilingual import retrieval_query
+from src.hotspot_provider import HotspotProvider, HotspotQuery, HotspotState, SQLiteHotspotProvider, query_hotspots
 from src.capability_contracts import (
     CapabilityHandler,
     CapabilityRequest,
@@ -56,7 +59,7 @@ class SystemInfoHandler(CapabilityHandler):
         elapsed_ms = (time.time() - start_time) * 1000.0
 
         formatted = self.system_response_generator.get_formatted_response(
-            request.raw_query, elapsed_ms=elapsed_ms
+            request.raw_query, elapsed_ms=elapsed_ms, language=request.language
         )
         formatted["metadata"]["request_id"] = request.request_id
         formatted["metadata"]["intent_ms"] = 0.0
@@ -243,6 +246,18 @@ class GeneralHandler(CapabilityHandler):
             llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
         )
         answer = llm_result["response"].strip()
+        from src.localized_answers import language_instruction, language_problem
+        generation_attempts = 1
+        retry_reason = language_problem(answer, request.language, request.raw_query)
+        if retry_reason and request.language in ("mr", "hi"):
+            retry = self.llm.generate(prompt + "\n" + language_instruction(request.language))
+            generation_attempts = 2
+            if retry.get("success") and retry.get("response"):
+                candidate = retry["response"].strip()
+                if not language_problem(candidate, request.language, request.raw_query):
+                    answer, llm_result = candidate, retry
+        if language_problem(answer, request.language, request.raw_query):
+            answer = get_error_answer("general", request.language)
         verification_result = VerificationResult.SELF_REVIEW_DISABLED
         if self.self_review_enabled:
             try:
@@ -282,6 +297,8 @@ class GeneralHandler(CapabilityHandler):
                 retrieval_performed=False,
                 language=request.language,
                 verification_result=verification_result.value,
+                generation_attempts=generation_attempts,
+                retry_reason=retry_reason if generation_attempts == 2 else None,
             ),
             query=request.raw_query,
         )
@@ -370,6 +387,63 @@ STRUCTURED_LIMITATION_REASONS = {
 }
 
 
+
+def _provider_limitation(handler, request, result, total_start, search_q):
+    """Shared deterministic limitation handling, before retrieval or inference."""
+    from dataclasses import replace
+    structured = request.capability is Capability.STRUCTURED_SQL
+    route = "structured" if structured else "hybrid"
+    outcomes = {
+        HotspotState.EMPTY: DataOutcome.NO_DATA,
+        HotspotState.UNSUPPORTED_SCOPE: DataOutcome.UNSUPPORTED_SCOPE,
+        HotspotState.INVALID_REQUEST: DataOutcome.INVALID_REQUEST,
+    }
+    if structured and result.state in outcomes:
+        limited = handler._data_limited_result(
+            request, outcomes[result.state], total_start, search_q, sql=result.sql,
+        )
+    else:
+        lang = request.language if request.language in ("en", "hi", "mr") else "en"
+        notices = {
+            HotspotState.STALE: {
+                "en": "The available hotspot data is out of date. I cannot describe current conditions from it.",
+                "hi": "उपलब्ध हॉटस्पॉट डेटा पुराना है। इससे वर्तमान स्थिति नहीं बताई जा सकती।",
+                "mr": "उपलब्ध हॉटस्पॉट माहिती जुनी आहे. त्यावरून सध्याची स्थिती सांगता येत नाही.",
+            },
+            HotspotState.UNAVAILABLE: {
+                "en": "The hotspot data provider is unavailable or not configured. Current hotspot information cannot be checked.",
+                "hi": "हॉटस्पॉट डेटा सेवा उपलब्ध या कॉन्फ़िगर नहीं है। वर्तमान जानकारी जाँची नहीं जा सकती।",
+                "mr": "हॉटस्पॉट माहिती सेवा उपलब्ध नाही किंवा जोडलेली नाही. सध्याची माहिती तपासता येत नाही.",
+            },
+            HotspotState.AUTH_DENIED: {
+                "en": "You are not authorized to access this data.",
+                "hi": "आपको इस डेटा तक पहुँचने की अनुमति नहीं है।",
+                "mr": "ही माहिती पाहण्याची परवानगी नाही.",
+            },
+        }
+        error = "db_error" if result.state in {HotspotState.ERROR, HotspotState.INVALID_REQUEST} else "provider_" + result.state.value
+        outcome = outcomes.get(result.state)
+        data_outcome = outcome.value if outcome else ("db_error" if result.state is HotspotState.ERROR else result.state.value)
+        response = UnifiedResponse.create_error(
+            error_type=error, query=request.raw_query,
+            metadata=ResponseMetadata(request_id=request.request_id, route=route,
+                language=lang, grounded=False, data_outcome=data_outcome,
+                total_ms=round((time.time() - total_start) * 1000, 2)),
+        ).to_dict()
+        if result.state in notices:
+            response["answer"] = notices[result.state][lang]
+        elif result.state in outcomes:
+            response["answer"] = STRUCTURED_LIMITATION_NOTICES[outcomes[result.state]][lang]
+        else:
+            from src.multilingual import get_error_answer
+            response["answer"] = get_error_answer("db_error", lang)
+        limited = CapabilityResult(success=False, capability=request.capability,
+            response_payload=response, error_type=error,
+            metadata={"data_outcome": data_outcome})
+    limited.response_payload["metadata"]["provider_state"] = result.state.value
+    return replace(limited, capability=request.capability)
+
+
 class StructuredSQLHandler(CapabilityHandler):
     """
     Handler for structured surveillance queries over SQLite hotspots.db.
@@ -384,8 +458,10 @@ class StructuredSQLHandler(CapabilityHandler):
         prompt_builder: Any,
         llm: Any,
         cost_tracker: Any,
+        hotspot_provider: Optional[HotspotProvider] = None,
     ) -> None:
         self.structured_engine = structured_engine
+        self.hotspot_provider = hotspot_provider if hotspot_provider is not None else SQLiteHotspotProvider(structured_engine)
         self.prompt_builder = prompt_builder
         self.llm = llm
         self.cost_tracker = cost_tracker
@@ -491,15 +567,11 @@ class StructuredSQLHandler(CapabilityHandler):
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import (
-            StructuredIntentError,
-            StructuredScopeError,
             _ensure_structured_facts,
             _format_structured_answer,
             _label_structured_answer,
             _prepare_structured_data_context,
             get_error_answer,
-            map_sql_intent,
-            validate_sql_intent,
             write_log,
         )
         from src.query_normalizer import normalize_query
@@ -514,89 +586,17 @@ class StructuredSQLHandler(CapabilityHandler):
         lang = request.language
         search_q = request.search_query or getattr(norm_obj, "normalized", "") or request.raw_query
 
-        # 0. Coverage: the database holds Nashik only. Another region is told so
-        # rather than answered with Nashik rows (untranslated Devanagari region
-        # names would otherwise leave an unscoped, citywide query).
-        from src.capability_routing import is_out_of_coverage_region
-
-        if is_out_of_coverage_region(request.raw_query, search_q):
-            return self._data_limited_result(
-                request, DataOutcome.UNSUPPORTED_SCOPE, total_start, search_q,
-                detail="region outside Nashik coverage",
-            )
-
-        # 1. Map intent to parameterized SQL
-        try:
-            sql, params = map_sql_intent(norm_obj)
-        except StructuredScopeError as scope_error:
-            return self._data_limited_result(
-                request, DataOutcome.UNSUPPORTED_SCOPE, total_start, search_q,
-                detail=str(scope_error),
-            )
-        except StructuredIntentError as mapping_error:
-            return self._data_limited_result(
-                request, DataOutcome.INVALID_REQUEST, total_start, search_q,
-                detail=str(mapping_error),
-            )
-
-        # 2. Semantic SQL validation
-        is_semantically_valid, validation_error = validate_sql_intent(norm_obj, sql, params)
-        if not is_semantically_valid:
-            return self._data_limited_result(
-                request, DataOutcome.INVALID_REQUEST, total_start, search_q,
-                sql=sql, detail=validation_error,
-            )
-
-        # 3. Execute parameterized SQL query. A real database failure is a system
-        # error: reported as such, never replaced by a model-written answer.
         t0 = time.time()
-        try:
-            sql_res = self.structured_engine.execute_structured_query(sql, params)
-        except Exception as db_exc:
-            logger.error("Structured query execution failed (type=%s)", type(db_exc).__name__)
-            response = UnifiedResponse.create_error(
-                error_type="db_error",
-                query=request.raw_query,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route="structured",
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    sql_query=sql,
-                    language=lang,
-                    grounded=False,
-                    data_outcome=DataOutcome.DB_ERROR.value,
-                ),
-            )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("db_error", lang)
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": request.raw_query,
-                "route": "structured",
-                "sql_query": sql,
-                "data_outcome": DataOutcome.DB_ERROR.value,
-                "db_error_type": type(db_exc).__name__,
-                "final_response": formatted,
-            })
-            return CapabilityResult(
-                success=False,
-                capability=Capability.STRUCTURED_SQL,
-                response_payload=formatted,
-                error_type="db_error",
-                metadata={"data_outcome": DataOutcome.DB_ERROR.value},
-            )
+        provider_result = query_hotspots(
+            self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
+            user=request.user_context,
+        )
         db_ms = (time.time() - t0) * 1000
-
-        raw_data = sql_res.get("data", [])
-        structured_provenance = structured_result_provenance(sql_res)
-        # 3b. No rows: say so deterministically. Letting the model phrase an empty
-        # result is how a "how many" question could come back with a number.
-        if not raw_data:
-            return self._data_limited_result(
-                request, DataOutcome.NO_DATA, total_start, search_q, sql=sql,
-                detail="query returned no rows",
-            )
+        sql = provider_result.sql
+        if provider_result.state is not HotspotState.SUCCESS:
+            return _provider_limitation(self, request, provider_result, total_start, search_q)
+        raw_data = list(provider_result.records)
+        structured_provenance = structured_result_provenance(provider_result.as_structured_result())
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
 
@@ -707,7 +707,7 @@ class StructuredSQLHandler(CapabilityHandler):
 
         evidence_items = (
             Evidence.for_structured_query(
-                source_id="hotspots.db",
+                source_id=provider_result.source_id,
                 summary=f"SQL query: {sql}",
                 record_count=len(raw_data),
                 source_kind=SourceType(structured_provenance["source_type"]),
@@ -794,10 +794,21 @@ class RAGHandler(CapabilityHandler):
 
         answer = llm_result["response"].strip()
         from src.capability_routing import contains_fabricated_local_facts
+        from src.localized_answers import language_instruction, language_problem
+
+        generation_attempts = 1
+        retry_reason = language_problem(answer, request.language, request.raw_query)
+        if retry_reason and request.language in ("mr", "hi"):
+            retry = self.llm.generate(prompt + "\n" + language_instruction(request.language))
+            generation_attempts = 2
+            if retry.get("success") and retry.get("response"):
+                candidate = retry["response"].strip()
+                if not language_problem(candidate, request.language, request.raw_query):
+                    answer, llm_result = candidate, retry
 
         # The prompt forbids local/official claims; this deterministic backstop
         # prevents a model-only answer from leaking through if the model ignores it.
-        if contains_fabricated_local_facts(answer):
+        if contains_fabricated_local_facts(answer) or language_problem(answer, request.language, request.raw_query):
             return None
         llm_ms = llm_result.get("latency_ms", 0.0)
         prompt_tokens = llm_result.get("prompt_tokens")
@@ -834,6 +845,8 @@ class RAGHandler(CapabilityHandler):
                 grounded=False,
                 data_outcome=DataOutcome.INSUFFICIENT_RAG_EVIDENCE.value,
                 verification_result=verification_result.value,
+                generation_attempts=generation_attempts,
+                retry_reason=retry_reason if generation_attempts == 2 else None,
             ),
             query=request.raw_query,
         ).to_dict()
@@ -940,14 +953,14 @@ class RAGHandler(CapabilityHandler):
         try:
             if _retrieval_diagnostics is None:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
+                    query=retrieval_query(search_q),
                     top_k=15,
                     fetch_k=20,
                     user_context=effective_user,
                 )
             else:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
+                    query=retrieval_query(search_q),
                     top_k=15,
                     fetch_k=20,
                     diagnostics=_retrieval_diagnostics,
@@ -990,13 +1003,13 @@ class RAGHandler(CapabilityHandler):
         # 2. Cross-Encoder Reranking
         if _retrieval_diagnostics is None:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
+                query=retrieval_query(search_q),
                 candidate_docs=candidate_docs,
                 top_k=5,
             )
         else:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
+                query=retrieval_query(search_q),
                 candidate_docs=candidate_docs,
                 top_k=5,
                 diagnostics=_retrieval_diagnostics,
@@ -1041,6 +1054,9 @@ class RAGHandler(CapabilityHandler):
         # 6. LLM Generation
         llm_result = self.llm.generate(prompt)
         llm_ms = llm_result.get("latency_ms", 0.0)
+        generation_attempts = 1
+        retry_reason = None
+        localized_recovery = None
 
         if llm_result.get("success"):
             raw_response = llm_result["response"]
@@ -1053,6 +1069,49 @@ class RAGHandler(CapabilityHandler):
         # The grounded model can determine that retrieved chunks are not useful.
         # In that narrow case, educational questions get one safe model-only
         # retry; municipal/official/sensitive requests keep the refusal.
+        from src.localized_answers import (
+            bounded_rag_answer, language_instruction, language_problem, prevention_facts,
+            prevention_problem,
+        )
+        from src.answer_verification import verify_grounded_answer
+        facts = prevention_facts(request.raw_query, expanded_docs, lang)
+        bounded_answer = bounded_rag_answer(request.raw_query, expanded_docs, lang)
+        nmc_excerpt_only = (
+            bool(re.search(r"\bnmc\b|महानगरपालिका", request.raw_query, re.I))
+            and bool(re.search(r"सल्ला|advice|सलाह", request.raw_query, re.I))
+            and not facts and bool(bounded_answer)
+        )
+        factual_ok = llm_result.get("success") and verify_grounded_answer(raw_response, expanded_docs)
+        form_issue = (language_problem(raw_response, lang, request.raw_query)
+                      or prevention_problem(raw_response, facts)) if factual_ok else None
+        if factual_ok and lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I):
+            form_issue = form_issue or "missing_evidence_citation"
+        if (form_issue and lang in ("mr", "hi") and not nmc_excerpt_only
+                and not (form_issue == "missing_evidence_citation" and bounded_answer)):
+            retry_reason = form_issue
+            retry_prompt = prompt + "\n" + language_instruction(lang) + "\nRevise only the wording. Keep the same evidence, citations and facts; add no claims."
+            retry = self.llm.generate(retry_prompt)
+            generation_attempts = 2
+            if retry.get("success") and retry.get("response"):
+                candidate = retry["response"].strip()
+                if (verify_grounded_answer(candidate, expanded_docs)
+                        and not language_problem(candidate, lang, request.raw_query)
+                        and not prevention_problem(candidate, facts)
+                        and re.search(r"\[Chunk\s+\d+\]", candidate, re.I)):
+                    raw_response, llm_result = candidate, retry
+                    factual_ok = True
+                    form_issue = None
+
+        # A malformed or unsupported multilingual answer may be replaced only
+        # by short statements whose positive meaning is in authorized chunks.
+        # This never promotes rejected model claims into source facts.
+        if lang in ("mr", "hi") and bounded_answer and (nmc_excerpt_only or not factual_ok or form_issue
+                or self._is_insufficient_answer(raw_response, lang)):
+            raw_response = bounded_answer
+            localized_recovery = "authorized_excerpt_limit" if nmc_excerpt_only else "authorized_bounded_facts"
+            factual_ok = True
+            form_issue = None
+
         if self._is_insufficient_answer(raw_response, lang):
             from src.capability_routing import can_general_fallback
 
@@ -1068,10 +1127,17 @@ class RAGHandler(CapabilityHandler):
 
         # Verify only against the already-authorized, post-filter context. No
         # rejected chunk is available to this check.
-        from src.answer_verification import verify_grounded_answer
         from src.capability_routing import can_general_fallback
 
-        if not verify_grounded_answer(raw_response, expanded_docs):
+        if (not verify_grounded_answer(raw_response, expanded_docs)
+                or language_problem(raw_response, lang, request.raw_query)
+                or prevention_problem(raw_response, facts)
+                or (lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I))):
+            if lang in ("mr", "hi"):
+                return self._insufficient_evidence_result(
+                    request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score,
+                    verification_result=VerificationResult.REJECTED_GROUNDING,
+                )
             if can_general_fallback(search_q):
                 fallback = self._general_fallback(
                     request,
@@ -1136,6 +1202,9 @@ class RAGHandler(CapabilityHandler):
             language=lang,
             data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
             verification_result=VerificationResult.VERIFIED.value,
+            generation_attempts=generation_attempts,
+            retry_reason=retry_reason,
+            localized_recovery=localized_recovery,
         )
 
         response = UnifiedResponse.create_rag(
@@ -1230,8 +1299,10 @@ class HybridHandler(CapabilityHandler):
         prompt_builder: Any,
         llm: Any,
         cost_tracker: Any,
+        hotspot_provider: Optional[HotspotProvider] = None,
     ) -> None:
         self.structured_engine = structured_engine
+        self.hotspot_provider = hotspot_provider if hotspot_provider is not None else SQLiteHotspotProvider(structured_engine)
         self.hybrid_retriever = hybrid_retriever
         self.reranker = reranker
         self.parent_child = parent_child
@@ -1241,7 +1312,6 @@ class HybridHandler(CapabilityHandler):
 
     def execute(self, request: CapabilityRequest) -> CapabilityResult:
         from src.main import (
-            StructuredIntentError,
             _ensure_structured_facts,
             _format_structured_answer,
             _label_structured_answer,
@@ -1250,9 +1320,7 @@ class HybridHandler(CapabilityHandler):
             _union_candidates,
             append_structured_source,
             get_error_answer,
-            map_sql_intent,
             stage_entry,
-            validate_sql_intent,
             write_log,
         )
         from src.query_normalizer import normalize_query
@@ -1277,64 +1345,29 @@ class HybridHandler(CapabilityHandler):
         effective_user = request.user_context
         _retrieval_diagnostics = request.diagnostics
 
-        # 1. SQL Mapping & Semantic Validation
-        try:
-            sql, params = map_sql_intent(norm_obj)
-        except StructuredIntentError as mapping_error:
-            response = UnifiedResponse.create_error(
-                error_type="db_error",
-                query=request.raw_query,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route="hybrid",
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    language=lang,
-                ),
-            )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("db_error", lang)
-            return CapabilityResult(
-                success=False,
-                capability=Capability.HYBRID_RAG_SQL,
-                response_payload=formatted,
-                error_type="db_error",
-            )
-
-        is_semantically_valid, validation_error = validate_sql_intent(norm_obj, sql, params)
-        if not is_semantically_valid:
-            response = UnifiedResponse.create_error(
-                error_type="db_error",
-                query=request.raw_query,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route="hybrid",
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    sql_query=sql,
-                    language=lang,
-                ),
-            )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("db_error", lang)
-            return CapabilityResult(
-                success=False,
-                capability=Capability.HYBRID_RAG_SQL,
-                response_payload=formatted,
-                error_type="db_error",
-            )
+        t0 = time.time()
+        provider_result = query_hotspots(
+            self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
+            user=effective_user,
+        )
+        db_ms = (time.time() - t0) * 1000
+        sql = provider_result.sql
+        if provider_result.state is not HotspotState.SUCCESS:
+            return _provider_limitation(self, request, provider_result, total_start, search_q)
 
         # 2. Retrieval Pass 1 (Full query)
         retrieval_start = time.time()
         try:
             if _retrieval_diagnostics is None:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
+                    query=retrieval_query(search_q),
                     top_k=15,
                     fetch_k=20,
                     user_context=effective_user,
                 )
             else:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
+                    query=retrieval_query(search_q),
                     top_k=15,
                     fetch_k=20,
                     diagnostics=_retrieval_diagnostics,
@@ -1383,13 +1416,13 @@ class HybridHandler(CapabilityHandler):
         # 3. Cross-Encoder Reranking
         if _retrieval_diagnostics is None:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
+                query=retrieval_query(search_q),
                 candidate_docs=candidate_docs,
                 top_k=5,
             )
         else:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
+                query=retrieval_query(search_q),
                 candidate_docs=candidate_docs,
                 top_k=5,
                 diagnostics=_retrieval_diagnostics,
@@ -1408,12 +1441,9 @@ class HybridHandler(CapabilityHandler):
         )
         expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
 
-        # 5. Execute Structured SQL
-        t0 = time.time()
-        sql_res = self.structured_engine.execute_structured_query(sql, params)
-        db_ms = (time.time() - t0) * 1000
-        raw_data = sql_res.get("data", [])
-        structured_provenance = structured_result_provenance(sql_res)
+        # Authorized provider records are the only source of structured facts.
+        raw_data = list(provider_result.records)
+        structured_provenance = structured_result_provenance(provider_result.as_structured_result())
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
 
@@ -1454,14 +1484,10 @@ class HybridHandler(CapabilityHandler):
                 if raw_response == deterministic_db_answer and generated_response.strip() != deterministic_db_answer.strip():
                     verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
         else:
-            chunk_texts = [d.page_content.strip() for d in expanded_docs[:3]]
-            fallback_rag = "Retrieved Technical Guidance:\n\n" + "\n\n---\n\n".join(
-                f"[Chunk {i+1}] {t}" for i, t in enumerate(chunk_texts)
-            )
-            if deterministic_db_answer:
-                raw_response = f"{deterministic_db_answer}\n\n{fallback_rag}"
-            else:
-                raw_response = fallback_rag
+            # A model outage must not leak raw English chunks as a purported
+            # answer. The verified provider facts still stand on their own.
+            raw_response = deterministic_db_answer
+            verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
 
         # Verify the guidance only against the authorized post-filter documents.
         # A failed guidance check drops only the guidance; deterministic DB facts
@@ -1516,6 +1542,20 @@ class HybridHandler(CapabilityHandler):
                 raw_response = deterministic_db_answer
                 if guidance.strip():
                     raw_response = f"{deterministic_db_answer}\n\n{guidance.strip()}"
+
+        if lang in ("mr", "hi") and deterministic_db_answer:
+            from src.localized_answers import language_problem, prevention_facts, prevention_problem, render_prevention_facts
+            from src.answer_verification import guidance_only_text, verify_grounded_answer
+            guidance = guidance_only_text(raw_response, deterministic_db_answer, enriched_data)
+            facts = prevention_facts(request.raw_query, expanded_docs, lang)
+            if (not guidance or language_problem(guidance, lang, request.raw_query)
+                    or prevention_problem(guidance, facts)
+                    or not re.search(r"\[Chunk\s+\d+\]", guidance, re.I)):
+                raw_response = deterministic_db_answer
+                if facts:
+                    supported = render_prevention_facts(facts)
+                    if verify_grounded_answer(supported, expanded_docs):
+                        raw_response = f"{deterministic_db_answer}\n\n{supported}"
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -1622,7 +1662,7 @@ class HybridHandler(CapabilityHandler):
 
         evidence_items = tuple(doc_evidence) + (
             Evidence.for_structured_query(
-                source_id="hotspots.db",
+                source_id=provider_result.source_id,
                 summary=f"SQL query: {sql}",
                 record_count=len(raw_data),
                 source_kind=SourceType(structured_provenance["source_type"]),

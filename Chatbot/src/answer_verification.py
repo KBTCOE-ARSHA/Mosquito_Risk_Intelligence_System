@@ -23,9 +23,21 @@ _LOCAL_TERMS = (
     "नाशिक", "महाराष्ट्र", "मुंबई", "पुणे", "ठाणे", "नागपूर", "नागपुर",
     "पंचवटी", "सिडको", "सातपूर", "सातपुर",
 )
+# Equivalent spellings are checked as one place. A Marathi/Hindi rendering of
+# Nashik is grounded by an authorized English Nashik source, but Pune (or any
+# other place) still needs its own source mention.
+_LOCAL_EQUIVALENTS = (
+    ("nashik road", "नाशिक रोड", "नासिक रोड"),
+    ("nashik", "नाशिक", "नासिक"), ("maharashtra", "महाराष्ट्र"),
+    ("mumbai", "मुंबई"), ("pune", "पुणे", "पुण्य", "पुण्यात"), ("thane", "ठाणे"),
+    ("nagpur", "नागपूर", "नागपुर"), ("panchavati", "पंचवटी"),
+    ("cidco", "सिडको"), ("satpur", "सातपूर", "सातपुर"),
+)
 _OFFICIAL_CLAIMS = (
     "nmc confirms", "nmc reports", "official records show", "official data shows",
     "the municipality confirms", "government records show", "current surveillance shows",
+    "सध्या अधिकृत", "आजचे अधिकृत", "एनएमसीच्या अधिकृत",
+    "वर्तमान आधिकारिक", "अभी आधिकारिक", "आज आधिकारिक",
 )
 _STOPWORDS = {
     "the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "was", "were",
@@ -36,7 +48,9 @@ _STOPWORDS = {
 
 def _normalized_numbers(text: str) -> set[str]:
     clean = _CITATION.sub("", _CHUNK_HEADER.sub("", _HEADER_LINE.sub("", text or "")))
-    return {token.replace(",", "") for token in _NUMBER.findall(clean)}
+    from unicodedata import decimal
+    return {"".join(str(decimal(char)) if char.isdecimal() else char for char in token)
+            .replace(",", "") for token in _NUMBER.findall(clean)}
 
 
 def _content_tokens(text: str) -> set[str]:
@@ -80,8 +94,12 @@ def verify_grounded_answer(
 
     answer_lower = answer.casefold()
     evidence_lower = evidence.casefold()
+    equivalent_terms = {term for group in _LOCAL_EQUIVALENTS for term in group}
+    for group in _LOCAL_EQUIVALENTS:
+        if any(term in answer_lower for term in group) and not any(term in evidence_lower for term in group):
+            return False
     for term in _LOCAL_TERMS:
-        if term in answer_lower and term not in evidence_lower:
+        if term not in equivalent_terms and term in answer_lower and term not in evidence_lower:
             return False
 
     if re.search(r"\b(?:ward|zone|case|complaint|report|ticket)\s*[#:]?\s*\d+\b", answer, re.I):
@@ -94,7 +112,7 @@ def verify_grounded_answer(
     # accept it when every local term/number it found is present in evidence.
     if contains_fabricated_local_facts(answer):
         local_terms = [term for term in _LOCAL_TERMS if term in answer_lower]
-        if any(term not in evidence_lower for term in local_terms):
+        if any(term not in equivalent_terms and term not in evidence_lower for term in local_terms):
             return False
 
     if require_lexical_support:

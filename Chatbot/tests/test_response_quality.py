@@ -158,3 +158,15 @@ def test_general_answer_preserves_hindi_and_marathi(language, answer):
 
     assert result["answer"] == answer
     assert result["metadata"]["language"] == language
+
+
+def test_rag_prompt_pins_english_for_romanized_questions():
+    """Hinglish is detected as English; the model must not mirror romanized Hindi."""
+    from langchain_core.documents import Document
+    from src.prompt_builder import PromptBuilder
+
+    doc = [Document(page_content="Empty water containers weekly.", metadata={"title": "T"})]
+    prompt, _ = PromptBuilder().build("Dengue se bachne ke liye kya karein?", doc, language="en")
+    assert "Answer in clear, concise English." in prompt
+    prompt, _ = PromptBuilder().build("डेंगू से बचाव?", doc, language="hi")
+    assert "HINDI" in prompt and "concise English" not in prompt

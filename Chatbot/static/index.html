@@ -203,9 +203,9 @@
                     <span class="chip-route blue">हिन्दी</span>
                     <span class="chip-text">एडीज मच्छरों के प्रजनन स्थल (Hindi)</span>
                   </button>
-                  <button type="button" class="chip-btn" data-query="Report stagnant water breeding site near market drain">
+                  <button type="button" class="chip-btn" data-action="report">
                     <span class="chip-route yellow">Report a site</span>
-                    <span class="chip-text">Report stagnant water breeding site near market drain</span>
+                    <span class="chip-text">Open citizen report feature</span>
                   </button>
                 </div>
               </div>
@@ -216,6 +216,12 @@
           <footer class="chat-input-area">
             <div class="composer-container">
               <form id="askForm" class="input-form">
+                <div id="reportWorkflow" class="report-workflow hidden" role="region" aria-label="Citizen report submission">
+                  <strong>Citizen report</strong>
+                  <span>Describe the site below and optionally attach a photo or GPS. Reports await human verification. Send still asks a chat question.</span>
+                  <button type="button" id="reportSubmitBtn" class="clear-btn">Submit citizen report</button>
+                  <button type="button" id="cancelReportBtn" class="clear-btn">Cancel report</button>
+                </div>
                 <!-- Inline Media Attachment Preview Strip -->
                 <div id="imagePreviewCard" class="image-preview-card hidden">
                   <div class="preview-thumb-wrap">
@@ -224,7 +230,7 @@
                   <div class="image-preview-info">
                     <span id="imagePreviewName" class="image-preview-name">photo.jpg</span>
                     <span id="imagePreviewSize" class="image-preview-size">0 KB</span>
-                    <span class="image-preview-tag">Photo attached</span>
+                    <span class="image-preview-tag">Photo attached · sent only with Submit citizen report</span>
                   </div>
                   <button type="button" id="removeImageBtn" class="remove-img-btn" title="Remove photo" aria-label="Remove attached photo">&times;</button>
                 </div>
@@ -232,7 +238,7 @@
                 <!-- GPS Location Indicator Chip -->
                 <div id="gpsPreviewCard" class="gps-preview-card hidden">
                   <svg class="gps-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                  <span id="gpsPreviewText" class="gps-text">GPS Location Attached</span>
+                  <span id="gpsPreviewText" class="gps-text">GPS attached · sent only with Submit citizen report</span>
                   <button type="button" id="removeGpsBtn" class="remove-gps-btn" title="Remove GPS location" aria-label="Remove GPS location">&times;</button>
                 </div>
 

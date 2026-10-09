@@ -1,12 +1,8 @@
 """Citizen report submission -> admin review queue, end to end.
 
-Root cause this file guards: `isReportIntent()` in static/app.js only treated
-attachments as a report signal when the citizen typed NOTHING. With a
-description present, routing fell through to a keyword allowlist, so an
-ordinary description like "Water has collected behind my house" plus a photo
-and a GPS pin was sent to POST /ask — which serialises `{question, language}`
-as JSON and therefore discards the photo and the coordinates. No row ever
-reached reports.db and the report never appeared in the review queue.
+Explicit report submission must preserve the description, photo and GPS in the
+human review queue. Attachment presence never authorizes submission from chat;
+only the separate report button invokes the multipart /reports endpoint.
 
 The tests below cover the persisted result of a valid submission, the
 vision-failure path, the staff/anonymous boundary, and a frontend/backend
@@ -18,9 +14,7 @@ from __future__ import annotations
 import io
 import json
 import re
-import shutil
 import sqlite3
-import subprocess
 import sys
 from pathlib import Path
 
@@ -363,55 +357,6 @@ def test_frontend_sends_those_exact_names_and_the_backend_persists_them(client, 
     assert item["image_url"] == f"/reports/{report_id}/image"
 
 
-# ── The routing decision in the browser (the actual root cause) ──────────────
-
-NODE = shutil.which("node")
-
-
-def _is_report_intent(query: str, has_photo: bool, has_gps: bool) -> bool:
-    """Evaluate the real isReportIntent() from static/app.js under node."""
-    script = f"""
-      const fs = require("fs");
-      const src = fs.readFileSync({json.dumps(str(APP_JS))}, "utf8");
-      const s = src.indexOf("function isReportIntent");
-      const e = src.indexOf("\\n  function startRequest");
-      eval(src.slice(s, e));
-      process.stdout.write(String(isReportIntent(
-          {json.dumps(query)}, {str(has_photo).lower()}, {str(has_gps).lower()})));
-    """
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
-    assert out.returncode == 0, out.stderr
-    return out.stdout.strip() == "true"
-
-
-@pytest.mark.skipif(NODE is None, reason="node is not available")
-@pytest.mark.parametrize("description", [
-    PLAIN_DESCRIPTION,
-    "Mosquito problem near my building, please check",
-    "There is dirty water in the empty plot next door",
-    "Please look into this",
-    "डासांचा त्रास खूप वाढला आहे",
-    "यहाँ बहुत मच्छर हैं",
-    "",
-])
-def test_attached_evidence_always_routes_to_the_reports_endpoint(description):
-    """A photo or a GPS pin is evidence being filed, whatever the wording.
-    Before the fix, every non-empty description here fell through to /ask,
-    which sends JSON only and discarded the photo and the coordinates."""
-    assert _is_report_intent(description, True, True) is True
-    assert _is_report_intent(description, True, False) is True
-    assert _is_report_intent(description, False, True) is True
-
-
-@pytest.mark.skipif(NODE is None, reason="node is not available")
-def test_text_only_questions_still_go_to_ask():
-    """The fix must not turn ordinary questions into reports."""
-    for question in ("what are dengue symptoms", "how do mosquitoes breed",
-                     "what is a mosquito hotspot"):
-        assert _is_report_intent(question, False, False) is False
-
-
-@pytest.mark.skipif(NODE is None, reason="node is not available")
-def test_text_only_report_keywords_still_route_to_reports():
-    for text in ("stagnant water near ward 5", "report: broken drain"):
-        assert _is_report_intent(text, False, False) is True
+# Browser submission authorization and stale attachment/state coverage live in
+# tests/e2e/chat-report-separation.spec.js and run against these real endpoints.
+# Attachments and report keywords are never authorization to submit a report.

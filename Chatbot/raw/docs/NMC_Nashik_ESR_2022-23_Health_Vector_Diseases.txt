@@ -34,14 +34,14 @@ Also from the report (section 3): "NMC was established on 7th November, 1982 und
 
 ## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2022-23; Sources - Health Department, NMC)
 | Sr. No. | Source | Condition/Disease | No. of Patients 2021-22 | No. of Patients 2022-23 | No. of Deaths 2021-22 | No. of Deaths 2022-23 |
-| 1 | Mosquito | Malaria | 3 | 01 | 0 | 0 |
-| 1 | Mosquito | Dengue | 1177 | 722 | 0 | 0 |
-| 2 | Water | Gastro | 09 | 28 | 0 | 0 |
-| 2 | Water | Jaundice | 15 | 31 | 0 | 0 |
-| 2 | Water | Typhoid/Typhoid fever | 175 | 148 | 0 | 0 |
-| 4 | Air | Respiratory Disease | 105 | 249 | 0 | 0 |
-| 4 | Air | Swine Flu | 143 | 154 | 10 | 10 |
-| 4 | Air | Chicken Guinea [chikungunya, listed under "Air" in the source table] | 805 | 25 | 0 | 0 |
+- Malaria in Nashik city (NMC Environmental Status Report 2022-23, source category: Mosquito): No. of Patients 2021-22 = 3; No. of Patients 2022-23 = 01; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Dengue in Nashik city (NMC Environmental Status Report 2022-23, source category: Mosquito): No. of Patients 2021-22 = 1177; No. of Patients 2022-23 = 722; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Gastro in Nashik city (NMC Environmental Status Report 2022-23, source category: Water): No. of Patients 2021-22 = 09; No. of Patients 2022-23 = 28; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Jaundice in Nashik city (NMC Environmental Status Report 2022-23, source category: Water): No. of Patients 2021-22 = 15; No. of Patients 2022-23 = 31; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Typhoid/Typhoid fever in Nashik city (NMC Environmental Status Report 2022-23, source category: Water): No. of Patients 2021-22 = 175; No. of Patients 2022-23 = 148; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Respiratory Disease in Nashik city (NMC Environmental Status Report 2022-23, source category: Air): No. of Patients 2021-22 = 105; No. of Patients 2022-23 = 249; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
+- Swine Flu in Nashik city (NMC Environmental Status Report 2022-23, source category: Air): No. of Patients 2021-22 = 143; No. of Patients 2022-23 = 154; No. of Deaths 2021-22 = 10; No. of Deaths 2022-23 = 10
+- Chicken Guinea [chikungunya, listed under "Air" in the source table] in Nashik city (NMC Environmental Status Report 2022-23, source category: Air): No. of Patients 2021-22 = 805; No. of Patients 2022-23 = 25; No. of Deaths 2021-22 = 0; No. of Deaths 2022-23 = 0
 (Other rows of the table are omitted here: AIDS, S.T.D., heart attack, meningitis, cancer, natural deaths, infant mortality and corona virus.)
 Note: the 2021-22 chikungunya figure here (805) does not match ESR 2021-22, which reports 0 patients for 2021-22. Both are reproduced as published.
 

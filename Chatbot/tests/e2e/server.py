@@ -93,6 +93,11 @@ def _deterministic_answer(
     user_context: Any = None,
 ) -> Dict[str, Any]:
     """Return a canonical public answer without loading Ollama or retrieval."""
+    from tests.test_chat_report_separation import CASES, offline_chat_pipeline
+    if question in {case[0] for case in CASES}:
+        return offline_chat_pipeline(question).answer(
+            question, language, request_id=request_id, user_context=user_context
+        )
     del language, user_context
     if question == "E2E delayed staff response":
         # Exercise the real browser's role-change cancellation path while the

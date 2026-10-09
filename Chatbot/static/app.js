@@ -46,6 +46,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const askForm = document.getElementById("askForm");
   const questionInput = document.getElementById("questionInput");
   const sendBtn = document.getElementById("sendBtn");
+  const reportWorkflow = document.getElementById("reportWorkflow");
+  const reportSubmitBtn = document.getElementById("reportSubmitBtn");
+  const cancelReportBtn = document.getElementById("cancelReportBtn");
   const clearBtn = document.getElementById("clearBtn");
   const infoBtn = document.getElementById("infoBtn");
   const headerInfoBtn = document.getElementById("headerInfoBtn");
@@ -354,12 +357,23 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function focusReportInput() {
-    if (questionInput) {
-      questionInput.value = "Report: ";
-      questionInput.dispatchEvent(new Event("input"));
-      questionInput.focus();
-    }
+    if (isRequestPending) return;
+    reportWorkflow.classList.remove("hidden");
+    questionInput.focus();
   }
+
+  function closeReportWorkflow() {
+    reportWorkflow.classList.add("hidden");
+  }
+
+  cancelReportBtn.addEventListener("click", () => {
+    closeReportWorkflow();
+    clearAttachedPhoto();
+    clearAttachedGps();
+    questionInput.value = "";
+    questionInput.dispatchEvent(new Event("input"));
+    questionInput.focus();
+  });
 
   function openRoleModal() {
     lastFocusedElement = document.activeElement;
@@ -612,6 +626,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function selectConversation(id) {
+    closeReportWorkflow();
     const conv = conversations.find((c) => c.id === id);
     if (!conv) return;
 
@@ -641,6 +656,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function startNewConversation() {
+    closeReportWorkflow();
     const newConv = {
       id: "conv_" + Date.now(),
       title: "New Conversation",
@@ -1141,6 +1157,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const chip = e.target.closest(".chip-btn");
     if (chip) {
       if (isRequestPending) return;
+      if (chip.getAttribute("data-action") === "report") {
+        focusReportInput();
+        return;
+      }
       const query = chip.getAttribute("data-query");
       if (query) {
         questionInput.value = query;
@@ -1150,36 +1170,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // ── 11. Intent-Aware Routing & Lifecycle Helpers ──
-  function isReportIntent(query, hasPhoto, hasGps) {
-    const trimmed = (query || "").trim();
-
-    // 1. Attached field evidence IS the submission signal — a photo or a GPS pin
-    //    is evidence being filed, not a question being asked, whatever words
-    //    accompany it. This must not depend on the description matching a
-    //    keyword: the /ask branch below sends JSON only, so any submission
-    //    routed there silently discards the photo and the coordinates and never
-    //    reaches reports.db or the review queue.
-    if (hasPhoto || hasGps) return true;
-
-    // 2. Explicit reporting prefixes (English / Marathi / Hindi)
-    const reportPrefixRegex = /^(report|reporting|complaint|hotspot|तक्रार|शिकायत)\s*[:\-]/i;
-    if (reportPrefixRegex.test(trimmed)) return true;
-
-    // 3. Report / complaint / breeding site keywords in user text
-    const reportKeywordRegex = /\b(report\s+hotspot|report\s+breeding|stagnant\s+water|water\s+accumulation|larval\s+site|breeding\s+site|mosquito\s+swarms?|fogging\s+needed|spray\s+needed|open\s+drain|blocked\s+gutter|open\s+tank|discarded\s+tire|discarded\s+tyre|larvae\s+found)\b/i;
-    const reportRegionalRegex = /(तक्रार|पाणी\s*साचले|डासांची\s*पैदास|अळ्या|गटार\s*तुंबले|कचरा|फवारणी\s*करा|शिकायत|जलजमाव|मच्छर\s*पैदा|गंदगी)/i;
-
-    if (reportKeywordRegex.test(trimmed) || reportRegionalRegex.test(trimmed)) {
-      return true;
-    }
-
-    return false;
-  }
-
+  // ── 11. Explicit Workflow & Lifecycle Helpers ──
   function startRequest() {
     isRequestPending = true;
     if (sendBtn) sendBtn.disabled = true;
+    reportSubmitBtn.disabled = true;
+    cancelReportBtn.disabled = true;
     if (questionInput) questionInput.disabled = true;
     if (voiceBtn) voiceBtn.disabled = true;
     if (photoBtn) photoBtn.disabled = true;
@@ -1194,6 +1190,8 @@ document.addEventListener("DOMContentLoaded", () => {
     isRequestPending = false;
     activeAbortController = null;
     if (sendBtn) sendBtn.disabled = false;
+    reportSubmitBtn.disabled = false;
+    cancelReportBtn.disabled = false;
     if (questionInput) {
       questionInput.disabled = false;
       questionInput.focus();
@@ -1208,7 +1206,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ── 12. Form Submission & Shared Request Lifecycle ──
-  askForm.addEventListener("submit", async (e) => {
+  // Chat Send/Enter always asks. Only the dedicated report button can mutate.
+  askForm.addEventListener("submit", (e) => submitMessage(e, false));
+  reportSubmitBtn.addEventListener("click", (e) => submitMessage(e, true));
+
+  async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
     const hasPhoto = !!attachedPhotoFile;
@@ -1217,7 +1219,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!query && !hasPhoto && !hasGps) return;
     if (isRequestPending) return;
 
-    const shouldRouteToReports = isReportIntent(query, hasPhoto, hasGps);
+    const shouldRouteToReports = explicitReport === true;
+    if (!shouldRouteToReports && !query) {
+      announceToScreenReader("Type a chat question, or use Submit citizen report to send attachments.");
+      questionInput.focus();
+      return;
+    }
     if (!shouldRouteToReports && currentRole !== "citizen" && !getStaffToken()) {
       openRoleModal();
       if (staffTokenInput) {
@@ -1281,6 +1288,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (shouldRouteToReports) {
         const formData = new FormData();
         if (query) formData.append("user_query", query);
+        formData.append("language", langSelect ? langSelect.value : "auto");
         if (hasPhoto) formData.append("photo", attachedPhotoFile);
         if (hasGps) {
           formData.append("latitude", attachedGpsLocation.latitude);
@@ -1355,9 +1363,10 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       if (currentRequestId === activeRequestId) {
         finishRequest();
+        closeReportWorkflow();
       }
     }
-  });
+  }
 
   // ── 13. DOM Append Functions ──
   function appendUserMessageDOM(text, media = {}) {

@@ -181,6 +181,8 @@ class UserContext:
     display_name: Optional[str] = None
     scope_zones: Optional[FrozenSet[str]] = None
     actor_type: str = "human"
+    session_id: Optional[str] = None
+    expires_at: Optional[datetime] = None
 
     def has_permission(self, permission: Permission) -> bool:
         """Check whether this user holds *permission*."""
@@ -277,6 +279,9 @@ def init_staff_db(db_path: Optional[Path | str] = None) -> None:
 
 def is_staff_configured(db_path: Optional[Path | str] = None) -> bool:
     """Return True if at least one active staff user is provisioned in the database."""
+    from src.identity_provider import parent_identity_configured
+    if parent_identity_configured():
+        return True
     target_path = _get_reports_db_path(db_path)
     if not target_path.is_file():
         return False
@@ -395,6 +400,10 @@ def resolve_user_from_headers(
           it must use a cryptographically signed mechanism (e.g., verified JWT
           with shared secret / JWKS) evaluated here, rather than raw client headers.
     """
+    from src.identity_provider import parent_identity_configured, resolve_parent_identity
+    if parent_identity_configured():
+        return resolve_parent_identity(authorization, legacy_token)
+
     token_supplied = False
 
     # Try Authorization header (Bearer scheme)

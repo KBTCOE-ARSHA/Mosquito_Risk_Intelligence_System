@@ -8,9 +8,9 @@ Scope note: CITY-WIDE annual patient and death counts for NMC for 2018-19 and 20
 
 ## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2019-20; vector-relevant rows)
 | Source | Condition/Disease | No. of Patients 2018-19 | No. of Patients 2019-20 | No. of Deaths 2018-19 | No. of Deaths 2019-20 |
-| Mosquito | Malaria | 2 | 0 | 0 | 0 |
-| Mosquito | Dengue | 1124 | 62 | 2 | 0 |
-| Air [as classified in the source] | Chicken Guinea [chikungunya] | 2 | 7 | 0 | 0 |
+- Malaria in Nashik city (NMC Environmental Status Report 2019-20, source category: Mosquito): No. of Patients 2018-19 = 2; No. of Patients 2019-20 = 0; No. of Deaths 2018-19 = 0; No. of Deaths 2019-20 = 0
+- Dengue in Nashik city (NMC Environmental Status Report 2019-20, source category: Mosquito): No. of Patients 2018-19 = 1124; No. of Patients 2019-20 = 62; No. of Deaths 2018-19 = 2; No. of Deaths 2019-20 = 0
+- Chicken Guinea [chikungunya] in Nashik city (NMC Environmental Status Report 2019-20, source category: Air [as classified in the source]): No. of Patients 2018-19 = 2; No. of Patients 2019-20 = 7; No. of Deaths 2018-19 = 0; No. of Deaths 2019-20 = 0
 (Other rows are omitted. The same page states "Registered Private Hospital - 571 number and Medical stores are 1156 numbers respectively.")
 Note: ESR 2020-21 reports 2019-20 as 1460 dengue patients and 2 dengue deaths. That differs from the 62 patients and 0 deaths here.
 

@@ -50,8 +50,9 @@ title) keep their original names for compatibility.
   extractive guideline text and general questions return limited responses.
 - Citizens cannot yet track report status; there are no structured observation fields or
   officer intervention lifecycle (deferred P1 items in `TASKS.md`).
-- NMC publishes no ward-level hotspot lists, ward case counts, ward larval indices or ward GIS.
-  ARSHA's ward-level values are synthetic, while its real Nashik figures are city-wide (NMC
+- In the public official sources reviewed on 2026-09-28, no source was found that publishes
+  Nashik ward-level hotspot lists, ward case counts, ward larval indices or ward GIS. ARSHA's
+  ward-level values are synthetic, while its real Nashik figures are city-wide (NMC
   Environmental Status Reports) and its state figures come from NCVBDC.
 - Four legacy corpus files are unofficial ARSHA project summaries, labelled as such. Scanned
   PDF manuals (e.g. the NCVBDC IVM manual) have no text layer and are not in the corpus.
@@ -82,11 +83,12 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
 
 - `scripts/bootstrap.py` is idempotent: it creates `data/`, seeds the **synthetic demo**
   surveillance database and initializes the reports/operations SQLite schemas. It also
-  (re)builds the local Chroma index whenever the index does not match the files in `raw/docs`
-  (a rebuild replaces the collection, so chunks are never duplicated). If Ollama is running, it
-  pulls `llama3.2:3b` when missing and pre-loads it for 60 minutes. It never overwrites
+  (re)builds the local Chroma index whenever a SHA-256 fingerprint of indexed document paths,
+  raw bytes, or provenance manifests changes (a rebuild replaces the collection, so chunks are
+  never duplicated). If Ollama is running, it pulls `llama3.2:3b` when missing and pre-loads it
+  for 60 minutes; it reports but does not pull the optional vision model. It never overwrites
   databases, never creates credentials, and exits non-zero if a required item is missing.
-  `--check` is a read-only preflight; `--reindex` forces an index rebuild.
+  `--check` is a read-only preflight that fails on a stale index; `--reindex` forces a rebuild.
 - `scripts/seed_demo.py` provisions a demo admin and a West/Central-scoped field worker and
   **prints freshly generated bearer tokens** (nothing is stored in the repository). Staff
   endpoints fail closed (503) until at least one staff user exists. For a real first admin

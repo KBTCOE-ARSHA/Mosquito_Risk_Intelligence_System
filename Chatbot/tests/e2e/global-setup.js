@@ -55,7 +55,7 @@ module.exports = async () => {
     os.tmpdir(),
     `arsha-playwright-stop-${process.pid}-${Date.now()}`,
   );
-  const child = spawn("python", ["tests/e2e/server.py"], {
+  const child = spawn(process.env.ARSHA_TEST_PYTHON || "python", ["tests/e2e/server.py"], {
     cwd: projectRoot,
     env: {
       ...process.env,
