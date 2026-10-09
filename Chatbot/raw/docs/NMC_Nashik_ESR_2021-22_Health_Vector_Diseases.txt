@@ -8,9 +8,9 @@ Scope note: CITY-WIDE annual patient and death counts for NMC for 2020-21 and 20
 
 ## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2021-22; vector-relevant rows)
 | Source | Condition/Disease | No. of Patients 2020-21 | No. of Patients 2021-22 | No. of Deaths 2020-21 | No. of Deaths 2021-22 |
-| Mosquito | Malaria | 01 | 3 | 0 | 0 |
-| Mosquito | Dengue | 420 | 1177 | 0 | 0 |
-| Air [as classified in the source] | Chicken Guinea [chikungunya] | 347 | 0 | 0 | 0 |
+- Malaria in Nashik city (NMC Environmental Status Report 2021-22, source category: Mosquito): No. of Patients 2020-21 = 01; No. of Patients 2021-22 = 3; No. of Deaths 2020-21 = 0; No. of Deaths 2021-22 = 0
+- Dengue in Nashik city (NMC Environmental Status Report 2021-22, source category: Mosquito): No. of Patients 2020-21 = 420; No. of Patients 2021-22 = 1177; No. of Deaths 2020-21 = 0; No. of Deaths 2021-22 = 0
+- Chicken Guinea [chikungunya] in Nashik city (NMC Environmental Status Report 2021-22, source category: Air [as classified in the source]): No. of Patients 2020-21 = 347; No. of Patients 2021-22 = 0; No. of Deaths 2020-21 = 0; No. of Deaths 2021-22 = 0
 (Other rows are omitted here. The same table reports "Registered Private nursing homes, Maternity & Hospitals -588 number".)
 Note: ESR 2022-23 gives 805 chikungunya patients for 2021-22, not 0. Both are reproduced as published.
 

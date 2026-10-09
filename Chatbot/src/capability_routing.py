@@ -265,6 +265,8 @@ PUBLIC_ADVICE_SIGNALS = (
     "advice", "advise", "tips", "recommendations", "helpline", "helplines",
     "malaria department", "health department", "nmc do", "corporation do", "does nmc",
     "dry day", "anti-larval", "anti larval",
+    # Published NMC civic structure (division/ward-office names), not surveillance records.
+    "divisions", "division offices", "ward offices",
 )
 _PUBLISHED_STATISTIC_SIGNALS = ("case", "cases", "death", "deaths", "incidence", "situation")
 _RECORD_SCOPE_SIGNALS = ("hotspot", "hotspots", "ward", "wards", "near me", "nearby", "location")
@@ -349,6 +351,25 @@ def contains_fabricated_local_facts(text: Any) -> bool:
     return _matches_signal(text.lower(), _LOCAL_PLACE_NAMES)
 
 
+def is_general_prevention_question(text: str) -> bool:
+    """A place in a prevention question is context, not a request for local records."""
+    if not isinstance(text, str):
+        return False
+    value = normalize_query(text).normalized
+    if _matches_signal(value, (
+        "official", "nmc", "government", "published", "today", "current", "latest",
+        "ward", "zone", "case", "cases", "hotspot", "hotspots", "report", "complaint",
+        "staff", "inspection", "schedule", "dose", "dosage", "temephos", "insecticide",
+        "अधिकृत", "आधिकारिक", "सरकारी", "आज", "तक्रार", "शिकायत",
+        *GENERAL_FALLBACK_QUANTITATIVE_SIGNALS,
+        *(term for term in GENERAL_FALLBACK_DENY_SIGNALS if term not in {"nashik", "नाशिक"}),
+    )) or is_mutation_request(value):
+        return False
+    domain = _matches_signal(value, ("mosquito", "mosquitoes", "breeding", "dengue", "malaria", "chikungunya", "stagnant water"))
+    advice = _matches_signal(value, ("prevent", "prevention", "avoid", "reduce", "stop", "protect", "dangerous"))
+    return domain and advice
+
+
 def can_general_fallback(query: Any) -> bool:
     """Return whether an evidence-poor RAG query is safe for model knowledge.
 
@@ -365,6 +386,8 @@ def can_general_fallback(query: Any) -> bool:
     # A surveillance-record lookup is never answerable from model memory, even
     # when authorized retrieval came back empty. Saying the data is unavailable
     # is correct; inventing a nearby hotspot is not.
+    if is_general_prevention_question(normalized):
+        return True
     if is_official_data_request(normalized):
         return False
     if _matches_signal(normalized, GENERAL_FALLBACK_DENY_SIGNALS):
@@ -424,7 +447,11 @@ class CapabilityRouter:
             "staff reports", "all reports", "hotspot candidates",
             "approve report", "reject report", "show unverified reports",
             "admin", "gis", "map data", "operational gis", "operational map",
-            "staff workflow", "staff gis", "operational candidate"
+            "staff workflow", "staff gis", "operational candidate",
+            # Citizen reports are protected records reviewed in the staff dashboard,
+            # never listed through chat for any role.
+            "show citizen reports", "list citizen reports", "view citizen reports",
+            "citizen reports from", "citizen reports in", "all citizen reports",
         ]
 
         # GENERAL is deliberately narrow. Questions containing any mosquito,
@@ -560,6 +587,13 @@ class CapabilityRouter:
                 intent=Intent.OPERATIONAL_ACTION,
                 confidence=0.8,
                 reason="Matched operational / staff keywords"
+            )
+
+        # Educational prevention may mention Nashik without asking for city records.
+        if is_general_prevention_question(query_lower):
+            return RoutingDecision(
+                capability=Capability.RAG, intent=Intent.KNOWLEDGE_QUESTION,
+                confidence=0.9, reason="General prevention question; retrieve guidance first",
             )
 
         # 5b. Published-source, public-advice and out-of-coverage statistics

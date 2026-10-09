@@ -83,6 +83,9 @@ class ResponseMetadata:
     # DataOutcome value: what the authorized data source could answer.
     data_outcome: Optional[str] = None
     verification_result: Optional[str] = None
+    generation_attempts: Optional[int] = None
+    retry_reason: Optional[str] = None
+    localized_recovery: Optional[str] = None
     # Data provenance (Phase 5.2) — set from response_type by UnifiedResponse.
     data_provenance: Optional[str] = None
 
@@ -131,6 +134,12 @@ class ResponseMetadata:
             result["data_outcome"] = self.data_outcome
         if self.verification_result is not None:
             result["verification_result"] = self.verification_result
+        if self.generation_attempts is not None:
+            result["generation_attempts"] = self.generation_attempts
+        if self.retry_reason is not None:
+            result["retry_reason"] = self.retry_reason
+        if self.localized_recovery is not None:
+            result["localized_recovery"] = self.localized_recovery
         if self.data_provenance is not None:
             result["data_provenance"] = self.data_provenance
         return result

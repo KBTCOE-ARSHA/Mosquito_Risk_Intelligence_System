@@ -180,10 +180,11 @@ html, body {
 }
 
 .brand-name {
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: 0.08em;
+  font-family: Inter, Arial, sans-serif;
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: #39ff70;
+  letter-spacing: 0.06em;
 }
 
 .location-tag {
@@ -2443,7 +2444,7 @@ html, body {
   }
 
   .brand-name {
-    font-size: 0.9rem;
+    font-size: 1.35rem;
   }
 
   .lang-select {
@@ -2489,3 +2490,7 @@ html, body {
     scroll-behavior: auto !important;
   }
 }
+
+.report-workflow { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.8rem; border: 1px solid #39ff70; border-radius: 12px; margin-bottom: 0.5rem; }
+.report-workflow span { flex-basis: 100%; color: var(--text-secondary); font-size: 0.8rem; }
+.report-workflow.hidden { display: none; }

@@ -4,7 +4,8 @@ The governed RAG corpus is the set of text files in `raw/docs/`. `raw/docs/SOURC
 each file's title, authority, URL, publication date, retrieval date and licence. The ingester
 (`src/enhanced_ingest.py`) copies those fields onto every chunk. Every chunk is PUBLIC,
 `reference_document`, `active`/`indexed`, and readable by all roles. Rebuild the index with
-`python scripts/bootstrap.py --reindex` after changing the corpus.
+`python scripts/bootstrap.py` detects corpus or manifest changes by fingerprint and rebuilds the
+local index; `--reindex` remains available to force a rebuild.
 
 Files were retrieved on 2026-09-28 and converted to text faithfully. Navigation, menus and
 reference lists were removed, and long PDFs were cut to their relevant sections. Two
@@ -21,12 +22,16 @@ formatting aids were added without changing any values:
 - **Synthetic demo data:** ward-level Nashik values (cases, larval indices, risk levels) come
   only from the synthetic SQLite database (`src/seed_db.py`). Every structured answer carries a
   server-authored "Demo/synthetic data only" notice.
-- **Licences:** WHO content is CC BY-NC-SA 3.0 IGO, CDC content is US public domain, and NMC
-  content must be credited to "Nashik Municipal Corporation" and used non-commercially. The PMC
-  articles are CC BY 4.0. This corpus is for non-commercial prototype use.
+- **Licences:** each source uses the source-specific terms recorded below and in
+  `raw/docs/SOURCES.json`. WHO fact-sheet excerpts are © WHO and subject to WHO's copyright,
+  licensing and permissions terms; this inventory does not infer a page-specific Creative
+  Commons licence from WHO's general policy for publications. CDC content is US public domain,
+  NMC content must be credited to "Nashik Municipal Corporation" and used non-commercially,
+  and the PMC articles are CC BY 4.0. This corpus is for non-commercial prototype use.
 
 ## Nashik data gap (summary)
-No public official source reviewed publishes any of the following for Nashik:
+As of the 2026-09-28 review, no reviewed public official source was found that publishes any of
+the following for Nashik:
 - ward-level dengue or malaria hotspots;
 - ward-level case counts;
 - ward larval indices (HI/CI/BI);
@@ -83,8 +88,8 @@ Official ward-level data would need a request (or RTI) to the NMC Health (Malari
 | `NMC_Nashik_Fogging_Schedule_July2023.txt` | NMC | Operational schedule (PDF, Marathi), structured extract | 2023-06-30 (posted date on NMC news page) | [link](https://nmc.gov.in/assets/admin/upload/download/%E0%A4%A7%E0%A5%81%E0%A4%B0_%E0%A4%AB%E0%A4%B5%E0%A4%BE%E0%A4%B0%E0%A4%A3%E0%A5%80_%E0%A4%AE%E0%A4%BE%E0%A4%B8%E0%A4%BF%E0%A4%95_%E0%A4%B6%E0%A5%87%E0%A4%A1%E0%A4%AF%E0%A5%81%E0%A4%B2%E0%A5%8D%E0%A4%A1_%E0%A4%9C%E0%A5%81%E0%A4%B2%E0%A5%88_%E0%A5%A8%E0%A5%A6%E0%A5%A8%E0%A5%A9_.pdf) | NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as "Nashik Municipal Corporation"; not for commercial use |
 | `NMC_Nashik_Health_Dept_Mosquito_Control.txt` | NMC | Official department web page (Marathi) with English translation | page timestamp 02-09-2026 18:14:56 (content cites figures up to 2010) | [link](https://nmc.gov.in/home/getfrontpage/11/11/M) | NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as "Nashik Municipal Corporation"; not for commercial use |
 | `PMC_Dengue_Forecast_Maharashtra_Cities_Nashik.txt` | PMC | Peer-reviewed research article (extract) | 2021-11-26 | [link](https://pmc.ncbi.nlm.nih.gov/articles/PMC8661059/) | CC BY 4.0 |
-| `WHO_Factsheet_Chikungunya.txt` | WHO | Fact sheet | 14 April 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/chikungunya) | WHO fact sheet (c) World Health Organization; WHO website content reusable under WHO copyright/licensing terms (CC BY-NC-SA 3.0 IGO); attribution required |
-| `WHO_Factsheet_Dengue.txt` | WHO | Fact sheet | 21 August 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue) | WHO fact sheet (c) World Health Organization; WHO website content reusable under WHO copyright/licensing terms (CC BY-NC-SA 3.0 IGO); attribution required |
-| `WHO_Factsheet_Malaria.txt` | WHO | Fact sheet | 4 December 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/malaria) | WHO fact sheet (c) World Health Organization; WHO website content reusable under WHO copyright/licensing terms (CC BY-NC-SA 3.0 IGO); attribution required |
-| `WHO_Factsheet_Vector_Borne_Diseases.txt` | WHO | Fact sheet | 26 September 2024 | [link](https://www.who.int/news-room/fact-sheets/detail/vector-borne-diseases) | WHO fact sheet (c) World Health Organization; WHO website content reusable under WHO copyright/licensing terms (CC BY-NC-SA 3.0 IGO); attribution required |
+| `WHO_Factsheet_Chikungunya.txt` | WHO | Fact sheet | 14 April 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/chikungunya) | © World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted here; attribution required |
+| `WHO_Factsheet_Dengue.txt` | WHO | Fact sheet | 21 August 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue) | © World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted here; attribution required |
+| `WHO_Factsheet_Malaria.txt` | WHO | Fact sheet | 4 December 2025 | [link](https://www.who.int/news-room/fact-sheets/detail/malaria) | © World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted here; attribution required |
+| `WHO_Factsheet_Vector_Borne_Diseases.txt` | WHO | Fact sheet | 26 September 2024 | [link](https://www.who.int/news-room/fact-sheets/detail/vector-borne-diseases) | © World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted here; attribution required |
 | `WHO_Integrated_Vector_Management.txt` | ARSHA project (unofficial summary) | Project summary | 2026-08-31 | — | Project-authored text |

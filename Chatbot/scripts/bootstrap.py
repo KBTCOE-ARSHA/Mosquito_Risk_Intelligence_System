@@ -13,16 +13,21 @@ Preparation is idempotent and only creates what is missing:
 * the local Chroma index from the tracked ``raw/docs`` corpus
   (``src/enhanced_ingest.py``) when Pinecone is not configured
 
-It never provisions staff credentials, never downloads Ollama models, and never
-overwrites existing databases or indexes. Exit status is non-zero when a
-REQUIRED check fails; OPTIONAL items (live Ollama, vision model, staff users,
-browser E2E tooling) only produce warnings.
+It never provisions staff credentials or overwrites existing databases. Local
+Chroma is rebuilt when its corpus fingerprint is stale (or with ``--reindex``).
+When Ollama is reachable, bootstrap can pull a missing ``llama3.2:3b`` chat
+model and warms it with a 60-minute keep-alive. It does not pull the optional
+vision model. Exit status is non-zero when a REQUIRED check fails; OPTIONAL
+items (live Ollama, vision model, staff users, browser E2E tooling) only produce
+warnings.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
+import os
 import shutil
 import sqlite3
 import sys
@@ -39,6 +44,8 @@ REQUIRED_MODULES = (
 )
 
 failures: list[str] = []
+CORPUS_FINGERPRINT_FILE = ".corpus-fingerprint.sha256"
+CORPUS_FINGERPRINT_VERSION = b"ARSHA-CORPUS-FINGERPRINT-V1\0"
 
 
 def report(level: str, name: str, detail: str) -> None:
@@ -59,7 +66,7 @@ def table_rows(db_path: Path, table: str) -> int:
 
 
 def chroma_count(path: Path) -> int:
-    if not path.is_dir():
+    if not path.is_dir() or not (path / "chroma.sqlite3").is_file():
         return 0
     import chromadb
 
@@ -116,7 +123,7 @@ def prepare_structured(check_only: bool) -> None:
 
 
 def indexed_sources(path: Path) -> set[str]:
-    if not path.is_dir():
+    if not path.is_dir() or not (path / "chroma.sqlite3").is_file():
         return set()
     import chromadb
 
@@ -128,16 +135,73 @@ def indexed_sources(path: Path) -> set[str]:
     return sources
 
 
-def corpus_sources() -> set[str]:
-    """Project-relative paths the governed ingester would index (see src/enhanced_ingest.py)."""
+def corpus_document_paths() -> list[Path]:
+    """Return the exact TXT/PDF inputs scanned by the governed ingester."""
     from src.enhanced_ingest import KNOWLEDGE_DIR, RAW_DOCS_DIR
 
-    found = set()
+    found: set[Path] = set()
     for base in (Path(RAW_DOCS_DIR), Path(KNOWLEDGE_DIR)):
         for f in base.rglob("*") if base.is_dir() else ():
             if f.suffix in (".txt", ".pdf"):
-                found.add(f.resolve().relative_to(PROJECT_ROOT).as_posix())
-    return found
+                found.add(f.resolve())
+    return sorted(found, key=_project_relative_path)
+
+
+def corpus_manifest_paths() -> list[Path]:
+    """Return provenance manifests whose metadata can change indexed chunks."""
+    from src.enhanced_ingest import KNOWLEDGE_DIR, RAW_DOCS_DIR
+
+    found: set[Path] = set()
+    for base in (Path(RAW_DOCS_DIR), Path(KNOWLEDGE_DIR)):
+        if base.is_dir():
+            found.update(f.resolve() for f in base.rglob("SOURCES.json") if f.is_file())
+    return sorted(found, key=_project_relative_path)
+
+
+def _project_relative_path(path: Path) -> str:
+    """Canonical name included in the fingerprint and Chroma metadata."""
+    return path.resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+
+
+def corpus_sources() -> set[str]:
+    """Project-relative document paths expected in Chroma metadata."""
+    return {_project_relative_path(path) for path in corpus_document_paths()}
+
+
+def corpus_fingerprint() -> str:
+    """SHA-256 of every ingestion-relevant path and its unmodified bytes."""
+    digest = hashlib.sha256(CORPUS_FINGERPRINT_VERSION)
+    inputs = corpus_document_paths() + corpus_manifest_paths()
+    for path in sorted(inputs, key=_project_relative_path):
+        relative = _project_relative_path(path).encode("utf-8")
+        content = path.read_bytes()
+        # Length framing makes path/content boundaries unambiguous.
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def _fingerprint_path(index_dir: Path) -> Path:
+    return index_dir / CORPUS_FINGERPRINT_FILE
+
+
+def _read_fingerprint(index_dir: Path) -> str | None:
+    try:
+        value = _fingerprint_path(index_dir).read_text(encoding="ascii").strip()
+    except (FileNotFoundError, OSError, UnicodeError):
+        return None
+    return value if len(value) == 64 and all(c in "0123456789abcdef" for c in value) else None
+
+
+def _write_fingerprint(index_dir: Path, fingerprint: str) -> None:
+    """Atomically persist a fingerprint after a verified successful rebuild."""
+    index_dir.mkdir(parents=True, exist_ok=True)
+    target = _fingerprint_path(index_dir)
+    temporary = target.with_name(f"{target.name}.tmp")
+    temporary.write_text(f"{fingerprint}\n", encoding="ascii")
+    os.replace(temporary, target)
 
 
 def prepare_retrieval(check_only: bool, reindex: bool) -> None:
@@ -147,20 +211,50 @@ def prepare_retrieval(check_only: bool, reindex: bool) -> None:
         report("OK", "retrieval index", "Pinecone configured (not probed; see /health/ready)")
         return
     expected = corpus_sources()
+    expected_fingerprint = corpus_fingerprint()
     current = indexed_sources(ENHANCED_CHROMA_DIR)
-    if (reindex or current != expected) and not check_only:
+    count = chroma_count(ENHANCED_CHROMA_DIR)
+    stored_fingerprint = _read_fingerprint(ENHANCED_CHROMA_DIR)
+    stale_reasons = []
+    if reindex:
+        stale_reasons.append("--reindex requested")
+    if count <= 0:
+        stale_reasons.append("index is missing or empty")
+    if current != expected:
+        stale_reasons.append("indexed document set differs from corpus")
+    if stored_fingerprint is None:
+        stale_reasons.append("corpus fingerprint is missing or invalid")
+    elif stored_fingerprint != expected_fingerprint:
+        stale_reasons.append("corpus content or provenance changed")
+
+    if stale_reasons and not check_only:
         print(f"Rebuilding local Chroma index from {len(expected)} corpus files "
-              "(first run downloads the embedding model)...")
+              f"({'; '.join(stale_reasons)}; first run downloads the embedding model)...")
+        # A failed rebuild must never retain a fingerprint that could make a
+        # damaged/partial index appear current on the next run.
+        _fingerprint_path(ENHANCED_CHROMA_DIR).unlink(missing_ok=True)
         from src.enhanced_ingest import main as ingest
 
         ingest()
         current = indexed_sources(ENHANCED_CHROMA_DIR)
-    count = chroma_count(ENHANCED_CHROMA_DIR)
-    if count > 0 and current == expected:
-        report("OK", "retrieval index", f"local Chroma, {count} chunks from {len(expected)} corpus files")
+        count = chroma_count(ENHANCED_CHROMA_DIR)
+        rebuilt_fingerprint = corpus_fingerprint()
+        if count > 0 and current == expected and rebuilt_fingerprint == expected_fingerprint:
+            _write_fingerprint(ENHANCED_CHROMA_DIR, rebuilt_fingerprint)
+            stored_fingerprint = rebuilt_fingerprint
+        else:
+            stored_fingerprint = None
+
+    if not stale_reasons and count > 0 and current == expected \
+            and stored_fingerprint == expected_fingerprint:
+        report("OK", "retrieval index", f"local Chroma, {count} chunks from {len(expected)} corpus files; fingerprint current")
+    elif not check_only and count > 0 and current == expected \
+            and stored_fingerprint == expected_fingerprint:
+        report("OK", "retrieval index", f"local Chroma rebuilt, {count} chunks from {len(expected)} corpus files; fingerprint current")
     else:
+        detail = "; ".join(stale_reasons) if stale_reasons else "rebuild did not produce a complete current index"
         report("FAIL", "retrieval index",
-               "empty or out of date with raw/docs; run: python scripts/bootstrap.py --reindex")
+               f"stale ({detail}); run: python scripts/bootstrap.py --reindex")
 
 
 def ollama_models(base_url: str) -> set[str] | None:

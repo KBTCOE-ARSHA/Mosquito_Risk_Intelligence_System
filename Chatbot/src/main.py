@@ -1374,7 +1374,8 @@ class RAGPipeline:
     Supports Conversational, General, RAG, Structured DB, and Hybrid queries.
     """
 
-    def __init__(self):
+    def __init__(self, *, hotspot_provider=None):
+        self.hotspot_provider = hotspot_provider
         print("=" * 60)
         print("  Mosquito RAG Nashik — Grounded Orchestration Pipeline")
         print("=" * 60)
@@ -1466,6 +1467,7 @@ class RAGPipeline:
             Capability.STRUCTURED_SQL,
             StructuredSQLHandler(
                 structured_engine=getattr(self, "structured_engine", None),
+                hotspot_provider=getattr(self, "hotspot_provider", None),
                 prompt_builder=getattr(self, "prompt_builder", None),
                 llm=getattr(self, "llm", None),
                 cost_tracker=getattr(self, "cost_tracker", None),
@@ -1486,6 +1488,7 @@ class RAGPipeline:
             Capability.HYBRID_RAG_SQL,
             HybridHandler(
                 structured_engine=getattr(self, "structured_engine", None),
+                hotspot_provider=getattr(self, "hotspot_provider", None),
                 hybrid_retriever=getattr(self, "hybrid_retriever", None),
                 reranker=getattr(self, "reranker", None),
                 parent_child=getattr(self, "parent_child", None),
@@ -1598,6 +1601,10 @@ class RAGPipeline:
         # 3. Clean backend answer text of internal fallback artifacts
         if "answer" in payload:
             payload["answer"] = sanitize_answer_text(payload["answer"])
+            from src.localized_answers import localize_boundary_message
+            presentation_meta = dict(payload.get("metadata") or {})
+            presentation_meta["language"] = lang
+            payload["answer"] = localize_boundary_message(payload["answer"], presentation_meta)
 
         return payload
 

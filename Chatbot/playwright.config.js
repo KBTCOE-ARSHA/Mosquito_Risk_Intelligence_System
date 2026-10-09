@@ -4,7 +4,7 @@ const port = 8765;
 
 module.exports = defineConfig({
   testDir: "./tests/e2e",
-  testMatch: "critical-workflows.spec.js",
+  testMatch: ["critical-workflows.spec.js", "chat-report-separation.spec.js"],
   fullyParallel: false,
   workers: 1,
   timeout: 45_000,

@@ -213,8 +213,8 @@ def test_standalone_hindi_and_marathi_months_still_map():
 
 def test_domain_terms_are_not_replaced_inside_larger_devanagari_words():
     """Whole-token matching, not substring matching — the general form of the में bug."""
-    # डास (mosquito) inside डासांची must stay put; the listed डासांचे inflection still maps.
-    assert "mosquito" not in translate_query_to_english("डासांची पैदास", "mr", llm=MockLLMOffline())
+    # Unlisted inflections must stay intact; explicitly listed forms still map.
+    assert "mosquito" not in translate_query_to_english("डासांमुळे त्रास", "mr", llm=MockLLMOffline())
     assert "mosquito" in translate_query_to_english("एडिस डासांचे", "mr", llm=MockLLMOffline())
 
 
@@ -274,3 +274,15 @@ class TestHindiPreventionGuidelinesReachEnglish:
             "Which ward has the highest Breteau Index and what larvicide should be applied?",
         ):
             assert translate_query_to_english(query, "en", llm=MockLLMOffline()) == query
+
+
+def test_topic_words_translate_so_english_sources_are_retrieved():
+    """Untranslated लक्षण/फैलता matched the Marathi NMC page and produced Marathi
+    answers to Hindi questions; topic words and the state name are now mapped."""
+    from src.multilingual import translate_query_to_english
+
+    assert translate_query_to_english("डेंगू के लक्षण क्या हैं?", "hi") == "dengue के symptoms क्या हैं?"
+    assert "spread" in translate_query_to_english("मलेरिया कैसे फैलता है?", "hi")
+    assert translate_query_to_english("महाराष्ट्रात 2024 मध्ये डेंग्यूचे किती रुग्ण होते?", "mr").startswith("Maharashtra 2024")
+    # Whole-token matching: तापमान (temperature) is not ताप (fever).
+    assert "fever" not in translate_query_to_english("तापमान किती आहे", "mr")

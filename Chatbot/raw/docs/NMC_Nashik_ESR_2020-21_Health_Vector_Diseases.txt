@@ -8,9 +8,9 @@ Scope note: CITY-WIDE annual patient and death counts for NMC for 2019-20 and 20
 
 ## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2020-21; vector-relevant rows)
 | Source | Condition/Disease | No. of Patients 2019-20 | No. of Patients 2020-21 | No. of Deaths 2019-20 | No. of Deaths 2020-21 |
-| Mosquito | Malaria | 03 | 01 | 0 | 0 |
-| Mosquito | Dengue | 1460 | 420 | 02 | 0 |
-| Air [as classified in the source] | Chicken Guinea [chikungunya] | 10 | 347 | 0 | 0 |
+- Malaria in Nashik city (NMC Environmental Status Report 2020-21, source category: Mosquito): No. of Patients 2019-20 = 03; No. of Patients 2020-21 = 01; No. of Deaths 2019-20 = 0; No. of Deaths 2020-21 = 0
+- Dengue in Nashik city (NMC Environmental Status Report 2020-21, source category: Mosquito): No. of Patients 2019-20 = 1460; No. of Patients 2020-21 = 420; No. of Deaths 2019-20 = 02; No. of Deaths 2020-21 = 0
+- Chicken Guinea [chikungunya] in Nashik city (NMC Environmental Status Report 2020-21, source category: Air [as classified in the source]): No. of Patients 2019-20 = 10; No. of Patients 2020-21 = 347; No. of Deaths 2019-20 = 0; No. of Deaths 2020-21 = 0
 Narrative (as published, partly garbled in the PDF): "Significant number of dengue patients was found in 2019-20 which gradually decreased in 2020-21. As per table 7.3 two deaths occurred in 2019-20 and zero death occurred in 2020-21."
 Note: ESR 2019-20 reports 2019-20 as 62 dengue patients, 0 dengue deaths, 0 malaria and 7 chikungunya. ESR 2020-21 reports 2019-20 as 1460 dengue patients, 2 deaths, 03 malaria and 10 chikungunya. Both are reproduced as published; neither report explains the discrepancy.
 

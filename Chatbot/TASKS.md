@@ -591,7 +591,8 @@ Root causes found and fixed:
   case-count or larval-survey data". Inline chunk-header fragments and a trailing refusal after
   real content are removed from displayed answers.
 - **Bootstrap.** Rebuilds when the index differs from `raw/docs`; `--reindex`; pulls
-  `llama3.2:3b` if missing; warms the model for 60 minutes.
+  `llama3.2:3b` if missing; warms the model for 60 minutes. It reports but does not pull the
+  optional vision model.
 
 Corpus (`raw/docs`, 36 files, 666 chunks; provenance in `raw/docs/SOURCES.json` and
 `docs/KNOWLEDGE_SOURCES.md`):
@@ -613,7 +614,8 @@ Corpus (`raw/docs`, 36 files, 666 chunks; provenance in `raw/docs/SOURCES.json` 
   (readable by all roles).
 
 Results:
-- **Demo battery:** 26 questions, all answered from the intended authority, e.g. CDC life cycle
+- **Demo battery (2026-09-28 live run):** 26 questions were answered from the intended authority,
+  e.g. CDC life cycle
   (7–10 / 10–14 days), the six Indian Anopheles vectors, dengue warning signs, NMC dry-day advice,
   NMC ESR 2022-23 = 722 dengue cases, and NCVBDC Maharashtra 2024 = 19,385 cases / 40 deaths.
   "Does NMC publish ward-level hotspot data?" → no. Ward questions → labelled synthetic data.
@@ -626,14 +628,71 @@ Results:
   (64.7%, 0 high-safety failures, planner NO-GO). compileall, `node --check`, `git diff --check`
   and manifest JSON all pass.
 
+Hardening follow-up (2026-09-28):
+- Bootstrap freshness now uses a deterministic SHA-256 over project-relative paths and raw bytes
+  of all indexed `.txt`/`.pdf` files plus relevant `SOURCES.json` manifests. The fingerprint is
+  stored only after a verified local Chroma rebuild. Missing/legacy fingerprints rebuild once;
+  `--check` remains read-only and reports stale state; Pinecone behavior is unchanged.
+- `eval/demo_questions.py` now asserts HTTP success, non-empty answers, stable capability classes,
+  required RAG evidence, critical source families, the NMC ESR value 722, the NCVBDC Maharashtra
+  values 19,385 and 40, structured synthetic disclosure, unsupported-current-official safety,
+  and a non-RAG GENERAL control. Assertions avoid exact 3B-model prose and `--out` is preserved.
+- Focused offline tests cover path/content/manifest fingerprint invalidation, first/forced/legacy
+  rebuilds, unchanged skips, read-only stale checks, failed-rebuild persistence, and demo-eval
+  contracts. Stabilization remains frozen; no CURRENT marker was created.
+- **Verification:** forced local rebuild completed at 666 chunks / 36 documents and the next
+  `--check` reported the fingerprint current without rebuilding. The live Ollama battery passed
+  all assertions for 26/26 questions, including both critical statistics/source families.
+  Focused tests: 21 passed; affected suites: 155 passed; full offline suite (Hugging Face and
+  Transformers offline flags): 1,335 passed, 2 skipped. `compileall`, manifest JSON validation,
+  and `git diff --check` passed.
+
 Limitations:
-- NMC publishes no ward-level hotspots, case counts, larval indices or ward GIS. Ward-level
-  answers stay synthetic, and "current official NMC hotspots" returns the labelled synthetic
-  listing.
+- In the public official sources reviewed on 2026-09-28, no source was found that publishes
+  Nashik ward-level hotspots, case counts, larval indices or ward GIS. Ward-level answers stay
+  synthetic, and "current official NMC hotspots" returns the labelled synthetic listing.
 - The 3B model sometimes hedges or answers partially (e.g. larvicides lists MLO/IGR rather than
   every programme larvicide). Grounding checks block unsupported numbers and places, not every
   wrong sentence.
 - Chikungunya and some answers can copy source headings verbatim.
 - Legacy project summaries remain, labelled unofficial. Some thresholds (e.g. BI > 20) come from
   them.
-- NMC and WHO content is licensed for non-commercial use with attribution.
+- NMC content is documented for non-commercial use with attribution. WHO fact-sheet excerpts are
+  subject to WHO's source terms; this inventory does not assert a page-specific CC licence.
+
+
+# 18. Parent application integration — CURRENT (2026-10-04)
+
+The user's attached nine-step objective supersedes earlier freeze/deferred scope for these tasks. No deployment, containers, cloud models, commits or pushes. Preserve existing working edits.
+
+1. **COMPLETED — Hotspot provider boundary (2026-10-05).** Both structured and hybrid handlers use typed HotspotQuery/HotspotResult through an injected HotspotProvider. SQLite owns mapping/semantic validation/read-only execution; HTTP boundary makes no requests and reports unavailable. Distinct success/empty/stale/unavailable/error/auth/scope states; failed/stale results never enter inference. Contract in docs/HOTSPOT_PROVIDER_CONTRACT.md. 326 affected tests passed; compileall and git diff --check passed. Fixed reproduced English whitespace regression in retrieval_query without weakening its test. Full offline suite currently running as Node REPL jobs.offline (PID 160160); inspect the handle/output before deciding its state.
+2. **CURRENT — Verified parent identity integration boundary.** Existing API resolves only prototype tokens. Add a server-configured verifier interface returning canonical verified identity/session/scope, preserve local token fallback only when no parent verifier is configured; never accept browser role/scope or guess JWT claims.
+3. PENDING — Bounded, identity/session-bound conversation context.
+4. PENDING — Structured location/radius contract and honest availability states.
+5. PENDING — Governed/versioned ARSHA application help corpus.
+6. PENDING — Deterministic mosquito/Nashik/ARSHA domain boundary.
+7. PENDING — Reproduced security hardening (logs, EXIF, request bounds, timeouts/concurrency, session cleanup).
+8. PENDING — EN/HI/MR evaluation and reproducible fixes.
+9. PENDING — Local 1/5/10 concurrency baseline and demonstrated optimizations.
+
+External dependencies: actual upstream hotspot endpoint/auth/schema and authoritative data; verified parent identity transport contract; authoritative NMC geographic boundary. Do not fabricate them.
+
+Execution note: exec_command currently fails before commands start (PowerShell CoreCLR access denied). Read/write and child processes work through the Node REPL with node:fs/promises and node:child_process; Python is C:/Users/HP/AppData/Local/Programs/Python/Python313/python.exe. No AGENTS.md found in repository/checked ancestors.
+
+
+# 19. Ordinary chat silently creating reports — FIXED (2026-10-06)
+
+- Reproduced before editing in Playwright: Marathi prevention question POSTed to /reports and displayed the citizen-report success/pending-verification UI. Exact cause: frontend isReportIntent keyword regex plus attachment-as-authorization condition in the normal composer; report navigation inserted a reporting prefix. /ask itself was read-only.
+- Removed inferred submission authority. Send/Enter always use /ask. Only the separate Submit citizen report action calls /reports. Navigation/chips only open that feature; no persistent report routing flag exists. Reports still await human verification, and the full review/promotion workflow is preserved.
+- Added deterministic EN/HI/MR ARSHA help before model translation, localized accurate capabilities, token-based language detection, mixed-script preservation, and safe general-prevention fallback while retaining all official/protected/quantitative evidence gates. Retained local Ollama llama3.2:3b, authorization before RAG inference, synthetic disclosure and deterministic routing; no planner.
+- Updated branding to large, bold uppercase ARSHA in bright green against the existing dark theme.
+- Verified: 283 focused pytest checks; 7 Playwright tests including exact screenshot reproduction/fix, endpoint and database assertions, all required languages, attachments, stale-state sequence, staff cancellation, mobile layout, and human review/promotion/GIS. Routing-gap eval: 69/102 routing, 68/102 success, zero high-safety failures, existing NO-GO. compileall, JS syntax and diff whitespace checks passed.
+- Full offline suite at the original report fix: **1,361 passed, 2 skipped**, no deselections/module exclusions, via scripts/verify_chat_offline.py with external-service/model offline flags. A later real-Ollama retry reproduced two Marathi prevention refusals, mixed Hindi wording defects and English prose for a Hindi structured request. The bounded multilingual follow-up below addresses these defects; see docs/OLLAMA_LIVE_VERIFICATION_2026_10_06.md.
+- Details, files and EN/HI/MR examples: docs/CHAT_REPORT_REGRESSION_FIX.md. Existing prior working changes preserved.
+
+# 20. Multilingual live Ollama answer quality — VERIFIED FIX (2026-10-09)
+
+- Traced four real `llama3.2:3b` failures through `/ask`, language normalization, authorized Chroma retrieval/SQL, raw prompt and generation, high-risk verifier, fallback and final response. The causes were model output defects (garbled Marathi prevention and Hindi dengue wording), a literal place-name false rejection, an inadequate second-chance model fallback, and English canonical SQL presentation after correct fact rejection. A Hindi official-data phrase also exposed a language-detection tie.
+- Retained authorization before inference and strict number/place/current-official gates. Added equivalent EN/HI/MR place and digit checks, near-answer target-language instructions, a bounded same-evidence retry only for form/language defects, and narrow authorized-source prevention recovery when model output remains unusable. Verified structured values before fixed-language presentation, preserving names, numbers and synthetic disclosure. Localized boundary errors and the retrieved-excerpt limitation. No chat/report path, RBAC, corpus, provider, frontend or model architecture change.
+- Real Ollama: broad `/ask` matrix **53/53 HTTP 200 and assertions, zero report rows**, including the original failures three times each; final-code focused matrix **19/19 HTTP 200, assertions and successful model generations, zero report rows**, again three trials for each original failure; final-code 26-question demo rerun **26/26 HTTP 200 and contract assertions, zero report rows**. Raw traces in ignored `eval/reports/multilingual_after_2026_10_07.json`, `multilingual_after_focused_2026_10_08.json` and `multilingual_after_demo_2026_10_08.json`. Added focused regression tests and reproducible `eval/live_multilingual.py` harness. Full offline suite: **1,375 passed, 2 skipped**. `compileall -q src scripts tests eval` and `git diff --check` passed.
+- Remaining client limit: a Hindi official-hotspot answer took **46.16 seconds** while the browser `/ask` timeout is **35 seconds**. Backend correctness does not guarantee that response renders in the current client. Small-model prose can still vary beyond deterministic factual/form checks. No deployment or release claim.

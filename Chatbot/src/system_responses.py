@@ -74,42 +74,45 @@ class SystemResponseGenerator:
     def __init__(self, metadata: Dict[str, Any] = SYSTEM_METADATA):
         self.meta = metadata
 
-    def get_capabilities_response(self) -> str:
-        """Constructs full dynamic capability summary text."""
-        lines = [
-            self.meta["name"],
-            "Nashik vector-control guidance and reporting assistant",
-            "",
-            "I am ARSHA, an advisory vector-control assistant for Nashik Municipal Corporation.",
-            "I can answer domain knowledge questions, analyze ward-level surveillance statistics,",
-            "provide integrated vector management guidance, and answer unrelated general-knowledge questions",
-            "with the local language model. Official Nashik facts still come only from approved sources.",
-            "",
-            "Knowledge and guidance sources:",
-            *[f"  • {source}" for source in self.meta["knowledge_sources"]],
-            "",
-            "Supported mosquito species:",
-            *[f"  • {species}" for species in self.meta["supported_species"]],
-            "",
-            "Supported vector-control topics:",
-            *[f"  • {topic}" for topic in self.meta["supported_topics"]],
-            "",
-            "Supported ward statistics and surveillance data:",
-            *[f"  • {stat}" for stat in self.meta["supported_statistics"]],
-            "",
-            "Example questions:",
-            *[f'  • "{eq}"' for eq in self.meta["example_questions"]],
-            "",
-            "Type your query below to get started!"
-        ]
-        return "\n".join(lines)
+    def get_capabilities_response(self, language: str = "en") -> str:
+        """Truthful capability contract; never claims official/live demo values."""
+        answers = {
+            "en": (
+                "I am ARSHA, your mosquito and vector-control assistant. "
+                "I can explain mosquito breeding and prevention, dengue, malaria and chikungunya; "
+                "answer questions from authorized guidance; and explain Nashik/NMC information when evidence exists. "
+                "I can show clearly labelled synthetic demo hotspot and risk data, which are not official NMC surveillance. "
+                "Current or official Nashik facts require verified evidence; unavailable data will not be guessed. "
+                "You can ask in English, Hindi or Marathi. To report a breeding site, open the separate citizen report feature "
+                "and click Submit citizen report. Reports remain pending human verification. Ordinary chat never submits a report."
+            ),
+            "mr": (
+                "मी ARSHA, डास आणि रोगप्रतिबंधाबद्दल मदत करणारा सहाय्यक आहे. "
+                "डासांची पैदास आणि प्रतिबंध, डेंग्यू, मलेरिया व चिकुनगुनिया याबद्दल माहिती देऊ शकतो. "
+                "अधिकृत पुरावे उपलब्ध असल्यास नाशिक/NMC माहिती आणि परवानगी असलेल्या मार्गदर्शकांवर आधारित उत्तरे देतो. "
+                "Demo hotspot आणि risk माहिती कृत्रिम उदाहरणे आहेत; ती अधिकृत NMC सर्वेक्षण माहिती नाही. "
+                "आजची अधिकृत माहिती उपलब्ध नसेल तर मी अंदाज देत नाही. English, हिन्दी किंवा मराठीत विचारा. "
+                "पैदास स्थळाची तक्रार करण्यासाठी स्वतंत्र citizen report सुविधा उघडा आणि Submit citizen report दाबा. "
+                "अहवाल मानवी पडताळणीच्या प्रतीक्षेत राहतो. सामान्य चॅटमधून तक्रार पाठवली जात नाही."
+            ),
+            "hi": (
+                "मैं ARSHA, मच्छरों और रोगों की रोकथाम में मदद करने वाला सहायक हूँ. "
+                "मच्छरों का प्रजनन और रोकथाम, डेंगू, मलेरिया और चिकुनगुनिया समझा सकता हूँ. "
+                "प्रमाण उपलब्ध होने पर Nashik/NMC की जानकारी और अधिकृत दिशानिर्देशों के आधार पर उत्तर देता हूँ. "
+                "Demo hotspot और risk डेटा कृत्रिम उदाहरण हैं, आधिकारिक NMC निगरानी डेटा नहीं. "
+                "आज की आधिकारिक जानकारी उपलब्ध न हो तो अनुमान नहीं लगाता. English, हिन्दी या मराठी में पूछें. "
+                "प्रजनन स्थल की शिकायत के लिए अलग citizen report सुविधा खोलें और Submit citizen report दबाएं. "
+                "रिपोर्ट मानवीय सत्यापन की प्रतीक्षा में रहती है. सामान्य चैट से रिपोर्ट जमा नहीं होती."
+            ),
+        }
+        return answers.get(language, answers["en"])
 
-    def get_formatted_response(self, question: str, elapsed_ms: float = 0.0) -> Dict[str, Any]:
+    def get_formatted_response(self, question: str, elapsed_ms: float = 0.0, language: str = "en") -> Dict[str, Any]:
         """
         Formats the system intent response in standard pipeline dictionary format.
         Uses UnifiedResponse.create_system() for schema consistency (Phase 2.4.1).
         """
-        answer_text = self.get_capabilities_response()
+        answer_text = self.get_capabilities_response(language)
 
         response = UnifiedResponse.create_system(
             answer=answer_text,
