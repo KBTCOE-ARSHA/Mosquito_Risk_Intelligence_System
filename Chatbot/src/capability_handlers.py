@@ -1048,7 +1048,8 @@ class RAGHandler(CapabilityHandler):
 
         # 3. Context Expansion (Parent-Child)
         expanded_docs = self.parent_child.expand_context(
-            retrieved_docs=reranked_docs, window_size=1, user_context=effective_user
+            retrieved_docs=reranked_docs, window_size=1,
+            user_context=effective_user, corpus_domain=corpus_domain,
         )
 
         # 4. Mandatory Re-apply Authorization Filter (Task 3.1 invariant)

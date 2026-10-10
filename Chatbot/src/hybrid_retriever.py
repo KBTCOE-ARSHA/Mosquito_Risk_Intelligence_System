@@ -31,7 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.vectorstore import get_vectorstore
-from src.application_help import PUBLIC_HEALTH_DOMAIN, document_domain
+from src.application_help import APPLICATION_HELP_DOMAIN, PUBLIC_HEALTH_DOMAIN, document_domain
 from src.retrieval_diagnostics import stage_entry
 from src.request_timing import current as current_timing
 
@@ -137,7 +137,15 @@ class HybridRetriever:
         dense_failed = False
         dense_started = perf_counter()
         try:
-            dense_results = self.vectorstore.similarity_search_with_score(query, k=fetch_k)
+            # Help is a small explicit corpus: filter inside the vector backend
+            # before top-k, or global health hits can starve its dense pool.
+            # Legacy health chunks have no domain field, so their existing
+            # unfiltered vector query remains backward compatible.
+            dense_kwargs = ({"corpus_domain": corpus_domain}
+                            if corpus_domain == APPLICATION_HELP_DOMAIN else {})
+            dense_results = self.vectorstore.similarity_search_with_score(
+                query, k=fetch_k, **dense_kwargs
+            )
             dense_results = [(doc, score) for doc, score in dense_results
                              if document_domain(doc.metadata) == corpus_domain]
         except Exception as exc:

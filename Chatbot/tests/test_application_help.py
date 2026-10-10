@@ -14,6 +14,8 @@ from src.capability_routing import CapabilityRouter
 from src.corpus_metadata import GovernedDocument, govern_index_metadata
 from src.hybrid_retriever import HybridRetriever
 from src.location_chat import is_location_intent
+from src.parent_child_retriever import ParentChildRetriever
+from src.vectorstore import PineconeVectorStore, _ChromaBackendCompat
 from tests.test_pipeline_routes import build_fake_pipeline
 
 
@@ -97,6 +99,92 @@ def test_retrieval_separates_health_and_help_and_filters_protected_staff_doc():
     assert [doc.page_content for doc, _, _ in help_results] == [public_help.page_content]
     assert [doc.page_content for doc, _, _ in health_results] == [health.page_content]
     assert document_domain(health.metadata) == "public_health"
+
+
+def test_help_dense_top_k_is_filtered_inside_backend_before_ranking():
+    health = [_doc(f"public health guidance {i}") for i in range(25)]
+    help_doc = _doc("ARSHA help on submitting a citizen report", APPLICATION_HELP_DOMAIN)
+
+    class DomainStore:
+        def __init__(self):
+            self.documents = health + [help_doc]
+            self.calls = []
+
+        def list_all_documents(self):
+            return self.documents
+
+        def similarity_search_with_score(self, query, k=4, corpus_domain=None):
+            self.calls.append((k, corpus_domain))
+            pool = self.documents
+            if corpus_domain is not None:
+                pool = [doc for doc in pool if doc.metadata.get("corpus_domain") == corpus_domain]
+            return [(doc, float(rank)) for rank, doc in enumerate(pool[:k])]
+
+    store = DomainStore()
+    retriever = HybridRetriever(vectorstore=store)
+    diagnostics = {}
+    found = retriever.search("probe", fetch_k=3, top_k=3,
+                             user_context=auth.ANONYMOUS_USER,
+                             corpus_domain=APPLICATION_HELP_DOMAIN,
+                             diagnostics=diagnostics)
+    assert store.calls == [(3, APPLICATION_HELP_DOMAIN)]
+    assert found and all(document_domain(doc.metadata) == APPLICATION_HELP_DOMAIN
+                         for doc, _, _ in found)
+    assert [entry["source"] for entry in diagnostics["dense"]] == [help_doc.metadata["source"]]
+    assert diagnostics["bm25"] and diagnostics["rrf"]
+    assert all("application_help" in entry["source"] for entry in diagnostics["bm25"])
+    assert all("application_help" in entry["source"] for entry in diagnostics["rrf"])
+
+
+def test_vector_adapters_push_help_filter_into_query(tmp_path):
+    from langchain_community.vectorstores import Chroma
+
+    class Embeddings:
+        def embed_documents(self, texts):
+            return [[0.0, 1.0] if "help" in text else [1.0, 0.0] for text in texts]
+
+        def embed_query(self, text):
+            return [1.0, 0.0]
+
+    health = [_doc(f"health guidance {i}") for i in range(12)]
+    help_doc = _doc("application help guidance", APPLICATION_HELP_DOMAIN)
+    raw = Chroma.from_documents(health + [help_doc], Embeddings(),
+                                persist_directory=str(tmp_path / "help-domain"),
+                                collection_name="help_domain_test")
+    chroma = object.__new__(_ChromaBackendCompat)
+    chroma._store = raw
+    assert all(document_domain(doc.metadata) == "public_health"
+               for doc, _ in chroma.similarity_search_with_score("probe", k=3))
+    filtered = chroma.similarity_search_with_score(
+        "probe", k=3, corpus_domain=APPLICATION_HELP_DOMAIN
+    )
+    assert [doc.page_content for doc, _ in filtered] == [help_doc.page_content]
+    assert filtered[0][0].metadata["corpus_domain"] == APPLICATION_HELP_DOMAIN
+
+    pinecone = object.__new__(PineconeVectorStore)
+    pinecone._embeddings = Embeddings()
+    pinecone._index = Mock()
+    pinecone._index.query.return_value = {"matches": []}
+    pinecone.similarity_search_with_score("probe", k=3,
+                                          corpus_domain=APPLICATION_HELP_DOMAIN)
+    assert pinecone._index.query.call_args.kwargs["filter"] == {
+        "corpus_domain": {"$eq": APPLICATION_HELP_DOMAIN}
+    }
+
+
+def test_context_expansion_checks_domain_before_merging_neighbor_text():
+    help_doc = _doc("HELP ONLY", APPLICATION_HELP_DOMAIN)
+    health_doc = _doc("HEALTH ONLY")
+    for chunk_id, doc in ((10, help_doc), (11, health_doc)):
+        doc.metadata.update({"chunk_id": chunk_id, "doc_name": "shared.txt",
+                             "source": "test/shared.txt"})
+    expander = ParentChildRetriever(vectorstore=None, documents=[help_doc, health_doc])
+    help_context = expander.expand_context([help_doc], user_context=auth.ANONYMOUS_USER,
+                                           corpus_domain=APPLICATION_HELP_DOMAIN)
+    health_context = expander.expand_context([health_doc], user_context=auth.ANONYMOUS_USER,
+                                             corpus_domain="public_health")
+    assert [doc.page_content for doc in help_context] == ["HELP ONLY"]
+    assert [doc.page_content for doc in health_context] == ["HEALTH ONLY"]
 
 
 def test_product_rag_uses_only_help_chunks_even_after_context_expansion():
