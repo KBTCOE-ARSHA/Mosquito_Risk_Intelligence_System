@@ -606,7 +606,7 @@ class StructuredSQLHandler(CapabilityHandler):
         sql = provider_result.sql
         if provider_result.state is not HotspotState.SUCCESS:
             return _provider_limitation(self, request, provider_result, total_start, search_q)
-        raw_data = list(provider_result.records)
+        raw_data = [record.values for record in provider_result.normalized_records]
         structured_provenance = structured_result_provenance(provider_result.as_structured_result())
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
@@ -722,7 +722,7 @@ class StructuredSQLHandler(CapabilityHandler):
         evidence_items = (
             Evidence.for_structured_query(
                 source_id=provider_result.source_id,
-                summary=f"SQL query: {sql}",
+                summary=f"SQL query: {sql}" if sql else f"Provider data: {provider_result.source_id}",
                 record_count=len(raw_data),
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),
@@ -1451,7 +1451,7 @@ class HybridHandler(CapabilityHandler):
         expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
 
         # Authorized provider records are the only source of structured facts.
-        raw_data = list(provider_result.records)
+        raw_data = [record.values for record in provider_result.normalized_records]
         structured_provenance = structured_result_provenance(provider_result.as_structured_result())
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
@@ -1584,9 +1584,10 @@ class HybridHandler(CapabilityHandler):
                     page=str(page) if page is not None else None,
                 ))
 
-        sources.append(SourceEntry(document="hotspots.db (SQLite)"))
+        source_label = provider_result.source_label or provider_result.source_id
+        sources.append(SourceEntry(document=source_label))
         if _retrieval_diagnostics is not None:
-            append_structured_source(_retrieval_diagnostics, "hotspots.db (SQLite)")
+            append_structured_source(_retrieval_diagnostics, source_label)
 
         response_meta = ResponseMetadata(
             request_id=req_id,
@@ -1666,7 +1667,7 @@ class HybridHandler(CapabilityHandler):
         evidence_items = tuple(doc_evidence) + (
             Evidence.for_structured_query(
                 source_id=provider_result.source_id,
-                summary=f"SQL query: {sql}",
+                summary=f"SQL query: {sql}" if sql else f"Provider data: {provider_result.source_id}",
                 record_count=len(raw_data),
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),

@@ -267,8 +267,8 @@ def test_community_cannot_list_reports(client):
 def test_invalid_token_cannot_list_reports(client):
     _submit_sample_report(client)
     resp = client.get("/reports", headers={"Authorization": "Bearer bogus-token"})
-    assert resp.status_code == 403
-    assert "Staff authorization is invalid" in resp.json()["detail"]
+    assert resp.status_code == 401
+    assert "Invalid authorization token" in resp.json()["detail"]
 
 
 def test_field_worker_can_list_reports(client, field_worker_headers):
@@ -293,8 +293,8 @@ def test_protected_report_image_api_requires_valid_staff_permission_and_returns_
     admin = client.get(endpoint, headers=admin_headers)
 
     assert no_token.status_code == 401
-    assert invalid_token.status_code == 403
-    assert community.status_code == 403
+    assert invalid_token.status_code == 401
+    assert community.status_code == 401
     for authorized in (field_worker, admin):
         assert authorized.status_code == 200
         assert authorized.content.startswith(b"\xff\xd8\xff")

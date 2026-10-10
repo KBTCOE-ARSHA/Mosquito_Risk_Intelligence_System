@@ -115,7 +115,7 @@ def test_community_cannot_create_list_or_read_candidates(client, field_headers):
     assert client.post("/hotspot-candidates", json=body).status_code == 401
     assert client.get("/hotspot-candidates").status_code == 401
     assert client.get(f"/hotspot-candidates/{candidate['candidate_id']}").status_code == 401
-    assert client.get("/hotspot-candidates", headers={"Authorization": "Bearer invalid"}).status_code == 403
+    assert client.get("/hotspot-candidates", headers={"Authorization": "Bearer invalid"}).status_code == 401
 
 
 def test_field_worker_can_create_only_from_a_human_verified_source(client, field_headers):

@@ -98,3 +98,54 @@ test('chat waits through 35 seconds but aborts at the finite 60-second limit', a
   await page.clock.fastForward(25_000);
   await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
 });
+
+test('browser reuses only the active server conversation id and starts fresh on new chat', async ({page})=>{
+ await openUi(page);
+ const bodies=[];
+ await page.route('**/ask', async route=>{
+  bodies.push(route.request().postDataJSON());
+  await route.fulfill({json:{answer:'Safe public answer',sources:[],metadata:{route:'rag',language:'en'},
+    capability:'RAG',evidence:[],conversation_id:bodies.length<3?'server-public-1':'server-public-2',
+    conversation_reset:false,context_used:bodies.length===2}});
+ });
+ await ask(page,'What does NMC do for mosquito control?');
+ await ask(page,'Does that include fogging?');
+ expect(bodies[0].conversation_id).toBeUndefined();
+ expect(bodies[1].conversation_id).toBe('server-public-1');
+ await page.locator('#sidebarToggleBtn').click();
+ await page.locator('#newChatBtn').click();
+ await ask(page,'What is dengue?');
+ expect(bodies[2].conversation_id).toBeUndefined();
+ const stored=await page.evaluate(()=>localStorage.getItem('mosquito_rag_conversations_v1'));
+ expect(stored).not.toContain('server-public-1');
+});
+
+test('staff server conversation id is discarded on role transition', async ({page})=>{
+ await openUi(page);
+ await page.route('**/auth/session',route=>route.fulfill({json:{access_mode:'staff',authenticated:true,
+  role:'admin',user_id:'e2e_admin',permissions:[]}}));
+ const bodies=[];
+ await page.route('**/ask',async route=>{
+  bodies.push(route.request().postDataJSON());
+  await route.fulfill({json:{answer:bodies.length===1?'PROTECTED_STAFF_ANSWER':'Public answer',sources:[],
+    metadata:{route:'rag',language:'en'},capability:'RAG',evidence:[],
+    conversation_id:bodies.length===1?'server-staff-1':'server-public-1',
+    conversation_reset:false,context_used:false}});
+ });
+ await page.locator('#roleSwitchBtn').click();
+ await page.locator('input[name="userRoleChoice"][value="administrator"]').check();
+ await page.locator('#staffTokenInput').fill('arsha-e2e-admin-token');
+ await page.locator('#saveRoleBtn').click();
+ await expect(page.locator('#currentRoleBadge')).toContainText('Administrator');
+ await ask(page,'What does NMC do for mosquito control?');
+ await page.locator('#roleSwitchBtn').click();
+ await page.locator('input[name="userRoleChoice"][value="citizen"]').check();
+ await page.locator('#saveRoleBtn').click();
+ await expect(page.locator('#currentRoleBadge')).toContainText('Citizen');
+ await ask(page,'Does that include fogging?');
+ expect(bodies[1].conversation_id).toBeUndefined();
+ await expect(page.getByText('PROTECTED_STAFF_ANSWER')).toHaveCount(0);
+ const stored=await page.evaluate(()=>localStorage.getItem('mosquito_rag_conversations_v1'));
+ expect(stored).not.toContain('server-staff-1');
+ expect(stored).not.toContain('PROTECTED_STAFF_ANSWER');
+});

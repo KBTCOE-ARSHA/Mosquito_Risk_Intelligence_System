@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import secrets
 import sys
@@ -40,7 +41,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from src import request_timing
 
@@ -84,6 +85,7 @@ from src.operations import (
 
 from src.auth import (
     ANONYMOUS_USER,
+    AuthState,
     DataClassification,
     LEGACY_STAFF_HEADER,
     Permission,
@@ -91,7 +93,7 @@ from src.auth import (
     Role,
     UserContext,
     is_staff_configured,
-    resolve_user_from_headers,
+    resolve_auth_result,
 )
 from src.policy_engine import (
     GovernanceBoundary,
@@ -137,10 +139,27 @@ REPORTS_ADMIN_HEADER = "X-Reports-Admin-Token"
 
 
 # ── Request/Response schemas ──
+class AskLocation(BaseModel):
+    """Ephemeral proximity criteria; never an identity or scope assertion."""
+    latitude: float = Field(..., ge=-90, le=90, description="WGS84 latitude")
+    longitude: float = Field(..., ge=-180, le=180, description="WGS84 longitude")
+    radius_km: Optional[float] = Field(None, gt=0, le=50, description="Search radius in km; defaults to 5")
+
+    @field_validator("latitude", "longitude", "radius_km", mode="before")
+    @classmethod
+    def finite_number(cls, value: Any) -> Any:
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                  or not math.isfinite(value)):
+            raise ValueError("Location values must be finite numbers")
+        return value
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="User question")
     language: Optional[str] = Field("auto", description="Target response language: 'auto', 'en', 'mr', 'hi'")
     request_id: Optional[str] = Field(None, description="Optional client-supplied UUID request identifier")
+    conversation_id: Optional[str] = Field(None, max_length=128, description="Opaque server-issued conversation identifier")
+    location: Optional[AskLocation] = Field(None, description="Optional request-scoped proximity criteria")
 
 
 class AskResponse(BaseModel):
@@ -149,6 +168,9 @@ class AskResponse(BaseModel):
     metadata: dict[str, Any]
     capability: Optional[str] = Field(None, description="Deterministic canonical capability executed")
     evidence: Optional[list[dict[str, Any]]] = Field(None, description="Authorization-filtered structured evidence items")
+    conversation_id: Optional[str] = Field(None, description="Opaque server-issued conversation identifier")
+    conversation_reset: Optional[bool] = Field(None, description="Requested context was unavailable or identity-bound elsewhere")
+    context_used: Optional[bool] = Field(None, description="Deterministic follow-up hint was applied")
 
 
 class OfficialHotspotItem(BaseModel):
@@ -203,6 +225,14 @@ def _get_pipeline() -> Any:
                 from src.main import RAGPipeline
                 _pipeline = RAGPipeline()
     return _pipeline
+
+
+def _get_location_provider() -> Any:
+    """Use an injected pipeline provider when present without loading Ollama."""
+    if _pipeline is not None and getattr(_pipeline, "hotspot_provider", None) is not None:
+        return _pipeline.hotspot_provider
+    from src.location_chat import default_location_provider
+    return default_location_provider()
 
 
 def _answer_with_pipeline(
@@ -352,16 +382,25 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def _request_identity(authorization: Optional[str], legacy_token: Optional[str]):
+    """Resolve once and keep authentication failure separate from authorization."""
+    result = resolve_auth_result(authorization=authorization, legacy_token=legacy_token)
+    if result.state is AuthState.UNAVAILABLE:
+        raise HTTPException(status_code=503, detail="Authentication provider is unavailable.")
+    if result.state in {AuthState.INVALID, AuthState.EXPIRED}:
+        raise HTTPException(
+            status_code=401, detail="Invalid authorization token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return result
+
+
 def resolve_user(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     """FastAPI dependency — resolve caller identity from request headers."""
-    user, _ = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
-    return user
+    return _request_identity(authorization, legacy_token).user
 
 
 def _require_staff_permission(
@@ -374,20 +413,15 @@ def _require_staff_permission(
     if not is_staff_configured():
         raise HTTPException(status_code=503, detail="Report administration is not configured.")
 
-    user, token_supplied = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
+    result = _request_identity(authorization, legacy_token)
+    user = result.user
 
-    if not token_supplied:
+    if result.state is AuthState.ANONYMOUS:
         raise HTTPException(
             status_code=401,
             detail="Staff authorization is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    if not user.authenticated:
-        raise HTTPException(status_code=403, detail="Staff authorization is invalid.")
 
     if not user.has_permission(permission):
         raise HTTPException(status_code=403, detail="Insufficient permissions.")
@@ -583,15 +617,7 @@ async def get_auth_session(
     not verify is a 401, the same as on /ask, so a wrong token can never be shown
     as a staff session.
     """
-    user, token_supplied = resolve_user_from_headers(
-        authorization=authorization, legacy_token=legacy_token
-    )
-    if token_supplied and not user.authenticated:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid authorization token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    user = _request_identity(authorization, legacy_token).user
     if not user.authenticated:
         return {"access_mode": "citizen", "authenticated": False, "role": user.role.value,
                 "user_id": None, "permissions": sorted(p.value for p in user.permissions)}
@@ -674,13 +700,29 @@ async def ask(
     # to ANONYMOUS_USER (community role), preserving the public nature of the
     # endpoint while enabling staff access to restricted knowledge.
     auth_started = time.perf_counter()
-    user_context, token_supplied = resolve_user_from_headers(
-        authorization=authorization, legacy_token=legacy_token
-    )
-    if token_supplied and user_context == ANONYMOUS_USER:
-        # Invalid token explicitly provided. Fail closed rather than silently
-        # falling back to anonymous, to prevent accidental information hiding.
-        raise HTTPException(status_code=401, detail="Invalid authorization token.")
+    user_context = _request_identity(authorization, legacy_token).user
+
+    # Conversation hints are consulted only after the current credential has
+    # been verified. They cannot supply identity, permission, evidence or data.
+    from src.conversation_context import CONVERSATIONS, resolve_followup
+    from src.location_chat import (LocationResult, LocationState, asks_current_official,
+                                   is_location_intent, is_reference_followup,
+                                   location_response, query_nearby, radius_from_question)
+    from src.hotspot_provider import ProximityCriteria
+    from src.multilingual import detect_language
+    language = request.language if request.language in {"en", "hi", "mr"} else detect_language(request.question)
+    conversation = None
+    effective_question = request.question
+    context_used = False
+    needs_clarification = False
+    try:
+        conversation = CONVERSATIONS.open(user_context, authorization, legacy_token, request.conversation_id)
+        effective_question, context_used, needs_clarification = resolve_followup(
+            request.question, conversation, language
+        )
+    except Exception as exc:
+        # Storage failure must not change authorization or stop a normal /ask.
+        logger.warning("Conversation store unavailable (type=%s)", type(exc).__name__)
 
     started_at = time.time()
     req_id = request.request_id or str(uuid.uuid4())
@@ -688,15 +730,81 @@ async def ask(
     trace.add("authentication_context", (time.perf_counter() - auth_started) * 1000)
     trace_token = request_timing.activate(trace)
     try:
+        location_intent = is_location_intent(request.question)
+        if location_intent:
+            try:
+                radius = (request.location.radius_km if request.location and request.location.radius_km is not None
+                          else radius_from_question(request.question))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            radius = 5.0 if radius is None else radius
+            if request.location is None:
+                location_result = LocationResult(LocationState.LOCATION_REQUIRED)
+            elif is_reference_followup(request.question) and not (conversation and conversation.proximity):
+                location_result = LocationResult(LocationState.CONTEXT_REQUIRED)
+            elif asks_current_official(request.question):
+                location_result = LocationResult(LocationState.LOCATION_UNAVAILABLE)
+            else:
+                criteria = ProximityCriteria(request.location.latitude,
+                                             request.location.longitude, radius)
+                try:
+                    provider = _get_location_provider()
+                except Exception:
+                    location_result = LocationResult(LocationState.ERROR)
+                else:
+                    with request_timing.span("location_provider_and_threadpool"):
+                        location_result = await run_in_threadpool(
+                            query_nearby, provider, request.question,
+                            criteria, user=user_context,
+                        )
+            result = location_response(location_result, language=language, radius_km=radius,
+                                       request_id=req_id,
+                                       official_requested=asks_current_official(request.question))
+            trace.route = "structured"
+            if conversation is not None:
+                result.update(conversation_id=conversation.conversation_id,
+                              conversation_reset=conversation.reset,
+                              context_used=bool(conversation.proximity and
+                                                is_reference_followup(request.question) and
+                                                request.location is not None))
+                if location_result.state is not LocationState.LOCATION_REQUIRED:
+                    try:
+                        CONVERSATIONS.record(conversation, user_context, request.question, result, language)
+                    except Exception as exc:
+                        logger.warning("Conversation hint recording failed (type=%s)", type(exc).__name__)
+            return result
+        if needs_clarification:
+            clarification = {
+                "en": "Which earlier topic or demo area do you mean? Please name it so I can check it safely.",
+                "hi": "आप किस पहले विषय या डेमो क्षेत्र की बात कर रहे हैं? सुरक्षित जाँच के लिए उसका नाम बताएं।",
+                "mr": "तुम्ही आधीचा कोणता विषय किंवा डेमो भाग म्हणता आहात? सुरक्षितपणे तपासण्यासाठी त्याचे नाव सांगा.",
+            }
+            result = {
+                "answer": clarification.get(language, clarification["en"]),
+                "sources": [], "evidence": [], "capability": "SYSTEM_INFO",
+                "metadata": {"request_id": req_id, "route": "system", "language": language,
+                             "answer_mode": "conversation_clarification"},
+            }
+            if conversation is not None:
+                result.update(conversation_id=conversation.conversation_id,
+                              conversation_reset=conversation.reset, context_used=False)
+            return result
         with request_timing.span("pipeline_and_threadpool"):
             result = await run_in_threadpool(
                 _answer_with_pipeline,
-                request.question,
-                request.language or "auto",
+                effective_question,
+                language if context_used else (request.language or "auto"),
                 req_id,
                 user_context,
             )
         trace.route = (result.get("metadata") or {}).get("route")
+        if conversation is not None:
+            result.update(conversation_id=conversation.conversation_id,
+                          conversation_reset=conversation.reset, context_used=context_used)
+            try:
+                CONVERSATIONS.record(conversation, user_context, effective_question, result, language)
+            except Exception as exc:
+                logger.warning("Conversation hint recording failed (type=%s)", type(exc).__name__)
         return result
     except HTTPException:
         raise
