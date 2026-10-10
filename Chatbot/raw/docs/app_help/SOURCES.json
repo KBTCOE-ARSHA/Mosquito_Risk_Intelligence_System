@@ -1,0 +1,6 @@
+[
+  {"file":"ARSHA_Chat_and_Scope.txt","title":"ARSHA application help: chat and scope","organization":"ARSHA project","doc_type":"Application help","licence":"Project-authored text","corpus_domain":"application_help","classification":"public","allowed_roles":"community","source_type":"reference_document","version_id":"2026-10-10.1"},
+  {"file":"ARSHA_Citizen_Reporting.txt","title":"ARSHA application help: citizen reporting","organization":"ARSHA project","doc_type":"Application help","licence":"Project-authored text","corpus_domain":"application_help","classification":"public","allowed_roles":"community","source_type":"reference_document","version_id":"2026-10-10.1"},
+  {"file":"ARSHA_Hotspot_Visibility.txt","title":"ARSHA application help: hotspot visibility","organization":"ARSHA project","doc_type":"Application help","licence":"Project-authored text","corpus_domain":"application_help","classification":"public","allowed_roles":"community","source_type":"reference_document","version_id":"2026-10-10.1"},
+  {"file":"ARSHA_Location_and_Context.txt","title":"ARSHA application help: location and context","organization":"ARSHA project","doc_type":"Application help","licence":"Project-authored text","corpus_domain":"application_help","classification":"public","allowed_roles":"community","source_type":"reference_document","version_id":"2026-10-10.1"}
+]

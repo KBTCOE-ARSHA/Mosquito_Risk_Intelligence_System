@@ -1,0 +1,8 @@
+# ARSHA chat and supported questions
+ARSHA is a mosquito and vector-control assistant for Nashik. Ordinary chat can answer questions about mosquito breeding, prevention, dengue, malaria and chikungunya using authorized guidance. It can show clearly labelled synthetic demo surveillance figures. Current or official NMC facts require evidence; unavailable official data is not guessed.
+
+## Languages and question scope
+The chat accepts English, Hindi and Marathi questions. Simple questions about what ARSHA can do receive a fixed system response without document retrieval or a model call. Richer questions about using ARSHA are answered from governed application-help documents. General non-mosquito questions can use the local model as general knowledge, without pretending to cite ARSHA, NMC or official records.
+
+## Evidence and unsupported requests
+Document-backed answers use only retrieved material allowed for the current user. This does not make every answer a live or official government fact. Requests for unavailable current NMC surveillance, protected records or workflow actions are refused or described as unavailable rather than completed by chat. A chat answer cannot submit, verify, accept or promote a report or hotspot.

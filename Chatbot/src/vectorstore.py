@@ -10,7 +10,8 @@ Public API (all backends):
     EMBEDDING_MODEL_NAME     → str, the active embedding model
 
 PineconeVectorStore public methods:
-    similarity_search_with_score(query, k)  → List[Tuple[Document, float]]
+    similarity_search_with_score(query, k, corpus_domain=None)
+        → List[Tuple[Document, float]]
     list_all_documents()                    → List[Document]
     count()                                 → int
 """
@@ -96,15 +97,14 @@ class PineconeVectorStore:
     # ── Public API ──────────────────────────────────────────────────
 
     def similarity_search_with_score(
-        self, query: str, k: int = 4
+        self, query: str, k: int = 4, corpus_domain: str | None = None
     ) -> List[Tuple[Document, float]]:
         """Return top-k documents with cosine distance scores (0=identical, 2=opposite)."""
         query_vector = self._embeddings.embed_query(query)
-        result = self._index.query(
-            vector=query_vector,
-            top_k=k,
-            include_metadata=True,
-        )
+        query_args = {"vector": query_vector, "top_k": k, "include_metadata": True}
+        if corpus_domain is not None:
+            query_args["filter"] = {"corpus_domain": {"$eq": corpus_domain}}
+        result = self._index.query(**query_args)
         docs = []
         for match in result.get("matches", []):
             meta = dict(match.get("metadata", {}) or {})
@@ -194,8 +194,9 @@ class _ChromaBackendCompat:
         self._store = chroma_store
         self._embeddings = _get_embedding_model()
 
-    def similarity_search_with_score(self, query, k=4):
-        return self._store.similarity_search_with_score(query, k=k)
+    def similarity_search_with_score(self, query, k=4, corpus_domain: str | None = None):
+        kwargs = {"filter": {"corpus_domain": corpus_domain}} if corpus_domain is not None else {}
+        return self._store.similarity_search_with_score(query, k=k, **kwargs)
 
     def list_all_documents(self):
         collection = getattr(self._store, "_collection", None)

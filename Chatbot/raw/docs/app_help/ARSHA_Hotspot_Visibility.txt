@@ -1,0 +1,8 @@
+# Hotspot kinds and visibility
+A citizen report is an unverified submission awaiting human review. A hotspot candidate is a separate operational proposal that authorized staff may create from a human-verified report. An accepted candidate is not yet an operational hotspot. Promotion is a separate, explicit authorized human decision that creates an operational hotspot record. AI output never performs these decisions.
+
+## Synthetic demo data
+The public demo hotspot and risk figures come from a synthetic SQLite surveillance dataset. They are examples, not current or official NMC surveillance or a verified operational hotspot map. The demo rows currently lack hotspot latitude and longitude, so ARSHA cannot calculate real nearby distance from them.
+
+## Public and staff views
+Citizens may use public chat and the public report form, but cannot view protected report contents, staff-only operational records or restricted hotspot coordinates through chat. Staff access uses server-verified identity, permissions and jurisdiction. A field worker's browser location or wording cannot expand their assigned zone. The public operational GIS endpoint currently returns no operational records because no explicit publication decision and status exist. Human promotion alone does not publish a hotspot to public GIS.

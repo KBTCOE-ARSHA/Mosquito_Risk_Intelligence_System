@@ -31,6 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.vectorstore import get_vectorstore
+from src.application_help import APPLICATION_HELP_DOMAIN, PUBLIC_HEALTH_DOMAIN, document_domain
 from src.retrieval_diagnostics import stage_entry
 from src.request_timing import current as current_timing
 
@@ -110,6 +111,7 @@ class HybridRetriever:
         fetch_k: int = 20,
         diagnostics: Dict[str, Any] | None = None,
         user_context: Optional[object] = None,
+        corpus_domain: str = PUBLIC_HEALTH_DOMAIN,
     ) -> List[Tuple[Document, float]]:
         """
         Executes dense vector search and sparse BM25 search, then fuses rankings via RRF.
@@ -135,7 +137,17 @@ class HybridRetriever:
         dense_failed = False
         dense_started = perf_counter()
         try:
-            dense_results = self.vectorstore.similarity_search_with_score(query, k=fetch_k)
+            # Help is a small explicit corpus: filter inside the vector backend
+            # before top-k, or global health hits can starve its dense pool.
+            # Legacy health chunks have no domain field, so their existing
+            # unfiltered vector query remains backward compatible.
+            dense_kwargs = ({"corpus_domain": corpus_domain}
+                            if corpus_domain == APPLICATION_HELP_DOMAIN else {})
+            dense_results = self.vectorstore.similarity_search_with_score(
+                query, k=fetch_k, **dense_kwargs
+            )
+            dense_results = [(doc, score) for doc, score in dense_results
+                             if document_domain(doc.metadata) == corpus_domain]
         except Exception as exc:
             logger.warning("Dense vector retrieval failed; trying BM25 (%s)", type(exc).__name__)
             dense_results = []
@@ -168,15 +180,19 @@ class HybridRetriever:
         q_tokens = tokenize(query)
         bm25_scores = None
         if self.bm25 and q_tokens:
-            bm25_scores = self.bm25.get_scores(q_tokens)
+            bm25_scores = np.asarray(self.bm25.get_scores(q_tokens))
+            eligible_indices = np.array([
+                i for i, doc in enumerate(self.documents)
+                if document_domain(doc.metadata) == corpus_domain
+            ], dtype=np.intp)
             if dense_failed:
                 # BM25Okapi scores can be negative in small corpora even for
                 # matching documents. Use direct token membership to identify
                 # documents that have grounded lexical overlap with the query.
                 q_token_set = set(q_tokens)
                 matched_indices = np.array([
-                    i for i, doc in enumerate(self.documents)
-                    if q_token_set & set(tokenize(doc.page_content))
+                    i for i in eligible_indices
+                    if q_token_set & set(tokenize(self.documents[i].page_content))
                 ], dtype=np.intp)
                 if matched_indices.size > 0:
                     bm25_top_indices = matched_indices[
@@ -185,7 +201,9 @@ class HybridRetriever:
                 else:
                     bm25_top_indices = np.array([], dtype=np.intp)
             else:
-                bm25_top_indices = np.argsort(bm25_scores)[::-1][:fetch_k]
+                bm25_top_indices = eligible_indices[
+                    np.argsort(bm25_scores[eligible_indices])[::-1]
+                ][:fetch_k]
         else:
             bm25_top_indices = []
         trace = current_timing()

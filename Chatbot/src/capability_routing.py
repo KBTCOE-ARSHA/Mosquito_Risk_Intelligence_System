@@ -540,6 +540,17 @@ class CapabilityRouter:
                 requires_clarification=False
             )
 
+        # Explanations of how this application works are governed document
+        # questions. A record-specific command remains on the mutation path.
+        from src.application_help import classify_application_help
+        if classify_application_help(query_lower):
+            return RoutingDecision(
+                capability=Capability.RAG,
+                intent=Intent.KNOWLEDGE_QUESTION,
+                confidence=0.95,
+                reason="Application-help question; retrieve governed product documentation",
+            )
+
         # 2. Workflow Mutation Detection (Task 10C)
         # Checked before system intent and before the knowledge/data router so a
         # command can never be answered as though it were a question. State

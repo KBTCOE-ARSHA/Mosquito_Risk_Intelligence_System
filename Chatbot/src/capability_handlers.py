@@ -962,24 +962,33 @@ class RAGHandler(CapabilityHandler):
         lang = request.language
         effective_user = request.user_context
         _retrieval_diagnostics = request.diagnostics
+        from src.application_help import (APPLICATION_HELP_DOMAIN, PUBLIC_HEALTH_DOMAIN,
+                                          classify_application_help, document_domain,
+                                          help_retrieval_query)
+        help_topic = classify_application_help(request.raw_query)
+        corpus_domain = APPLICATION_HELP_DOMAIN if help_topic else PUBLIC_HEALTH_DOMAIN
+        retrieval_text = help_retrieval_query(help_topic) if help_topic else retrieval_query(search_q)
+        domain_filter = {"corpus_domain": APPLICATION_HELP_DOMAIN} if help_topic else {}
 
         # 1. Authorization-aware Hybrid Retrieval (Dense + BM25 + RRF)
         retrieval_start = time.time()
         try:
             if _retrieval_diagnostics is None:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=retrieval_query(search_q),
+                    query=retrieval_text,
                     top_k=15,
                     fetch_k=20,
                     user_context=effective_user,
+                    **domain_filter,
                 )
             else:
                 hybrid_results = self.hybrid_retriever.search(
-                    query=retrieval_query(search_q),
+                    query=retrieval_text,
                     top_k=15,
                     fetch_k=20,
                     diagnostics=_retrieval_diagnostics,
                     user_context=effective_user,
+                    **domain_filter,
                 )
         except RetrievalUnavailableError:
             response = UnifiedResponse.create_error(
@@ -1018,13 +1027,13 @@ class RAGHandler(CapabilityHandler):
         # 2. Cross-Encoder Reranking
         if _retrieval_diagnostics is None:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=retrieval_query(search_q),
+                query=retrieval_text,
                 candidate_docs=candidate_docs,
                 top_k=5,
             )
         else:
             reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=retrieval_query(search_q),
+                query=retrieval_text,
                 candidate_docs=candidate_docs,
                 top_k=5,
                 diagnostics=_retrieval_diagnostics,
@@ -1039,11 +1048,14 @@ class RAGHandler(CapabilityHandler):
 
         # 3. Context Expansion (Parent-Child)
         expanded_docs = self.parent_child.expand_context(
-            retrieved_docs=reranked_docs, window_size=1, user_context=effective_user
+            retrieved_docs=reranked_docs, window_size=1,
+            user_context=effective_user, corpus_domain=corpus_domain,
         )
 
         # 4. Mandatory Re-apply Authorization Filter (Task 3.1 invariant)
         expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
+        expanded_docs = [doc for doc in expanded_docs
+                         if document_domain(doc.metadata) == corpus_domain]
 
         # Retrieval always happens first.  Only an empty authorized context may
         # use model knowledge, and only through the independent deterministic
@@ -1051,7 +1063,7 @@ class RAGHandler(CapabilityHandler):
         if not expanded_docs:
             from src.capability_routing import can_general_fallback
 
-            if can_general_fallback(search_q):
+            if not help_topic and can_general_fallback(search_q):
                 fallback = self._general_fallback(
                     request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
                 )
@@ -1133,7 +1145,7 @@ class RAGHandler(CapabilityHandler):
         if self._is_insufficient_answer(raw_response, lang):
             from src.capability_routing import can_general_fallback
 
-            if (can_general_fallback(search_q) and generation_attempts == 1
+            if (not help_topic and can_general_fallback(search_q) and generation_attempts == 1
                     and _form_retry_has_budget(total_start, llm_result)):
                 fallback = self._general_fallback(
                     request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score

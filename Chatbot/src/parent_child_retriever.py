@@ -12,6 +12,7 @@ from pathlib import Path
 from langchain_core.documents import Document
 
 from src.access_policy import CorpusAccessDecision, evaluate_access
+from src.application_help import document_domain
 from src.auth import UserContext
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +42,7 @@ class ParentChildRetriever:
         window_size: int = 1,
         *,
         user_context: UserContext,
+        corpus_domain: str | None = None,
     ) -> List[Document]:
         """
         Attach adjacent sibling chunks only after authorizing every seed and sibling.
@@ -53,7 +55,9 @@ class ParentChildRetriever:
 
         for doc in retrieved_docs:
             decision, _ = evaluate_access(user_context, doc.metadata or {})
-            if decision is not CorpusAccessDecision.ALLOW:
+            if (decision is not CorpusAccessDecision.ALLOW or
+                    (corpus_domain is not None and
+                     document_domain(doc.metadata) != corpus_domain)):
                 continue
 
             cid = doc.metadata.get("chunk_id")
@@ -73,6 +77,9 @@ class ParentChildRetriever:
                     sibling_decision, _ = evaluate_access(user_context, cand.metadata or {})
                     if (
                         cand.metadata.get("doc_name") == doc_name
+                        and cand.metadata.get("source") == doc.metadata.get("source")
+                        and (corpus_domain is None or
+                             document_domain(cand.metadata) == corpus_domain)
                         and sibling_decision is CorpusAccessDecision.ALLOW
                     ):
                         window_chunks.append(cand)
