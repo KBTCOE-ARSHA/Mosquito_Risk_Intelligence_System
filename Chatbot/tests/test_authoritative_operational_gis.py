@@ -227,7 +227,7 @@ def test_promotion_does_not_automatically_publish_hotspot_or_coordinates(client)
     [
         ({}, 401),
         ({"X-User-Role": "admin", "X-User-Id": "spoofed"}, 401),
-        ({"Authorization": "Bearer invalid"}, 403),
+        ({"Authorization": "Bearer invalid"}, 401),
     ],
 )
 def test_anonymous_community_and_spoofed_callers_cannot_access_staff_gis(

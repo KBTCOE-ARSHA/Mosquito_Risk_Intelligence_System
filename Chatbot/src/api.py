@@ -84,6 +84,7 @@ from src.operations import (
 
 from src.auth import (
     ANONYMOUS_USER,
+    AuthState,
     DataClassification,
     LEGACY_STAFF_HEADER,
     Permission,
@@ -91,7 +92,7 @@ from src.auth import (
     Role,
     UserContext,
     is_staff_configured,
-    resolve_user_from_headers,
+    resolve_auth_result,
 )
 from src.policy_engine import (
     GovernanceBoundary,
@@ -352,16 +353,25 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def _request_identity(authorization: Optional[str], legacy_token: Optional[str]):
+    """Resolve once and keep authentication failure separate from authorization."""
+    result = resolve_auth_result(authorization=authorization, legacy_token=legacy_token)
+    if result.state is AuthState.UNAVAILABLE:
+        raise HTTPException(status_code=503, detail="Authentication provider is unavailable.")
+    if result.state in {AuthState.INVALID, AuthState.EXPIRED}:
+        raise HTTPException(
+            status_code=401, detail="Invalid authorization token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return result
+
+
 def resolve_user(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     """FastAPI dependency — resolve caller identity from request headers."""
-    user, _ = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
-    return user
+    return _request_identity(authorization, legacy_token).user
 
 
 def _require_staff_permission(
@@ -374,20 +384,15 @@ def _require_staff_permission(
     if not is_staff_configured():
         raise HTTPException(status_code=503, detail="Report administration is not configured.")
 
-    user, token_supplied = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
+    result = _request_identity(authorization, legacy_token)
+    user = result.user
 
-    if not token_supplied:
+    if result.state is AuthState.ANONYMOUS:
         raise HTTPException(
             status_code=401,
             detail="Staff authorization is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    if not user.authenticated:
-        raise HTTPException(status_code=403, detail="Staff authorization is invalid.")
 
     if not user.has_permission(permission):
         raise HTTPException(status_code=403, detail="Insufficient permissions.")
@@ -583,15 +588,7 @@ async def get_auth_session(
     not verify is a 401, the same as on /ask, so a wrong token can never be shown
     as a staff session.
     """
-    user, token_supplied = resolve_user_from_headers(
-        authorization=authorization, legacy_token=legacy_token
-    )
-    if token_supplied and not user.authenticated:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid authorization token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    user = _request_identity(authorization, legacy_token).user
     if not user.authenticated:
         return {"access_mode": "citizen", "authenticated": False, "role": user.role.value,
                 "user_id": None, "permissions": sorted(p.value for p in user.permissions)}
@@ -674,13 +671,7 @@ async def ask(
     # to ANONYMOUS_USER (community role), preserving the public nature of the
     # endpoint while enabling staff access to restricted knowledge.
     auth_started = time.perf_counter()
-    user_context, token_supplied = resolve_user_from_headers(
-        authorization=authorization, legacy_token=legacy_token
-    )
-    if token_supplied and user_context == ANONYMOUS_USER:
-        # Invalid token explicitly provided. Fail closed rather than silently
-        # falling back to anonymous, to prevent accidental information hiding.
-        raise HTTPException(status_code=401, detail="Invalid authorization token.")
+    user_context = _request_identity(authorization, legacy_token).user
 
     started_at = time.time()
     req_id = request.request_id or str(uuid.uuid4())
