@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from src.response_schema import UnifiedResponse, ResponseMetadata
+from src.llm import OLLAMA_MODEL
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -21,7 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_METADATA = {
     "version": "v0.5.0",
     "name": "ARSHA",
-    "llm_model": os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
+    "llm_model": os.getenv("OLLAMA_MODEL", OLLAMA_MODEL),
     "embedding_model": os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
     "knowledge_sources": [
         "WHO Technical Guidelines & Guidelines for Malaria Vector Control",

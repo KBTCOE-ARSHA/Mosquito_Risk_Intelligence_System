@@ -49,6 +49,10 @@ class CrossEncoderReranker:
         pairs = [[query, doc.page_content] for doc in candidate_docs]
         scores = self.model.predict(pairs)
         latency_ms = (time.time() - start_time) * 1000
+        from src.request_timing import current as current_timing
+        trace = current_timing()
+        if trace is not None:
+            trace.add("reranking", latency_ms)
 
         doc_score_pairs = list(zip(candidate_docs, scores))
         doc_score_pairs.sort(key=lambda x: x[1], reverse=True)

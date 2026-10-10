@@ -75,6 +75,25 @@ def verify_grounded_answer(
     *,
     require_lexical_support: bool = False,
 ) -> bool:
+    from src.request_timing import span
+    with span("verification"):
+        accepted = _verify_grounded_answer(
+            answer, authorized_documents, require_lexical_support=require_lexical_support
+        )
+    if not accepted:
+        from src.request_timing import current
+        trace = current()
+        if trace is not None:
+            trace.verifier_rejections += 1
+    return accepted
+
+
+def _verify_grounded_answer(
+    answer: str,
+    authorized_documents: Iterable[object],
+    *,
+    require_lexical_support: bool = False,
+) -> bool:
     """Reject deterministic high-risk claims absent from authorized evidence.
 
     This intentionally does not attempt open-ended semantic entailment. It catches

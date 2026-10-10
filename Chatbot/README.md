@@ -85,8 +85,9 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
   surveillance database and initializes the reports/operations SQLite schemas. It also
   (re)builds the local Chroma index whenever a SHA-256 fingerprint of indexed document paths,
   raw bytes, or provenance manifests changes (a rebuild replaces the collection, so chunks are
-  never duplicated). If Ollama is running, it pulls `llama3.2:3b` when missing and pre-loads it
-  for 60 minutes; it reports but does not pull the optional vision model. It never overwrites
+  never duplicated). If Ollama is running, it pulls the configured `OLLAMA_MODEL`
+  when missing and pre-loads it for the configured `OLLAMA_KEEP_ALIVE` period; it
+  reports but does not pull the optional vision model. It never overwrites
   databases, never creates credentials, and exits non-zero if a required item is missing.
   `--check` is a read-only preflight that fails on a stale index; `--reindex` forces a rebuild.
 - `scripts/seed_demo.py` provisions a demo admin and a West/Central-scoped field worker and
@@ -95,6 +96,15 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
   instead of demo data, set `ADMIN_TOKEN` and run `python -m src.staff_cli bootstrap --name "<name>"`.
 - Pinecone is optional; leave `PINECONE_API_KEY` unset to use the local Chroma index.
   Copying `.env.example` to `.env` is optional — the defaults are local.
+- The text model is selected by configuration: `LLM_PROVIDER=ollama` and
+  `OLLAMA_MODEL=llama3.2:3b` by default. `OLLAMA_BASE_URL`, `OLLAMA_TIMEOUT`,
+  `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_OUTPUT_TOKENS`, `OLLAMA_TEMPERATURE`, and
+  `OLLAMA_RETRY_BUDGET_SECONDS`, and `ASK_INFERENCE_BUDGET_SECONDS` are also
+  configurable. Run
+  `python eval/benchmark_local_models.py --models llama3.2:3b gemma3:4b`
+  to compare already-installed models without editing application code. The
+  measured local latency and default-model decision are in
+  `docs/LOCAL_INFERENCE_LATENCY_2026_10_10.md`.
 
 Open:
 

@@ -61,10 +61,8 @@ def test_current_or_official_nmc_count_is_rendered_as_demo_not_official(question
     assert "official nmc" not in rendered_facts
     assert "current nmc" not in rendered_facts
     assert result["metadata"]["data_provenance"] == SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
-    assert (
-        result["metadata"]["verification_result"]
-        == VerificationResult.DETERMINISTIC_SQL_FALLBACK.value
-    )
+    assert result["metadata"]["verification_result"] == VerificationResult.VERIFIED.value
+    pipeline.llm.generate.assert_not_called()
     structured = next(
         item for item in result["evidence"]
         if item["evidence_type"] == "structured_query_result"
@@ -187,10 +185,8 @@ def test_llm_cannot_remove_or_rewrite_synthetic_disclaimer(model_text):
     assert result["answer"].startswith(SYNTHETIC_DEMO_ANSWER_NOTICE)
     assert result["answer"].count(SYNTHETIC_DEMO_ANSWER_NOTICE) == 1
     assert "1,651" in result["answer"]
-    assert (
-        result["metadata"]["verification_result"]
-        == VerificationResult.DETERMINISTIC_SQL_FALLBACK.value
-    )
+    assert result["metadata"]["verification_result"] == VerificationResult.VERIFIED.value
+    pipeline.llm.generate.assert_not_called()
 
 
 @pytest.mark.parametrize("raw_provenance", [None, {"origin": "unknown"}])
@@ -208,10 +204,8 @@ def test_missing_or_malformed_structured_provenance_fails_safe_to_demo(raw_prove
 
     assert result["answer"].startswith(SYNTHETIC_DEMO_ANSWER_NOTICE)
     assert result["metadata"]["data_provenance"] == SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
-    assert (
-        result["metadata"]["verification_result"]
-        == VerificationResult.DETERMINISTIC_SQL_FALLBACK.value
-    )
+    assert result["metadata"]["verification_result"] == VerificationResult.VERIFIED.value
+    pipeline.llm.generate.assert_not_called()
 
 
 def test_explicit_authoritative_structured_result_keeps_existing_unlabeled_rendering():

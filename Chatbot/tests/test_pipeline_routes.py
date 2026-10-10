@@ -149,13 +149,13 @@ def test_general_route_uses_local_model_without_retrieval_or_database():
 
 
 def test_structured_route():
-    """Structured queries route to DB + LLM, skip retriever."""
+    """Synthetic structured queries use verified DB facts without model work."""
     p = build_fake_pipeline()
     result = p.answer("How many dengue cases were reported in Ward 12?")
     assert result["metadata"]["route"] == "structured"
     assert "sql_query" in result["metadata"]
     p.structured_engine.execute_structured_query.assert_called_once()
-    assert p.llm.generate.called
+    p.llm.generate.assert_not_called()
     p.hybrid_retriever.search.assert_not_called()
 
 

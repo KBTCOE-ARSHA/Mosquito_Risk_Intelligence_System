@@ -11,6 +11,7 @@ from src.capability_orchestrator import CapabilityOrchestrator
 from src.capability_registry import Capability, Intent
 from src.main import _ensure_structured_facts, _format_structured_answer
 from src.provenance import structured_query_provenance
+from src.provenance import SourceType, VerificationStatus
 from src.query_normalizer import normalize_query
 from tests.test_pipeline_routes import build_fake_pipeline
 
@@ -52,17 +53,16 @@ def test_grounded_rag_answer_passes_with_one_generation_call():
 
 def test_rag_unsupported_location_and_number_are_rejected_then_safely_fallback():
     pipeline = build_fake_pipeline()
-    pipeline.llm.generate.side_effect = [
-        _model_response("Mumbai Ward 99 currently has 42 dengue cases."),
-        _model_response("Dengue is a viral infection spread mainly by Aedes mosquitoes."),
-    ]
+    pipeline.llm.generate.return_value = _model_response(
+        "Mumbai Ward 99 currently has 42 dengue cases."
+    )
 
     result = pipeline.answer("what is dengue")
 
     assert "Mumbai" not in result["answer"] and "42" not in result["answer"]
-    assert result["metadata"]["answer_mode"] == "general_fallback"
+    assert result["metadata"]["answer_mode"] == "grounded_insufficient"
     assert result["metadata"]["verification_result"] == VerificationResult.REJECTED_GROUNDING.value
-    assert pipeline.llm.generate.call_count == 2
+    assert pipeline.llm.generate.call_count == 1
 
 
 def test_unauthorized_chunk_cannot_make_rag_verification_pass():
@@ -91,7 +91,10 @@ def test_unauthorized_chunk_cannot_make_rag_verification_pass():
 
 def test_sql_exact_value_passes_and_changed_or_extra_number_falls_back():
     pipeline = build_fake_pipeline()
-    provenance = structured_query_provenance()
+    provenance = structured_query_provenance(
+        source_type=SourceType.AUTHORITATIVE_NMC,
+        verification_status=VerificationStatus.AUTHORITATIVE,
+    )
     pipeline.structured_engine.execute_structured_query.return_value = {
         "status": "success",
         "data": [{"total_dengue": 289, "ward_id": 12}],

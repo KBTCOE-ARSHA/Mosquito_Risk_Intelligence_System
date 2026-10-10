@@ -47,6 +47,7 @@ from src.query_router import KNOWLEDGE_SIGNALS, route_query
 from src.db import StructuredDataEngine
 from src.prompt_builder import PromptBuilder
 from src.llm import OllamaLLM
+from src import request_timing
 from src.cost_tracker import CostTracker
 from src.answer_formatter import AnswerFormatter
 from src.response_schema import UnifiedResponse, SourceEntry, ResponseMetadata
@@ -1374,7 +1375,7 @@ class RAGPipeline:
     Supports Conversational, General, RAG, Structured DB, and Hybrid queries.
     """
 
-    def __init__(self, *, hotspot_provider=None):
+    def __init__(self, *, hotspot_provider=None, text_generator=None):
         self.hotspot_provider = hotspot_provider
         print("=" * 60)
         print("  Mosquito RAG Nashik — Grounded Orchestration Pipeline")
@@ -1408,7 +1409,7 @@ class RAGPipeline:
         print("  [4/6] Hybrid Retriever + Reranker + Context Expander loaded.")
 
         self.prompt_builder = PromptBuilder()
-        self.llm = OllamaLLM()
+        self.llm = text_generator if text_generator is not None else OllamaLLM()
         self.formatter = AnswerFormatter()
         self.cost_tracker = CostTracker()
         print("  [5/6] Prompt Builder + Answer Formatter + Cost Tracker loaded.")
@@ -1522,14 +1523,15 @@ class RAGPipeline:
         req_id = request_id or str(uuid.uuid4())
 
         # ── Language Detection & Translation Layer ──
-        if not language or language == "auto":
-            lang = detect_language(question)
-        else:
-            lang = language.lower()
+        with request_timing.span("language_normalization"):
+            if not language or language == "auto":
+                lang = detect_language(question)
+            else:
+                lang = language.lower()
 
-        search_q = translate_query_to_english(question, lang, llm=self.llm)
-        norm_obj = normalize_query(search_q)
-        normalized_q = norm_obj.normalized or search_q
+            search_q = translate_query_to_english(question, lang, llm=self.llm)
+            norm_obj = normalize_query(search_q)
+            normalized_q = norm_obj.normalized or search_q
 
         # ── Authorization Context ──
         # Resolve effective user for corpus access policy.  Default to
@@ -1541,9 +1543,13 @@ class RAGPipeline:
         if getattr(self, "orchestrator", None) is None or getattr(self, "capability_router", None) is None:
             self._init_orchestrator()
 
-        routing_decision = self.capability_router.authorize_and_route(
-            norm_obj, execution_boundary="citizen_ask"
-        )
+        with request_timing.span("routing"):
+            routing_decision = self.capability_router.authorize_and_route(
+                norm_obj, execution_boundary="citizen_ask"
+            )
+        trace = request_timing.current()
+        if trace is not None:
+            trace.route = routing_decision.capability.value
 
         from src.capability_contracts import CapabilityRequest
 

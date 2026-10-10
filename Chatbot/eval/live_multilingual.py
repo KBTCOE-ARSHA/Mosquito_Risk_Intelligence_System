@@ -36,6 +36,8 @@ def main():
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--focused', action='store_true', help='rerun the four failures and added language cases')
     parser.add_argument('--demo-only', action='store_true', help='run exactly the existing 26 demo contract cases')
+    parser.add_argument('--category', help='run one category from the selected matrix')
+    parser.add_argument('--output', type=Path, help='override the saved trace path')
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     os.environ['PINECONE_API_KEY'] = ''  # Same governed local corpus as original live matrix.
@@ -83,7 +85,11 @@ def main():
     rows = []
     stamp = '2026_10_06' if args.phase == 'before' else '2026_10_08'
     suffix = '_demo' if args.demo_only else '_focused' if args.focused else ''
+    if args.category:
+        suffix += '_' + args.category
     output = ROOT / 'eval/reports' / ('multilingual_' + args.phase + suffix + '_' + stamp + '.json')
+    if args.output:
+        output = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     cases = FAILURES * args.trials
     if args.phase == 'after':
@@ -95,6 +101,10 @@ def main():
         cases += [(category, question, 'auto', None) for category, question in QUESTIONS]
     if args.demo_only:
         cases = [(category, question, 'auto', None) for category, question in QUESTIONS]
+    if args.category:
+        cases = [case for case in cases if case[0] == args.category]
+        if not cases:
+            parser.error(f'No cases found for category {args.category!r}')
     with tempfile.TemporaryDirectory(prefix='arsha-multilingual-', ignore_cleanup_errors=True) as tmp:
         reports.REPORTS_DB_PATH = Path(tmp) / 'reports.db'
         reports.UPLOADS_DIR = Path(tmp) / 'uploads'
@@ -108,7 +118,7 @@ def main():
                 data = response.json()
                 meta = data.get('metadata', {})
                 answer = data.get('answer', '')
-                issues = validate_result(category, question, response.status_code, data) if ((args.demo or args.demo_only) and question in {q for _, q in QUESTIONS}) else []
+                issues = validate_result(category, question, response.status_code, data) if question in {q for _, q in QUESTIONS} else []
                 if response.status_code != 200 or not answer: issues.append('HTTP/empty answer')
                 if current.get('generations') and not any(
                     entry.get('result', {}).get('success') for entry in current['generations']

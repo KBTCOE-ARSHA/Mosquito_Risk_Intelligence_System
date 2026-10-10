@@ -36,8 +36,17 @@ from src.provenance import (
     structured_result_provenance,
 )
 from src.response_schema import ResponseMetadata, SourceEntry, UnifiedResponse
+from src.request_timing import span as timing_span
 
 logger = logging.getLogger(__name__)
+
+
+def _form_retry_has_budget(started_at: float, first_result: dict) -> bool:
+    """One wording retry is useful only while it can still fit the chat budget."""
+    if not first_result.get("success"):
+        return False
+    budget = float(os.getenv("OLLAMA_RETRY_BUDGET_SECONDS", "20"))
+    return budget > 0 and (time.time() - started_at) < budget
 
 
 # ── System Info Handler ───────────────────────────────────────────────
@@ -197,9 +206,10 @@ class GeneralHandler(CapabilityHandler):
         from src.main import get_error_answer, write_log
 
         total_start = request.metadata.get("start_time", time.time())
-        prompt, _ = self.prompt_builder.build_general(
-            request.raw_query, language=request.language
-        )
+        with timing_span("prompt_construction"):
+            prompt, _ = self.prompt_builder.build_general(
+                request.raw_query, language=request.language
+            )
         llm_result = self.llm.generate(prompt)
         llm_ms = llm_result.get("latency_ms", 0.0)
 
@@ -249,7 +259,7 @@ class GeneralHandler(CapabilityHandler):
         from src.localized_answers import language_instruction, language_problem
         generation_attempts = 1
         retry_reason = language_problem(answer, request.language, request.raw_query)
-        if retry_reason and request.language in ("mr", "hi"):
+        if retry_reason and request.language in ("mr", "hi") and _form_retry_has_budget(total_start, llm_result):
             retry = self.llm.generate(prompt + "\n" + language_instruction(request.language))
             generation_attempts = 2
             if retry.get("success") and retry.get("response"):
@@ -587,10 +597,11 @@ class StructuredSQLHandler(CapabilityHandler):
         search_q = request.search_query or getattr(norm_obj, "normalized", "") or request.raw_query
 
         t0 = time.time()
-        provider_result = query_hotspots(
-            self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
-            user=request.user_context,
-        )
+        with timing_span("sql_provider"):
+            provider_result = query_hotspots(
+                self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
+                user=request.user_context,
+            )
         db_ms = (time.time() - t0) * 1000
         sql = provider_result.sql
         if provider_result.state is not HotspotState.SUCCESS:
@@ -601,41 +612,38 @@ class StructuredSQLHandler(CapabilityHandler):
         data_str = json.dumps(enriched_data, indent=2)
 
         # 4. Build deterministic answer from validated DB records (zero LLM dependency)
-        deterministic_answer = _format_structured_answer(
-            enriched_data,
-            norm_obj,
-            request.raw_query,
-            structured_provenance,
-        )
+        with timing_span("fallback_construction"):
+            deterministic_answer = _format_structured_answer(
+                enriched_data, norm_obj, request.raw_query, structured_provenance,
+            )
         deterministic_answer = deterministic_answer or _label_structured_answer(
             f"Structured Surveillance Query Result:\n{data_str}",
             structured_provenance,
         )
 
-        prompt, _ = self.prompt_builder.build_structured(request.raw_query, data_str, language=lang)
-
-        # 5. LLM Synthesis
-        llm_result = self.llm.generate(prompt)
-        llm_ms = llm_result.get("latency_ms", 0.0)
-        if llm_result.get("success"):
-            llm_response = llm_result["response"]
-        else:
-            llm_response = deterministic_answer or f"Structured Surveillance Query Result:\n{data_str}"
-
-        # 6. Fact reinjection / protection
-        raw_response = _ensure_structured_facts(
-            llm_response,
-            deterministic_answer,
-            enriched_data,
-            norm_obj,
-            strict_numeric_fidelity=True,
-            structured_provenance=structured_provenance,
-        )
-        if is_synthetic_structured_provenance(structured_provenance):
-            # Synthetic values are always rendered by deterministic server code.
-            # The model may explain them in its prompt, but cannot author, remove,
-            # or rewrite their provenance label in the API response.
+        synthetic = is_synthetic_structured_provenance(structured_provenance)
+        if synthetic:
+            # Synthetic values and their disclosure are always rendered by
+            # deterministic server code. Previously an expensive model answer
+            # was generated and then unconditionally discarded here.
+            prompt = ""
+            llm_result = {"model": "structured_engine", "latency_ms": 0.0,
+                          "prompt_tokens": None, "completion_tokens": None}
+            llm_response = deterministic_answer
             raw_response = deterministic_answer
+        else:
+            with timing_span("prompt_construction"):
+                prompt, _ = self.prompt_builder.build_structured(request.raw_query, data_str, language=lang)
+            llm_result = self.llm.generate(prompt)
+            llm_response = (llm_result["response"] if llm_result.get("success")
+                            else deterministic_answer or f"Structured Surveillance Query Result:\n{data_str}")
+            # Reinjection verifies model prose against authoritative values.
+            with timing_span("verification"):
+                raw_response = _ensure_structured_facts(
+                    llm_response, deterministic_answer, enriched_data, norm_obj,
+                    strict_numeric_fidelity=True, structured_provenance=structured_provenance,
+                )
+        llm_ms = llm_result.get("latency_ms", 0.0)
         verification_result = (
             VerificationResult.DETERMINISTIC_SQL_FALLBACK
             if deterministic_answer
@@ -643,6 +651,11 @@ class StructuredSQLHandler(CapabilityHandler):
             and (llm_response or "").strip() != deterministic_answer.strip()
             else VerificationResult.VERIFIED
         )
+        if verification_result is VerificationResult.DETERMINISTIC_SQL_FALLBACK and not synthetic:
+            from src.request_timing import current as current_timing
+            trace = current_timing()
+            if trace is not None:
+                trace.verifier_rejections += 1
 
         prompt_tokens = llm_result.get("prompt_tokens")
         completion_tokens = llm_result.get("completion_tokens")
@@ -669,6 +682,7 @@ class StructuredSQLHandler(CapabilityHandler):
                 language=lang,
                 data_outcome=DataOutcome.SUCCESS_WITH_DATA.value,
                 verification_result=verification_result.value,
+                generation_attempts=0 if synthetic else 1,
                 data_provenance=structured_provenance["origin"],
             ),
             query=request.raw_query,
@@ -785,9 +799,10 @@ class RAGHandler(CapabilityHandler):
         from src.main import write_log
 
         total_start = request.metadata.get("start_time", time.time())
-        prompt, _ = self.prompt_builder.build_general(
-            request.raw_query, language=request.language
-        )
+        with timing_span("prompt_construction"):
+            prompt, _ = self.prompt_builder.build_general(
+                request.raw_query, language=request.language
+            )
         llm_result = self.llm.generate(prompt)
         if not llm_result.get("success") or not llm_result.get("response"):
             return None
@@ -798,7 +813,7 @@ class RAGHandler(CapabilityHandler):
 
         generation_attempts = 1
         retry_reason = language_problem(answer, request.language, request.raw_query)
-        if retry_reason and request.language in ("mr", "hi"):
+        if retry_reason and request.language in ("mr", "hi") and _form_retry_has_budget(total_start, llm_result):
             retry = self.llm.generate(prompt + "\n" + language_instruction(request.language))
             generation_attempts = 2
             if retry.get("success") and retry.get("response"):
@@ -1047,9 +1062,10 @@ class RAGHandler(CapabilityHandler):
             )
 
         # 5. Build Prompt
-        prompt, _ = self.prompt_builder.build(
-            question=request.raw_query, chunks=expanded_docs, language=lang
-        )
+        with timing_span("prompt_construction"):
+            prompt, _ = self.prompt_builder.build(
+                question=request.raw_query, chunks=expanded_docs, language=lang
+            )
 
         # 6. LLM Generation
         llm_result = self.llm.generate(prompt)
@@ -1074,8 +1090,9 @@ class RAGHandler(CapabilityHandler):
             prevention_problem,
         )
         from src.answer_verification import verify_grounded_answer
-        facts = prevention_facts(request.raw_query, expanded_docs, lang)
-        bounded_answer = bounded_rag_answer(request.raw_query, expanded_docs, lang)
+        with timing_span("fallback_construction"):
+            facts = prevention_facts(request.raw_query, expanded_docs, lang)
+            bounded_answer = bounded_rag_answer(request.raw_query, expanded_docs, lang)
         nmc_excerpt_only = (
             bool(re.search(r"\bnmc\b|महानगरपालिका", request.raw_query, re.I))
             and bool(re.search(r"सल्ला|advice|सलाह", request.raw_query, re.I))
@@ -1087,6 +1104,7 @@ class RAGHandler(CapabilityHandler):
         if factual_ok and lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I):
             form_issue = form_issue or "missing_evidence_citation"
         if (form_issue and lang in ("mr", "hi") and not nmc_excerpt_only
+                and _form_retry_has_budget(total_start, llm_result)
                 and not (form_issue == "missing_evidence_citation" and bounded_answer)):
             retry_reason = form_issue
             retry_prompt = prompt + "\n" + language_instruction(lang) + "\nRevise only the wording. Keep the same evidence, citations and facts; add no claims."
@@ -1105,7 +1123,7 @@ class RAGHandler(CapabilityHandler):
         # A malformed or unsupported multilingual answer may be replaced only
         # by short statements whose positive meaning is in authorized chunks.
         # This never promotes rejected model claims into source facts.
-        if lang in ("mr", "hi") and bounded_answer and (nmc_excerpt_only or not factual_ok or form_issue
+        if bounded_answer and (nmc_excerpt_only or not factual_ok or form_issue
                 or self._is_insufficient_answer(raw_response, lang)):
             raw_response = bounded_answer
             localized_recovery = "authorized_excerpt_limit" if nmc_excerpt_only else "authorized_bounded_facts"
@@ -1115,7 +1133,8 @@ class RAGHandler(CapabilityHandler):
         if self._is_insufficient_answer(raw_response, lang):
             from src.capability_routing import can_general_fallback
 
-            if can_general_fallback(search_q):
+            if (can_general_fallback(search_q) and generation_attempts == 1
+                    and _form_retry_has_budget(total_start, llm_result)):
                 fallback = self._general_fallback(
                     request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score
                 )
@@ -1138,17 +1157,6 @@ class RAGHandler(CapabilityHandler):
                     request, retrieval_ms, rerank_ms, top_rrf_score, top_rerank_score,
                     verification_result=VerificationResult.REJECTED_GROUNDING,
                 )
-            if can_general_fallback(search_q):
-                fallback = self._general_fallback(
-                    request,
-                    retrieval_ms,
-                    rerank_ms,
-                    top_rrf_score,
-                    top_rerank_score,
-                    verification_result=VerificationResult.REJECTED_GROUNDING,
-                )
-                if fallback is not None:
-                    return fallback
             return self._insufficient_evidence_result(
                 request,
                 retrieval_ms,
@@ -1346,10 +1354,11 @@ class HybridHandler(CapabilityHandler):
         _retrieval_diagnostics = request.diagnostics
 
         t0 = time.time()
-        provider_result = query_hotspots(
-            self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
-            user=effective_user,
-        )
+        with timing_span("sql_provider"):
+            provider_result = query_hotspots(
+                self.hotspot_provider, HotspotQuery(norm_obj, request.raw_query),
+                user=effective_user,
+            )
         db_ms = (time.time() - t0) * 1000
         sql = provider_result.sql
         if provider_result.state is not HotspotState.SUCCESS:
@@ -1447,23 +1456,19 @@ class HybridHandler(CapabilityHandler):
         enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
         data_str = json.dumps(enriched_data, indent=2)
 
-        deterministic_db_answer = _format_structured_answer(
-            enriched_data,
-            norm_obj,
-            request.raw_query,
-            structured_provenance,
-        )
+        with timing_span("fallback_construction"):
+            deterministic_db_answer = _format_structured_answer(
+                enriched_data, norm_obj, request.raw_query, structured_provenance,
+            )
         deterministic_db_answer = deterministic_db_answer or _label_structured_answer(
             f"Structured Surveillance Query Result:\n{data_str}",
             structured_provenance,
         )
         database_facts = deterministic_db_answer or data_str
-        prompt, _ = self.prompt_builder.build_hybrid(
-            request.raw_query,
-            database_facts,
-            expanded_docs,
-            language=lang,
-        )
+        with timing_span("prompt_construction"):
+            prompt, _ = self.prompt_builder.build_hybrid(
+                request.raw_query, database_facts, expanded_docs, language=lang,
+            )
 
         # 6. LLM Synthesis
         llm_result = self.llm.generate(prompt)
@@ -1474,13 +1479,11 @@ class HybridHandler(CapabilityHandler):
             generated_response = llm_result["response"]
             raw_response = generated_response
             if deterministic_db_answer:
-                raw_response = _ensure_structured_facts(
-                    raw_response,
-                    deterministic_db_answer,
-                    enriched_data,
-                    norm_obj,
-                    structured_provenance=structured_provenance,
-                )
+                with timing_span("verification"):
+                    raw_response = _ensure_structured_facts(
+                        raw_response, deterministic_db_answer, enriched_data,
+                        norm_obj, structured_provenance=structured_provenance,
+                    )
                 if raw_response == deterministic_db_answer and generated_response.strip() != deterministic_db_answer.strip():
                     verification_result = VerificationResult.DETERMINISTIC_SQL_FALLBACK
         else:
