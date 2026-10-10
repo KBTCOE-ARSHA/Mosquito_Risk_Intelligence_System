@@ -188,7 +188,7 @@ html, body {
 }
 
 .location-tag {
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--accent-primary);
   background: rgba(56, 189, 248, 0.08);
@@ -211,7 +211,7 @@ html, body {
   border-radius: 20px;
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -254,8 +254,8 @@ html, body {
   border: 1px solid var(--border-primary);
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.78rem;
-  padding: 4px 8px;
+  font-size: 0.8125rem;
+  padding: 7px 9px;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -271,15 +271,15 @@ html, body {
   gap: 6px;
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .role-label {
   color: var(--text-muted);
   font-weight: 600;
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
 }
 
 .role-badge {
@@ -296,8 +296,8 @@ html, body {
   border: 1px solid var(--border-secondary);
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.7rem;
-  padding: 1px 6px;
+  font-size: 0.8125rem;
+  padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
 }
@@ -333,8 +333,8 @@ html, body {
 
 .sovereignty-toggle-btn {
   display: inline-flex;
-  font-size: 0.76rem;
-  padding: 4px 8px;
+  font-size: 0.8125rem;
+  padding: 7px 9px;
 }
 
 /* ── Three-Panel Container ── */
@@ -686,7 +686,7 @@ html, body {
   background: transparent;
   border: 0;
   border-radius: 0;
-  padding: 24px 0 40px;
+  padding: 20px 0 28px;
   text-align: center;
   box-shadow: none;
 }
@@ -695,79 +695,57 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.welcome-icon-circle {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.welcome-icon-circle svg {
-  width: 24px;
-  height: 24px;
-  color: var(--accent-primary);
-}
-
-.welcome-eyebrow {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  margin: 0;
+  gap: 14px;
+  margin-bottom: 30px;
 }
 
 .welcome-hero h1 {
-  font-size: clamp(1.65rem, 4vw, 2.2rem);
-  font-weight: 600;
+  font-size: clamp(2rem, 2.5vw, 2.6rem);
+  font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.01em;
 }
 
 .welcome-subtitle {
   color: var(--text-secondary);
-  font-size: 0.95rem;
-  max-width: 590px;
-  line-height: 1.65;
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
+  max-width: 640px;
+  line-height: 1.6;
 }
 
 .sample-queries-container {
   text-align: left;
+  max-width: 760px;
+  margin: 0 auto;
 }
 
 .sample-queries-header {
-  font-size: 0.72rem;
+  font-size: 0.875rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
-  margin-bottom: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
 }
 
 .sample-chips {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .chip-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 13px 14px;
+  gap: 10px;
+  min-height: 64px;
+  padding: 14px 16px;
   background: #0c0c0c;
   border: 1px solid var(--border-primary);
   border-radius: 14px;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.82rem;
+  font-size: clamp(0.9375rem, 1vw, 1rem);
   cursor: pointer;
   text-align: left;
   transition: all 0.15s ease;
@@ -778,10 +756,14 @@ html, body {
   border-color: var(--border-secondary);
 }
 
+.chip-btn:last-child {
+  grid-column: 1 / -1;
+}
+
 .chip-route {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  padding: 2px 6px;
+  padding: 3px 7px;
   border-radius: 4px;
   white-space: nowrap;
 }
@@ -795,7 +777,7 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: normal;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 /* ── Chat Messages ── */
@@ -833,7 +815,7 @@ html, body {
 }
 
 .user-text {
-  font-size: 0.92rem;
+  font-size: 1rem;
   line-height: 1.5;
   word-break: break-word;
 }
@@ -868,7 +850,7 @@ html, body {
 }
 
 .formatted-answer {
-  font-size: 0.96rem;
+  font-size: 1rem;
   line-height: 1.72;
   color: #f5f5f5;
   word-break: break-word;
@@ -1106,7 +1088,7 @@ html, body {
   border: none;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.96rem;
+  font-size: 1rem;
   line-height: 1.5;
   resize: none;
   min-height: 28px;
@@ -1137,8 +1119,8 @@ html, body {
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-secondary);
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -1193,7 +1175,7 @@ html, body {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
@@ -1211,7 +1193,7 @@ html, body {
   border-radius: 999px;
   padding: 7px 14px;
   font-family: inherit;
-  font-size: 0.84rem;
+  font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -1240,7 +1222,7 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
   margin-top: 6px;
   padding: 0 4px;
@@ -2420,6 +2402,19 @@ html, body {
 
   .welcome-card {
     padding: 20px 0 28px;
+  }
+
+  .welcome-hero {
+    margin-bottom: 24px;
+  }
+
+  .welcome-hero h1 {
+    font-size: clamp(1.75rem, 5vw, 2rem);
+  }
+
+  .chip-btn {
+    min-height: 56px;
+    padding: 11px 14px;
   }
 
   .input-footer-hint span:first-child {
