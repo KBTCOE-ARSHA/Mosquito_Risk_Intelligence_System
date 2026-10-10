@@ -18,9 +18,6 @@ from dotenv import load_dotenv
 
 from pypdf import PdfReader
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_community.vectorstores import Chroma
 import uuid
 from functools import lru_cache
 
@@ -45,7 +42,8 @@ EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-M
 
 
 # Manifest keys copied onto every chunk of a listed file (all flat strings for Chroma).
-_MANIFEST_FIELDS = ("title", "organization", "doc_type", "url", "published", "licence", "jurisdiction")
+_MANIFEST_FIELDS = ("title", "organization", "doc_type", "url", "published", "licence", "jurisdiction",
+                    "corpus_domain", "classification", "allowed_roles", "source_type", "version_id")
 
 
 @lru_cache(maxsize=None)
@@ -197,6 +195,7 @@ def load_all_knowledge_documents():
 
 def section_aware_chunking(documents):
     """Splits section documents into optimal overlapping chunks."""
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
     text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=700,
         chunk_overlap=100,
@@ -216,6 +215,8 @@ def section_aware_chunking(documents):
 
 def build_enhanced_vectorstore(chunks, persist_dir: str):
     """Embeds and persists chunks. Uses Pinecone if PINECONE_API_KEY is set, else ChromaDB."""
+    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_community.vectorstores import Chroma
     govern_documents_for_index(chunks)
     print(f"Initializing embedding model '{EMBEDDING_MODEL_NAME}' on CPU...", flush=True)
     embeddings = HuggingFaceEmbeddings(

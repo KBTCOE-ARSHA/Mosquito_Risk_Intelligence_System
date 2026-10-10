@@ -1529,7 +1529,11 @@ class RAGPipeline:
             else:
                 lang = language.lower()
 
-            search_q = translate_query_to_english(question, lang, llm=self.llm)
+            from src.application_help import classify_application_help
+            # The help classifier understands EN/HI/MR directly. Translating a
+            # product-help question with Ollama would add latency before routing.
+            search_q = (question if classify_application_help(question) else
+                        translate_query_to_english(question, lang, llm=self.llm))
             norm_obj = normalize_query(search_q)
             normalized_q = norm_obj.normalized or search_q
 

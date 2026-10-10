@@ -1,0 +1,8 @@
+# Citizen reports and review
+Ordinary chat Send/Enter asks ARSHA a question; it does not create a citizen report. To submit a breeding-site report in the current interface, open the separate citizen report feature and select Submit citizen report. A report must contain notes, a photo or a latitude/longitude pair. A photo and GPS are optional if notes are supplied. The reporting endpoint accepts English, Hindi and Marathi language selections.
+
+## What happens after submission
+A submitted report is stored as pending_verification and receives a limited public receipt. The receipt does not publish report GPS or the attached photo. Report notes, any photo, and submitted coordinates are stored in the report workflow, separate from ordinary chat context. A visual AI assessment may assist triage but is advisory and does not verify the report.
+
+## Human review
+Authorized staff review reports through the staff workflow. Human decisions can mark a report verified, rejected, needing inspection or duplicate, subject to current workflow rules. Staff access is checked on the server and may be limited to assigned zones. A citizen report does not automatically become an operational hotspot.
