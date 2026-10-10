@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import math
 from typing import Any, Protocol
 
 from src.auth import DataClassification, Permission, UserContext
@@ -24,12 +25,30 @@ class HotspotState(str, Enum):
     UNSUPPORTED_SCOPE = "unsupported_scope"
     INVALID_REQUEST = "invalid_request"
     AUTH_DENIED = "auth_denied"
+    LOCATION_UNAVAILABLE = "location_unavailable"
+
+
+@dataclass(frozen=True)
+class ProximityCriteria:
+    latitude: float
+    longitude: float
+    radius_km: float
+
+    def __post_init__(self):
+        for value in (self.latitude, self.longitude, self.radius_km):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("Proximity values must be finite numbers")
+        if not -90 <= self.latitude <= 90 or not -180 <= self.longitude <= 180:
+            raise ValueError("Invalid global coordinates")
+        if not 0 < self.radius_km <= 50:
+            raise ValueError("Radius must be greater than zero and at most 50 km")
 
 
 @dataclass(frozen=True)
 class HotspotQuery:
     normalized: NormalizedQuery
     raw_question: str
+    location: ProximityCriteria | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +181,11 @@ class SQLiteHotspotProvider:
     def query(self, query: HotspotQuery, *, user: UserContext) -> HotspotResult:
         if not _authorized(user):
             return HotspotResult(HotspotState.AUTH_DENIED, "hotspots.db")
+        if query.location is not None:
+            # The active 992-row demo table has no coordinate columns. Ward
+            # names or report GPS must never be substituted for hotspot points.
+            return HotspotResult(HotspotState.LOCATION_UNAVAILABLE, "hotspots.db",
+                                 classification=DataClassification.PUBLIC)
         from src.main import map_sql_intent, validate_sql_intent, StructuredIntentError, StructuredScopeError
         from src.capability_routing import is_out_of_coverage_region
 

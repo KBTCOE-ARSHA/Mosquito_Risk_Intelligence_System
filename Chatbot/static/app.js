@@ -659,6 +659,7 @@ document.addEventListener("DOMContentLoaded", () => {
     closeReportWorkflow();
     const newConv = {
       id: "conv_" + Date.now(),
+      serverConversationId: null,
       title: "New Conversation",
       createdAt: new Date().toISOString(),
       access_mode: currentRole === "citizen" ? "citizen" : "staff",
@@ -1245,6 +1246,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     activeAbortController = new AbortController();
     const currentRequestId = ++activeRequestId;
+    const submittedConversationId = activeConversationId;
     const signal = activeAbortController.signal;
 
     startRequest();
@@ -1320,24 +1322,28 @@ document.addEventListener("DOMContentLoaded", () => {
         clearAttachedPhoto();
         clearAttachedGps();
       } else {
+        const activeConversation = conversations.find((conv) => conv.id === submittedConversationId);
         const response = await fetch("/ask", {
           method: "POST",
           headers: buildAskHeaders(),
           body: JSON.stringify({
             question: query,
             language: langSelect ? langSelect.value : "auto",
+            ...(activeConversation && activeConversation.serverConversationId
+              ? { conversation_id: activeConversation.serverConversationId } : {}),
           }),
           signal: signal,
         });
 
         clearTimeout(timeoutId);
 
-        if (currentRequestId !== activeRequestId) return;
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
         removeLoadingIndicator(loadingId);
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
           const detailMsg = errorData.detail || `Server error (${response.status})`;
           if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
             invalidateChatStaffSession();
@@ -1345,6 +1351,10 @@ document.addEventListener("DOMContentLoaded", () => {
           appendAssistantError(detailMsg, query);
         } else {
           const data = await response.json();
+          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+          if (activeConversation && typeof data.conversation_id === "string") {
+            activeConversation.serverConversationId = data.conversation_id;
+          }
           appendAssistantMessageDOM(data);
           recordMessageInActiveConversation("assistant", { data: data });
         }
