@@ -86,3 +86,15 @@ test('chat -> explicit report -> chat never inherits report state', async ({page
  expect(await reportCount(request)).toBe(before+1);
  await expect(page.locator('.report-card')).toHaveCount(1);
 });
+
+test('chat waits through 35 seconds but aborts at the finite 60-second limit', async ({page})=>{
+  await page.clock.install();
+  await openUi(page);
+  await page.route('**/ask', () => {});
+  await page.locator('#questionInput').fill('What is the Breteau Index?');
+  await page.locator('#sendBtn').click();
+  await page.clock.fastForward(35_100);
+  await expect(page.getByText('Request timed out after 60 seconds.')).toHaveCount(0);
+  await page.clock.fastForward(25_000);
+  await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
+});

@@ -42,6 +42,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from src import request_timing
 
 from src.reports import (
     REPORT_STATUS_TO_VERIFICATION,
@@ -672,6 +673,7 @@ async def ask(
     # Derive effective user from headers. If no token is supplied, it falls back
     # to ANONYMOUS_USER (community role), preserving the public nature of the
     # endpoint while enabling staff access to restricted knowledge.
+    auth_started = time.perf_counter()
     user_context, token_supplied = resolve_user_from_headers(
         authorization=authorization, legacy_token=legacy_token
     )
@@ -681,18 +683,25 @@ async def ask(
         raise HTTPException(status_code=401, detail="Invalid authorization token.")
 
     started_at = time.time()
-    req_id = request.request_id
+    req_id = request.request_id or str(uuid.uuid4())
+    trace = request_timing.RequestTiming(req_id, started=auth_started)
+    trace.add("authentication_context", (time.perf_counter() - auth_started) * 1000)
+    trace_token = request_timing.activate(trace)
     try:
-        return await run_in_threadpool(
-            _answer_with_pipeline,
-            request.question,
-            request.language or "auto",
-            req_id,
-            user_context,
-        )
+        with request_timing.span("pipeline_and_threadpool"):
+            result = await run_in_threadpool(
+                _answer_with_pipeline,
+                request.question,
+                request.language or "auto",
+                req_id,
+                user_context,
+            )
+        trace.route = (result.get("metadata") or {}).get("route")
+        return result
     except HTTPException:
         raise
     except RetrievalUnavailableError:
+        trace.status = 503
         logger.error("/ask retrieval dependency unavailable (request_id=%s)", req_id)
         response.status_code = 503
         return _canonical_api_error(
@@ -702,11 +711,18 @@ async def ask(
             request_id=req_id,
         )
     except Exception as exc:
+        trace.status = 500
         # Do not serialize exception text: SDK errors can contain internal URLs
         # or credentials. The type is sufficient for server-side diagnostics.
         logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", req_id, type(exc).__name__)
         response.status_code = 500
         return _canonical_api_error(request.question, started_at, request_id=req_id)
+    finally:
+        try:
+            request_timing.write(trace)
+        except OSError:
+            logger.warning("Unable to write /ask timing trace")
+        request_timing.reset(trace_token)
 
 
 # ── Citizen Hotspot & Photo Reporting Endpoints (Phase 4) ──

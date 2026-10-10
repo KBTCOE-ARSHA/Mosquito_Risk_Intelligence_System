@@ -367,7 +367,9 @@ def translate_query_to_english(
                 f"Keep Ward numbers, dates, and metric names exact. Respond ONLY with the translated English text.\n\n"
                 f"Question: \"{query}\"\nEnglish:"
             )
-            res = llm.generate(prompt)
+            from src.request_timing import span as timing_span
+            with timing_span("translation_generation"):
+                res = llm.generate(prompt)
             if res.get("success") and res.get("response"):
                 llm_translated = res["response"].strip().strip('"')
                 if llm_translated:

@@ -272,7 +272,7 @@ def prepare_ollama(check_only: bool) -> None:
     import subprocess
 
     import requests
-    from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL
+    from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL, TextModelProfile
     from src.vision import OLLAMA_VISION_MODEL
 
     names = ollama_models(OLLAMA_BASE_URL)
@@ -292,8 +292,8 @@ def prepare_ollama(check_only: bool) -> None:
         try:
             requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
                 "model": OLLAMA_MODEL, "prompt": "ok", "stream": False,
-                "keep_alive": "60m", "options": {"num_predict": 1}})
-            report("OK", "ollama warm-up", f"{OLLAMA_MODEL} loaded (kept for 60 min)")
+                "keep_alive": TextModelProfile.from_env().keep_alive, "options": {"num_predict": 1}})
+            report("OK", "ollama warm-up", f"{OLLAMA_MODEL} loaded (keep-alive configured)")
         except Exception:
             report("WARN", "ollama warm-up", "model did not load; first answer may be slow")
 

@@ -48,10 +48,18 @@ _FACTS = (
     ('screens', r'window screens|stay in well-screened areas',
      'खिडक्यांना जाळ्या लावा.', 'खिड़कियों पर जाली लगाएँ.'),
 )
+_EN_FACTS = {
+    'empty': 'Empty and clean domestic water containers weekly.',
+    'cover': 'Keep stored water containers covered.',
+    'waste': 'Remove waste items that can hold water and dispose of solid waste properly.',
+    'repellent': 'Use mosquito repellent to avoid bites.',
+    'clothes': 'Wear clothing that covers your body to avoid bites.',
+    'screens': 'Use window screens to avoid bites.',
+}
 
 
 def prevention_facts(question, documents, language):
-    if language not in ('mr', 'hi') or not prevention_question(question):
+    if language not in ('en', 'mr', 'hi') or not prevention_question(question):
         return []
     nmc = bool(re.search(r'\bnmc\b|महानगरपालिका', question, re.I))
     facts = []
@@ -64,7 +72,8 @@ def prevention_facts(question, documents, language):
             content = str(getattr(doc, 'page_content', '') or '')
             match = re.search(pattern, content, re.I)
             if match and not re.search(r'\b(?:not|never)\s*$', content[max(0, match.start()-12):match.start()], re.I):
-                facts.append({'key': key, 'text': mr if language == 'mr' else hi, 'chunk': i, 'support': match.group(0)})
+                text = _EN_FACTS[key] if language == 'en' else mr if language == 'mr' else hi
+                facts.append({'key': key, 'text': text, 'chunk': i, 'support': match.group(0)})
                 break
     return facts
 
@@ -75,13 +84,13 @@ def render_prevention_facts(facts):
 
 def bounded_rag_answer(question, documents, language):
     """Answer only narrow cases with directly matched authorized source phrases."""
-    if language not in ('mr', 'hi'):
+    if language not in ('en', 'mr', 'hi'):
         return None
     facts = prevention_facts(question, documents, language)
     if facts:
         return render_prevention_facts(facts)
     lowered = question.casefold()
-    if re.search(r'\bnmc\b|महानगरपालिका', lowered) and re.search(r'सल्ला|advice|सलाह', lowered):
+    if language in ('mr', 'hi') and re.search(r'\bnmc\b|महानगरपालिका', lowered) and re.search(r'सल्ला|advice|सलाह', lowered):
         for i, doc in enumerate(documents, 1):
             source = str((getattr(doc, 'metadata', {}) or {}).get('source', ''))
             content = str(getattr(doc, 'page_content', '') or '')
@@ -91,7 +100,7 @@ def bounded_rag_answer(question, documents, language):
                             'NMC के इस अंश के अनुसार घर में जमा पानी में मच्छर पनप सकते हैं। '
                             'मिले हुए अंश में बचाव के विशिष्ट उपाय नहीं दिए गए हैं।')
                 return f'{sentence} [Chunk {i}]'
-    if re.search(r'dengue|डेंग', lowered) and re.search(r'क्या है|काय आहे|what is', lowered):
+    if language in ('mr', 'hi') and re.search(r'dengue|डेंग', lowered) and re.search(r'क्या है|काय आहे|what is', lowered):
         for i, doc in enumerate(documents, 1):
             content = str(getattr(doc, 'page_content', '') or '')
             if re.search(r'Dengue is a viral infection caused by the dengue virus.*?transmitted to humans through the bite of infected mosquitoes', content, re.I | re.S):
@@ -137,9 +146,9 @@ def prevention_problem(answer, facts):
         return 'unsupported_prevention_advice'
     # Output must contain an actual supported action, not a generic assurance.
     actions = {
-        'empty': r'रिकाम|खाली|स्वच्छ|साफ', 'cover': r'झाक|ढक',
-        'waste': r'कचर|कचरे|टाकाऊ|बेकार', 'repellent': r'रिपेल|repellent',
-        'clothes': r'कपड|कपड़', 'screens': r'जाळ|जाली|screen',
+        'empty': r'रिकाम|खाली|स्वच्छ|साफ|empty|clean', 'cover': r'झाक|ढक|cover',
+        'waste': r'कचर|कचरे|टाकाऊ|बेकार|waste|dispose', 'repellent': r'रिपेल|repellent',
+        'clothes': r'कपड|कपड़|clothes|clothing', 'screens': r'जाळ|जाली|screen',
     }
     if not any(re.search(actions[f['key']], answer, re.I) for f in facts):
         return 'irrelevant_prevention_answer'

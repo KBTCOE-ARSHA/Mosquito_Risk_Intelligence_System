@@ -1278,11 +1278,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const loadingId = appendLoadingIndicator(loadingFlow);
 
+    const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
     const timeoutId = setTimeout(() => {
       if (activeAbortController) {
         activeAbortController.abort();
       }
-    }, 35000);
+    }, requestTimeoutMs);
 
     try {
       if (shouldRouteToReports) {
@@ -1356,7 +1357,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (currentRequestId !== activeRequestId) return;
       removeLoadingIndicator(loadingId);
       if (err.name === "AbortError") {
-        appendAssistantError("Request timed out after 35 seconds. Local LLM may be busy.", query);
+        appendAssistantError(`Request timed out after ${requestTimeoutMs / 1000} seconds. Local LLM may be busy.`, query);
       } else {
         appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
       }

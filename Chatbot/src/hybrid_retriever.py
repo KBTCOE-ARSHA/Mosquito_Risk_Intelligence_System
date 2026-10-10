@@ -18,6 +18,7 @@ import logging
 import os
 import sys
 import re
+from time import perf_counter
 from typing import List, Optional, Tuple, Dict, Any
 from pathlib import Path
 import numpy as np
@@ -31,6 +32,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.vectorstore import get_vectorstore
 from src.retrieval_diagnostics import stage_entry
+from src.request_timing import current as current_timing
 
 
 logger = logging.getLogger(__name__)
@@ -131,12 +133,17 @@ class HybridRetriever:
         # a locally constructed BM25 index, but fallback results need a lexical
         # match so an outage cannot turn into an unrelated answer.
         dense_failed = False
+        dense_started = perf_counter()
         try:
             dense_results = self.vectorstore.similarity_search_with_score(query, k=fetch_k)
         except Exception as exc:
             logger.warning("Dense vector retrieval failed; trying BM25 (%s)", type(exc).__name__)
             dense_results = []
             dense_failed = True
+        finally:
+            trace = current_timing()
+            if trace is not None:
+                trace.add("dense_retrieval", (perf_counter() - dense_started) * 1000)
 
         if diagnostics is not None:
             diagnostics.clear()
@@ -157,6 +164,7 @@ class HybridRetriever:
             })
         
         # 2. Sparse BM25 Search
+        bm25_started = perf_counter()
         q_tokens = tokenize(query)
         bm25_scores = None
         if self.bm25 and q_tokens:
@@ -180,6 +188,9 @@ class HybridRetriever:
                 bm25_top_indices = np.argsort(bm25_scores)[::-1][:fetch_k]
         else:
             bm25_top_indices = []
+        trace = current_timing()
+        if trace is not None:
+            trace.add("bm25", (perf_counter() - bm25_started) * 1000)
 
         if diagnostics is not None and bm25_scores is not None:
             diagnostics["bm25"] = [
