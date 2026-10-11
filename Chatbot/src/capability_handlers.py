@@ -1457,10 +1457,14 @@ class HybridHandler(CapabilityHandler):
             ]
 
         # 4. Context Expansion & Re-apply Document Authorization Filter
+        from src.application_help import PUBLIC_HEALTH_DOMAIN, document_domain
         expanded_docs = self.parent_child.expand_context(
-            retrieved_docs=reranked_docs, window_size=1, user_context=effective_user
+            retrieved_docs=reranked_docs, window_size=1,
+            user_context=effective_user, corpus_domain=PUBLIC_HEALTH_DOMAIN,
         )
         expanded_docs = filter_authorized_documents(effective_user, expanded_docs)
+        expanded_docs = [doc for doc in expanded_docs
+                         if document_domain(doc.metadata) == PUBLIC_HEALTH_DOMAIN]
 
         # Authorized provider records are the only source of structured facts.
         raw_data = [record.values for record in provider_result.normalized_records]

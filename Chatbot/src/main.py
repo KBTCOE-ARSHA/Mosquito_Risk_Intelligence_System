@@ -1529,10 +1529,16 @@ class RAGPipeline:
             else:
                 lang = language.lower()
 
-            from src.application_help import classify_application_help
+            from src.application_help import (classify_application_help,
+                                              is_application_action_request)
+            from src.capability_routing import is_unserved_current_or_local_question
             # The help classifier understands EN/HI/MR directly. Translating a
             # product-help question with Ollama would add latency before routing.
-            search_q = (question if classify_application_help(question) else
+            # Unserved live/local facts are also classified from the original
+            # text, so translation cannot turn them into model-only questions.
+            search_q = (question if (classify_application_help(question) or
+                                     is_application_action_request(question) or
+                                     is_unserved_current_or_local_question(question)) else
                         translate_query_to_english(question, lang, llm=self.llm))
             norm_obj = normalize_query(search_q)
             normalized_q = norm_obj.normalized or search_q

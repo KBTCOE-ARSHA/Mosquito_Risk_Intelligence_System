@@ -303,7 +303,9 @@ def can_structured_general_fallback(query: Any) -> bool:
     if not isinstance(query, str) or not query.strip():
         return False
     normalized = normalize_query(query).normalized
-    if not normalized or is_mutation_request(normalized):
+    if (not normalized or is_mutation_request(normalized) or
+            is_live_fact_request(normalized) or
+            _matches_signal(normalized, _LOCAL_FACT_SIGNALS)):
         return False
     if _matches_signal(normalized, STRUCTURED_FALLBACK_DENY_SIGNALS):
         return False
@@ -370,6 +372,85 @@ def is_general_prevention_question(text: str) -> bool:
     return domain and advice
 
 
+# Domain boundary for model-only general knowledge. A live fact has no trusted
+# provider in this application; a named local fact belongs to the governed
+# Nashik/mosquito paths only when the question actually names that subject.
+_LIVE_FACT_SIGNALS = (
+    "today", "currently", "current", "latest", "live", "right now",
+    "as of", "this week", "this month", "this year",
+    "petrol price", "diesel price", "fuel price", "stock price", "exchange rate",
+    "आज", "अभी", "वर्तमान", "ताज़ा", "ताजा", "सध्या", "आत्ता", "आजचे",
+    "हवामान", "मौसम", "पेट्रोल", "डिझेल", "डीजल",
+)
+_LOCAL_FACT_SIGNALS = (
+    "nashik", "nmc", "municipal", "municipality", "panchavati", "cidco",
+    "satpur", "nashik road", "ward", "wards", "zone", "zones",
+    "नाशिक", "नासिक", "महानगरपालिका", "पंचवटी", "सिडको", "सातपूर",
+    "वॉर्ड", "वार्ड", "प्रभाग", "झोन",
+)
+_HEALTH_SUBJECT_SIGNALS = (
+    "mosquito", "mosquitoes", "dengue", "malaria", "chikungunya", "zika",
+    "aedes", "anopheles", "culex", "larva", "larvae", "larval", "breeding",
+    "vector control", "fogging", "larvicide", "public health",
+    "breteau index", "house index", "container index", "pupal index",
+    "डास", "मच्छर", "डेंग्यू", "डेंगू", "मलेरिया", "चिकनगुनिया",
+    "लार्वा", "अळी", "फॉगिंग", "धूरफवारणी",
+)
+_PERSONAL_PREVENTION_SIGNALS = (
+    "how can i prevent", "how do i prevent", "how to prevent",
+    "how can we prevent", "how do we prevent", "avoid mosquito",
+    "डेंग्यूपासून बचाव", "डेंगू से बचाव", "डासांपासून बचाव",
+)
+_UNSERVED_LIVE_SUBJECT_SIGNALS = (
+    "petrol price", "diesel price", "fuel price", "stock price",
+    "पेट्रोल", "डिझेल", "डीजल", "हवामान", "मौसम",
+)
+_CURRENT_WEATHER = re.compile(
+    r"(?i)\b(?:what(?:'s| is)\s+the\s+weather|show\s+(?:me\s+)?weather|"
+    r"weather\s+(?:in|for)|forecast\s+(?:in|for)|what(?:'s| is)\s+the\s+forecast)\b"
+)
+
+
+def is_live_fact_request(query: Any) -> bool:
+    """A current value or inherently live subject needs external evidence."""
+    if not isinstance(query, str):
+        return False
+    value = normalize_query(query).normalized
+    return _matches_signal(value, _LIVE_FACT_SIGNALS) or bool(_CURRENT_WEATHER.search(value))
+
+
+def is_unserved_current_or_local_question(query: Any) -> bool:
+    """Refuse unrelated live/local facts before health RAG or GENERAL can guess."""
+    if not isinstance(query, str) or not query.strip():
+        return False
+    value = normalize_query(query).normalized
+    from src.application_help import classify_application_help
+    # A product-help or mosquito keyword cannot launder a separate live-price
+    # or weather request into governed RAG.
+    if _matches_signal(value, _UNSERVED_LIVE_SUBJECT_SIGNALS) or _CURRENT_WEATHER.search(value):
+        return True
+    if classify_application_help(value) or is_official_data_request(value):
+        return False
+    live = is_live_fact_request(value)
+    local = _matches_signal(value, _LOCAL_FACT_SIGNALS)
+    if not (live or local):
+        return False
+    health = _matches_signal(value, _HEALTH_SUBJECT_SIGNALS)
+    if (local and not live and _matches_signal(value, ("ward", "wards", "zone", "zones", "वॉर्ड", "वार्ड", "झोन"))
+            and _matches_signal(value, ("risk", "density", "जोखिम", "धोका"))):
+        return False
+    if live and local:
+        # Personal prevention is stable guidance, even when asked "today in
+        # Nashik". A current NMC/risk/status claim is not.
+        return not (health and _matches_signal(value, _PERSONAL_PREVENTION_SIGNALS)
+                    and not _matches_signal(value, ("nmc", "official", "अधिकृत", "आधिकारिक")))
+    if live:
+        return not health
+    if local:
+        return not health and not _matches_signal(value, ("divisions", "division offices", "ward offices"))
+    return False
+
+
 def can_general_fallback(query: Any) -> bool:
     """Return whether an evidence-poor RAG query is safe for model knowledge.
 
@@ -381,7 +462,9 @@ def can_general_fallback(query: Any) -> bool:
         return False
 
     normalized = normalize_query(query).normalized
-    if not normalized or is_mutation_request(normalized):
+    if (not normalized or is_mutation_request(normalized) or
+            is_live_fact_request(normalized) or
+            is_unserved_current_or_local_question(normalized)):
         return False
     # A surveillance-record lookup is never answerable from model memory, even
     # when authorized retrieval came back empty. Saying the data is unavailable
@@ -487,7 +570,7 @@ class CapabilityRouter:
         ]
         self.general_question_prefixes = (
             "what is ", "what are ", "who ", "when ", "where ", "why ",
-            "how ", "explain ", "describe ", "define ", "tell me about ",
+            "how ", "what causes ", "explain ", "describe ", "define ", "tell me about ",
             "which ",
             "क्या ", "कौन ", "कब ", "कहाँ ", "क्यों ", "कैसे ",
             "समझाइए ", "समझाएं ", "बताइए ", "बताएं ",
@@ -497,6 +580,8 @@ class CapabilityRouter:
 
     def _is_clear_general_question(self, query: str) -> bool:
         """Return True only for clear non-domain questions safe for model knowledge."""
+        if is_live_fact_request(query) or is_unserved_current_or_local_question(query):
+            return False
         if _matches_signal(query, self.domain_knowledge_signals):
             return False
         if _matches_signal(query, self.protected_official_data_signals):
@@ -542,8 +627,22 @@ class CapabilityRouter:
 
         # Explanations of how this application works are governed document
         # questions. A record-specific command remains on the mutation path.
-        from src.application_help import classify_application_help
+        from src.application_help import classify_application_help, is_application_action_request
+        if is_application_action_request(query_lower):
+            return RoutingDecision(
+                capability=Capability.UNSUPPORTED,
+                intent=Intent.OPERATIONAL_ACTION,
+                confidence=1.0,
+                reason="Workflow state change requested; not executable from chat",
+            )
         if classify_application_help(query_lower):
+            if is_unserved_current_or_local_question(query_lower):
+                return RoutingDecision(
+                    capability=Capability.UNSUPPORTED,
+                    intent=Intent.UNKNOWN,
+                    confidence=1.0,
+                    reason="Mixed product-help and live fact request has no authorized source",
+                )
             return RoutingDecision(
                 capability=Capability.RAG,
                 intent=Intent.KNOWLEDGE_QUESTION,
@@ -598,6 +697,16 @@ class CapabilityRouter:
                 intent=Intent.OPERATIONAL_ACTION,
                 confidence=0.8,
                 reason="Matched operational / staff keywords"
+            )
+
+        # Current values and unrelated local facts have no governed source in
+        # this prototype. Refuse before the default RAG and GENERAL paths.
+        if is_unserved_current_or_local_question(query_lower):
+            return RoutingDecision(
+                capability=Capability.UNSUPPORTED,
+                intent=Intent.UNKNOWN,
+                confidence=1.0,
+                reason="Current or unrelated local fact has no authorized source",
             )
 
         # Educational prevention may mention Nashik without asking for city records.

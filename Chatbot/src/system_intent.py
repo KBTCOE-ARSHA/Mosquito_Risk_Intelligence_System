@@ -25,7 +25,9 @@ from src.query_router import route_query
 # Keywords and exact phrases for system meta queries
 SYSTEM_EXACT_TERMS = {
     "what is arsha", "who is arsha", "how can you help me", "what can i ask you",
-    "what can this chatbot do",
+    "what can this chatbot do", "what can arsha do",
+    "arsha क्या कर सकता है", "arsha क्या कर सकती है",
+    "arsha काय करू शकते", "arsha काय करू शकतो",
     "तू काय करू शकतोस", "तुम्ही काय करू शकता", "आप क्या कर सकते हैं",
     "तू कशी मदत करू शकतोस", "आप मेरी मदद कैसे कर सकते हैं", "arsha काय आहे", "arsha क्या है",
     "help", "about", "version", "credits", "repository", "documentation",

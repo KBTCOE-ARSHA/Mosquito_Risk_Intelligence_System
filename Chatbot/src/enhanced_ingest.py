@@ -27,6 +27,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.corpus_metadata import govern_documents_for_index
+from src.application_help import PUBLIC_HEALTH_DOMAIN
 
 load_dotenv()
 
@@ -86,7 +87,8 @@ def infer_metadata(filepath: str, manifest: dict | None = None):
         "source": source,
         "doc_name": filename,
         "organization": org,
-        "doc_type": doc_type
+        "doc_type": doc_type,
+        "corpus_domain": PUBLIC_HEALTH_DOMAIN,
     }
     if manifest is None:
         manifest = load_sources_manifest(os.path.dirname(os.path.abspath(filepath)))
