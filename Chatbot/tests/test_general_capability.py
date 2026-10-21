@@ -183,7 +183,7 @@ def test_general_handler_uses_only_local_llm_and_returns_model_evidence():
     assert result.evidence and result.evidence[0].is_model_generated is True
     assert result.evidence[0].metadata["capability"] == "GENERAL"
     prompt_builder.build_general.assert_called_once_with(
-        "What is photosynthesis?", language="en"
+        "What is photosynthesis?", language="en", normalized_question=None
     )
     llm.generate.assert_called_once_with("GENERAL PROMPT")
 

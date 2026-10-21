@@ -71,7 +71,13 @@ LOG_FILE = LOG_DIR / "llm_pipeline.jsonl"
 
 
 def write_log(entry: dict):
-    """Append a single JSON log entry to the JSONL log file."""
+    """Persist operational metrics, never query/prompt/evidence/answer content."""
+    allowed = {"timestamp", "route", "intent", "handler", "answer_mode",
+               "grounded", "retrieval_performed", "retrieval_unavailable", "latency_ms",
+               "tokens", "cost_usd", "retrieval_scores"}
+    request_id = request_timing.safe_request_id(entry.get("request_id"))
+    entry = {key: value for key, value in entry.items() if key in allowed}
+    entry["request_id"] = request_id
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
@@ -1417,7 +1423,7 @@ class RAGPipeline:
         if self.llm.is_available():
             print(f"  [6/6] Ollama LLM ready (model: {self.llm.model}).")
         else:
-            print(f"  [6/6] WARNING: Ollama not reachable at {self.llm.base_url}.")
+            print("  [6/6] WARNING: Ollama not reachable.")
 
         # ── Capability Routing & Orchestration Layer (Task 5) ──
         self._init_orchestrator()
@@ -1529,10 +1535,16 @@ class RAGPipeline:
             else:
                 lang = language.lower()
 
-            from src.application_help import classify_application_help
+            from src.application_help import (classify_application_help,
+                                              is_application_action_request)
+            from src.capability_routing import is_unserved_current_or_local_question
             # The help classifier understands EN/HI/MR directly. Translating a
             # product-help question with Ollama would add latency before routing.
-            search_q = (question if classify_application_help(question) else
+            # Unserved live/local facts are also classified from the original
+            # text, so translation cannot turn them into model-only questions.
+            search_q = (question if (classify_application_help(question) or
+                                     is_application_action_request(question) or
+                                     is_unserved_current_or_local_question(question)) else
                         translate_query_to_english(question, lang, llm=self.llm))
             norm_obj = normalize_query(search_q)
             normalized_q = norm_obj.normalized or search_q

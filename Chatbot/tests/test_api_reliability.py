@@ -34,7 +34,13 @@ def test_ask_returns_the_existing_pipeline_response(monkeypatch):
         response = client.post("/ask", json={"question": "Where do Aedes breed?"})
 
     assert response.status_code == 200
-    assert response.json() == _successful_result()
+    payload = response.json()
+    expected = _successful_result()
+    assert {key: payload[key] for key in expected} == expected
+    assert set(payload) == set(expected) | {"conversation_id", "conversation_reset", "context_used"}
+    assert isinstance(payload["conversation_id"], str) and payload["conversation_id"]
+    assert payload["conversation_reset"] is False
+    assert payload["context_used"] is False
     pipeline.answer.assert_called_once()
     assert pipeline.answer.call_args.args[0] == "Where do Aedes breed?"
     assert pipeline.answer.call_args.kwargs.get("language") == "auto"

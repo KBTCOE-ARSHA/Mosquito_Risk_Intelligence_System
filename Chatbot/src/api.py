@@ -155,9 +155,9 @@ class AskLocation(BaseModel):
 
 
 class AskRequest(BaseModel):
-    question: str = Field(..., min_length=1, description="User question")
-    language: Optional[str] = Field("auto", description="Target response language: 'auto', 'en', 'mr', 'hi'")
-    request_id: Optional[str] = Field(None, description="Optional client-supplied UUID request identifier")
+    question: str = Field(..., min_length=1, max_length=4000, description="User question")
+    language: Optional[str] = Field("auto", max_length=16, description="Target response language: 'auto', 'en', 'mr', 'hi'")
+    request_id: Optional[str] = Field(None, max_length=128, description="Optional client-supplied UUID request identifier")
     conversation_id: Optional[str] = Field(None, max_length=128, description="Opaque server-issued conversation identifier")
     location: Optional[AskLocation] = Field(None, description="Optional request-scoped proximity criteria")
 
@@ -345,6 +345,9 @@ app = FastAPI(
 # This is intentionally process-local: it protects the demo's expensive entry
 # points without adding infrastructure. Each server process enforces its own quota.
 app.state.public_rate_limiter = build_public_rate_limiter()
+
+from src.request_bounds import RequestBoundsMiddleware
+app.add_middleware(RequestBoundsMiddleware)
 
 
 @app.middleware("http")
@@ -810,7 +813,7 @@ async def ask(
         raise
     except RetrievalUnavailableError:
         trace.status = 503
-        logger.error("/ask retrieval dependency unavailable (request_id=%s)", req_id)
+        logger.error("/ask retrieval dependency unavailable (request_id=%s)", request_timing.safe_request_id(req_id))
         response.status_code = 503
         return _canonical_api_error(
             request.question,
@@ -822,7 +825,7 @@ async def ask(
         trace.status = 500
         # Do not serialize exception text: SDK errors can contain internal URLs
         # or credentials. The type is sufficient for server-side diagnostics.
-        logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", req_id, type(exc).__name__)
+        logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", request_timing.safe_request_id(req_id), type(exc).__name__)
         response.status_code = 500
         return _canonical_api_error(request.question, started_at, request_id=req_id)
     finally:
@@ -842,11 +845,11 @@ ReportStatus = Literal[
 
 @app.post("/reports")
 async def create_citizen_report(
-    user_query: Optional[str] = Form(None),
+    user_query: Optional[str] = Form(None, max_length=2000),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     location_accuracy: Optional[float] = Form(None),
-    language: Optional[str] = Form("en"),
+    language: Optional[str] = Form("en", max_length=16),
     photo: Optional[UploadFile] = File(None),
 ) -> Dict[str, Any]:
     """Accept a public report while returning only a privacy-preserving receipt."""

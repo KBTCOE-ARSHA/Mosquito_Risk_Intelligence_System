@@ -98,6 +98,15 @@ class HybridRetriever:
             self.documents.append(doc)
             tokenized_corpus.append(tokenize(doc.page_content))
 
+        # A mixed/legacy index may still contain governed health chunks without
+        # corpus_domain. Keep its historical dense query until reingestion has
+        # tagged every health chunk; newly built indexes can filter before top-K.
+        self._health_dense_filterable = all(
+            document_domain(doc.metadata) != PUBLIC_HEALTH_DOMAIN or
+            (doc.metadata or {}).get("corpus_domain") == PUBLIC_HEALTH_DOMAIN
+            for doc in self.documents
+        )
+
         if tokenized_corpus:
             self.bm25 = BM25Okapi(tokenized_corpus)
             print(f"BM25 Index constructed successfully over {len(self.documents)} documents.")
@@ -137,12 +146,13 @@ class HybridRetriever:
         dense_failed = False
         dense_started = perf_counter()
         try:
-            # Help is a small explicit corpus: filter inside the vector backend
-            # before top-k, or global health hits can starve its dense pool.
-            # Legacy health chunks have no domain field, so their existing
-            # unfiltered vector query remains backward compatible.
-            dense_kwargs = ({"corpus_domain": corpus_domain}
-                            if corpus_domain == APPLICATION_HELP_DOMAIN else {})
+            # Filter before top-k for explicit-domain indexes. An older index
+            # containing untagged health chunks keeps the legacy dense query;
+            # BM25 and the post-query filter still enforce its corpus boundary.
+            filterable = (corpus_domain == APPLICATION_HELP_DOMAIN or
+                          (corpus_domain == PUBLIC_HEALTH_DOMAIN and
+                           self._health_dense_filterable))
+            dense_kwargs = {"corpus_domain": corpus_domain} if filterable else {}
             dense_results = self.vectorstore.similarity_search_with_score(
                 query, k=fetch_k, **dense_kwargs
             )
