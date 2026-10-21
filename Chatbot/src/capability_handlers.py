@@ -208,7 +208,8 @@ class GeneralHandler(CapabilityHandler):
         total_start = request.metadata.get("start_time", time.time())
         with timing_span("prompt_construction"):
             prompt, _ = self.prompt_builder.build_general(
-                request.raw_query, language=request.language
+                request.raw_query, language=request.language,
+                normalized_question=request.normalized_query,
             )
         llm_result = self.llm.generate(prompt)
         llm_ms = llm_result.get("latency_ms", 0.0)
@@ -260,7 +261,7 @@ class GeneralHandler(CapabilityHandler):
         generation_attempts = 1
         retry_reason = language_problem(answer, request.language, request.raw_query)
         if retry_reason and request.language in ("mr", "hi") and _form_retry_has_budget(total_start, llm_result):
-            retry = self.llm.generate(prompt + "\n" + language_instruction(request.language))
+            retry = self.llm.generate(prompt + "\n" + language_instruction(request.language, health_terms=False))
             generation_attempts = 2
             if retry.get("success") and retry.get("response"):
                 candidate = retry["response"].strip()
@@ -1099,12 +1100,13 @@ class RAGHandler(CapabilityHandler):
         # retry; municipal/official/sensitive requests keep the refusal.
         from src.localized_answers import (
             bounded_rag_answer, language_instruction, language_problem, prevention_facts,
-            prevention_problem,
+            prevention_problem, application_help_answer,
         )
         from src.answer_verification import verify_grounded_answer
         with timing_span("fallback_construction"):
             facts = prevention_facts(request.raw_query, expanded_docs, lang)
             bounded_answer = bounded_rag_answer(request.raw_query, expanded_docs, lang)
+            help_answer = application_help_answer(request.raw_query, expanded_docs, lang) if help_topic else None
         nmc_excerpt_only = (
             bool(re.search(r"\bnmc\b|महानगरपालिका", request.raw_query, re.I))
             and bool(re.search(r"सल्ला|advice|सलाह", request.raw_query, re.I))
@@ -1115,7 +1117,7 @@ class RAGHandler(CapabilityHandler):
                       or prevention_problem(raw_response, facts)) if factual_ok else None
         if factual_ok and lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I):
             form_issue = form_issue or "missing_evidence_citation"
-        if (form_issue and lang in ("mr", "hi") and not nmc_excerpt_only
+        if (form_issue and lang in ("mr", "hi") and not nmc_excerpt_only and not help_answer
                 and _form_retry_has_budget(total_start, llm_result)
                 and not (form_issue == "missing_evidence_citation" and bounded_answer)):
             retry_reason = form_issue
@@ -1135,6 +1137,11 @@ class RAGHandler(CapabilityHandler):
         # A malformed or unsupported multilingual answer may be replaced only
         # by short statements whose positive meaning is in authorized chunks.
         # This never promotes rejected model claims into source facts.
+        if help_answer:
+            raw_response = help_answer
+            localized_recovery = "authorized_application_help"
+            factual_ok = True
+            form_issue = None
         if bounded_answer and (nmc_excerpt_only or not factual_ok or form_issue
                 or self._is_insufficient_answer(raw_response, lang)):
             raw_response = bounded_answer

@@ -597,7 +597,7 @@ class CapabilityRouter:
         return any(
             marker in stripped
             for marker in (
-                " क्या है", " काय आहे", "समझाइए", "समझाएं",
+                " क्या है", " काय आहे", " म्हणजे काय", "समझाइए", "समझाएं",
                 "समजावून", "सांगा",
             )
         )

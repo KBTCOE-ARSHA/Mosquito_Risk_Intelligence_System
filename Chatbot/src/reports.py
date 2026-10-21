@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Set
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from src.provenance import SourceType, VerificationStatus
 from src.vision import VisionAssessmentClient, VisionAssessmentResult
@@ -347,7 +347,7 @@ def assess_visual_evidence(
             result = client.assess_image(image_bytes=image_bytes, user_notes=user_query)
             return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=True)
         except Exception as exc:
-            logger.warning("Vision client execution failed: %s", exc)
+            logger.warning("Vision client execution failed (type=%s)", type(exc).__name__)
             result = VisionAssessmentResult(
                 assessment="indeterminate",
                 risk="Indeterminate",
@@ -359,7 +359,7 @@ def assess_visual_evidence(
                     "awaiting manual inspection by a Nashik vector control officer."
                 ),
                 success=False,
-                error=str(exc),
+                error="Vision client execution failed",
             )
             return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
 
@@ -405,6 +405,19 @@ def save_report(
     if image_bytes:
         extension = image_extension or ""
         approved_extension = validate_image_bytes(image_bytes, extension)
+        # Validation does not remove metadata. Re-encode only decoded pixels,
+        # applying orientation first so browser-visible rotation is preserved.
+        with Image.open(io.BytesIO(image_bytes)) as original:
+            oriented = ImageOps.exif_transpose(original)
+            mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
+            pixels = oriented.convert(mode)
+            clean = Image.new(mode, pixels.size)
+            clean.paste(pixels)
+            output = io.BytesIO()
+            clean.save(output, format={".jpg": "JPEG", ".png": "PNG", ".webp": "WEBP"}[approved_extension])
+            image_bytes = output.getvalue()
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise ReportValidationError("Processed photo file size exceeds 5MB limit.")
         image_path = _safe_upload_path(report_id, approved_extension)
         image_filename = image_path.name
 

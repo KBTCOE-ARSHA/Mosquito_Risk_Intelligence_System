@@ -7,6 +7,15 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from time import perf_counter
+from uuid import UUID
+
+
+def safe_request_id(value):
+    """Only UUIDs belong in logs; custom client IDs may contain private text."""
+    try:
+        return str(UUID(value)) if isinstance(value, str) and len(value) <= 36 else None
+    except ValueError:
+        return None
 
 _CURRENT: ContextVar["RequestTiming | None"] = ContextVar("ask_timing", default=None)
 _LOG = Path(__file__).resolve().parents[1] / "logs" / "ask_timing.jsonl"
@@ -42,7 +51,7 @@ class RequestTiming:
     def finish(self) -> dict:
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "request_id": self.request_id,
+            "request_id": safe_request_id(self.request_id),
             "route": self.route,
             "status": self.status,
             "stages_ms": self.stages_ms,

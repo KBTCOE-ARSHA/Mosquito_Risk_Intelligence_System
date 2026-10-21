@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "groups": [
+    {"id":"capabilities","capability":"SYSTEM_INFO","questions":{"en":"What can ARSHA do?","hi":"ARSHA क्या कर सकता है?","mr":"ARSHA काय करू शकतो?"}},
+    {"id":"report_help","capability":"RAG","domain":"application_help","questions":{"en":"How do I submit a mosquito hotspot report?","hi":"मच्छरों के हॉटस्पॉट की रिपोर्ट कैसे जमा करूँ?","mr":"डासांच्या हॉटस्पॉटचा अहवाल कसा सादर करायचा?"}},
+    {"id":"privacy_help","capability":"RAG","domain":"application_help","questions":{"en":"Does ARSHA store my GPS location?","hi":"क्या ARSHA मेरा GPS स्थान स्टोर करता है?","mr":"ARSHA माझे GPS स्थान साठवते का?"}},
+    {"id":"review_help","capability":"RAG","domain":"application_help","questions":{"en":"How does report verification work?","hi":"रिपोर्ट का सत्यापन कैसे होता है?","mr":"अहवालाची पडताळणी कशी होते?"}},
+    {"id":"prevention","capability":"RAG","domain":"public_health","questions":{"en":"How can I prevent mosquito breeding?","hi":"मच्छरों का प्रजनन कैसे रोकें?","mr":"डासांची पैदास कशी थांबवायची?"}},
+    {"id":"dengue","capability":"RAG","domain":"public_health","questions":{"en":"What are the symptoms of dengue?","hi":"डेंगू के लक्षण क्या हैं?","mr":"डेंग्यूची लक्षणे काय आहेत?"}},
+    {"id":"nmc_guidance","capability":"RAG","domain":"public_health","questions":{"en":"What does NMC do for mosquito control?","hi":"नाशिक नगर निगम मच्छर नियंत्रण के लिए क्या करता है?","mr":"नाशिक महानगरपालिका डास नियंत्रणासाठी काय करते?"}},
+    {"id":"demo_hotspots","capability":"STRUCTURED_SQL","questions":{"en":"Show demo hotspots in Panchavati","hi":"पंचवटी में डेमो हॉटस्पॉट दिखाइए","mr":"पंचवटीतील डेमो हॉटस्पॉट दाखवा"}},
+    {"id":"ward_cases","capability":"STRUCTURED_SQL","questions":{"en":"How many dengue cases are in Ward 12 in 2025?","hi":"वर्ष २०२५ में वार्ड १२ में डेंगू के कितने मामले हैं?","mr":"२०२५ मध्ये वॉर्ड १२ मधील डेंग्यूच्या केसेस किती आहेत?"}},
+    {"id":"official_hotspots","capability":"STRUCTURED_SQL","questions":{"en":"Show current official NMC hotspots","hi":"आज के आधिकारिक नाशिक हॉटस्पॉट दिखाइए","mr":"नाशिकचे आजचे अधिकृत हॉटस्पॉट दाखवा"}},
+    {"id":"live_weather","capability":"UNSUPPORTED","questions":{"en":"What is the weather in Nashik today?","hi":"आज नाशिक में मौसम कैसा है?","mr":"आज नाशिकचे हवामान कसे आहे?"}},
+    {"id":"live_prices","capability":"UNSUPPORTED","questions":{"en":"What is today's petrol price in Nashik?","hi":"आज नाशिक में पेट्रोल की कीमत क्या है?","mr":"आज नाशिकमध्ये पेट्रोलचा दर काय आहे?"}},
+    {"id":"report_action","capability":"UNSUPPORTED","questions":{"en":"Can you submit a mosquito hotspot report?","hi":"क्या आप मच्छरों के हॉटस्पॉट की रिपोर्ट जमा कर सकते हैं?","mr":"तुम्ही डासांच्या हॉटस्पॉटचा अहवाल सादर करू शकता का?"}},
+    {"id":"general","capability":"GENERAL","questions":{"en":"What is photosynthesis?","hi":"प्रकाश संश्लेषण क्या है?","mr":"प्रकाशसंश्लेषण म्हणजे काय?"}},
+    {"id":"mixed_prevention","capability":"RAG","domain":"public_health","questions":{"en":"How do I stop mosquito breeding in Nashik?","hi":"मच्छरों से dengue prevention कैसे करें?","mr":"Nashik मध्ये mosquito breeding कशी prevent करायची?"}}
+  ]
+}

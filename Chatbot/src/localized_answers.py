@@ -9,7 +9,7 @@ from src.multilingual import get_error_answer, get_refusal_answer
 from src.provenance import SYNTHETIC_DEMO_ANSWER_NOTICE
 
 
-def language_instruction(language):
+def language_instruction(language, *, health_terms=True):
     if language not in ('mr', 'hi'):
         return ''
     name = 'Marathi (मराठी)' if language == 'mr' else 'Hindi (हिन्दी)'
@@ -18,9 +18,121 @@ def language_instruction(language):
         f'FINAL LANGUAGE RULE: Answer entirely in {name}, in 2 or 3 short sentences. '
         'Only proper names, organization names, source titles, citations and technical metric names may stay in English. '
         'Preserve numbers, dates and ward/zone names exactly. Grounding rules still take precedence. '
-        f'Terminology: {glossary}. Never use दंगे for dengue. '
-        'Do not add medicines, spraying, plants or unrelated treatment to a household prevention answer.'
+        + (f'Terminology: {glossary}. Never use दंगे for dengue. '
+           'Do not add medicines, spraying, plants or unrelated treatment to a household prevention answer.'
+           if health_terms else 'Answer the question on its own topic; do not introduce unrelated topics.')
     )
+
+
+# Exact complete sentences, not keyword matches, from the governed help corpus.
+# The caller supplies only post-authorization evidence; every clause below must
+# be present in that evidence before this bounded translation is available.
+_HELP_FACTS = {
+    'reporting': [
+        ('To submit a breeding-site report in the current interface, open the separate citizen report feature and select Submit citizen report.',
+         'स्वतंत्र नागरिक अहवाल सुविधा उघडा आणि Submit citizen report निवडा.',
+         'अलग नागरिक रिपोर्ट सुविधा खोलें और Submit citizen report चुनें।'),
+        ('Ordinary chat Send/Enter asks ARSHA a question; it does not create a citizen report.',
+         'चॅटमधील Send/Enter अहवाल तयार करत नाही.',
+         'चैट में Send/Enter से नागरिक रिपोर्ट नहीं बनती।'),
+        ('A photo and GPS are optional if notes are supplied.',
+         'नोंदी दिल्या असल्यास फोटो आणि GPS देणे ऐच्छिक आहे.',
+         'नोट्स दिए हों तो फोटो और GPS देना वैकल्पिक है।'),
+    ],
+    'location_privacy': [
+        ('It does not store precise chat GPS, report records, answers or document chunks in that conversation store.',
+         'संभाषणाच्या संदर्भ साठ्यात चॅटचे अचूक GPS, अहवालाच्या नोंदी, उत्तरे किंवा दस्तऐवजांचे उतारे साठवले जात नाहीत.',
+         'बातचीत के संदर्भ भंडार में चैट का सटीक GPS, रिपोर्ट रिकॉर्ड, उत्तर या दस्तावेज़ों के अंश नहीं रखे जाते।'),
+        ('A citizen report is different: if coordinates are submitted with the report form, rounded coordinates are intentionally persisted with that report for the review workflow.',
+         'नागरिक अहवाल वेगळा आहे: फॉर्मसोबत स्थानाचे निर्देशांक दिल्यास, ते मर्यादित अचूकतेने अहवालासोबत तपासणीसाठी साठवले जातात.',
+         'नागरिक रिपोर्ट अलग है: फॉर्म के साथ स्थान के निर्देशांक दिए जाएँ तो उन्हें सीमित सटीकता के साथ समीक्षा के लिए रिपोर्ट में सहेजा जाता है।'),
+    ],
+    'review': [
+        ('Authorized staff review reports through the staff workflow.',
+         'अधिकृत कर्मचारी स्वतंत्र कर्मचारी कार्यप्रक्रियेत अहवाल तपासतात.',
+         'अधिकृत कर्मचारी अलग कर्मचारी कार्यप्रक्रिया में रिपोर्ट की समीक्षा करते हैं।'),
+        ('Human decisions can mark a report verified, rejected, needing inspection or duplicate, subject to current workflow rules.',
+         'सध्याच्या नियमांनुसार माणसाच्या निर्णयाने अहवाल सत्यापित, नाकारलेला, तपासणी आवश्यक किंवा दुबार म्हणून नोंदवला जाऊ शकतो.',
+         'मौजूदा नियमों के अनुसार मानवीय निर्णय से रिपोर्ट सत्यापित, अस्वीकृत, निरीक्षण आवश्यक या डुप्लिकेट चिह्नित हो सकती है।'),
+    ],
+}
+
+
+def application_help_answer(question, documents, language):
+    """Bounded help for reproduced procedural mistranslations/omissions."""
+    from src.application_help import classify_application_help, document_domain
+    if language not in ('en', 'hi', 'mr'):
+        return None
+    topic = classify_application_help(question)
+    shapes = {
+        'reporting': r'(?:कैसे|कसा|कशी).*?(?:जमा|सादर|करू|करूँ)',
+        'location_privacy': r'(?:GPS|जीपीएस).*?(?:स्टोर|साठव)|\bstore\b.*?\bgps\b',
+        'review': r'(?:सत्यापन|पडताळणी).*?(?:कैसे|कशी)',
+    }
+    if topic not in shapes or not re.search(shapes[topic], question, re.I):
+        return None
+    if language == 'en' and topic != 'location_privacy':
+        return None
+    # Do not replace a specific follow-up with these general help instructions.
+    if re.search(r'बाद|नंतर|किती|कितने|आकार|size|delete|हट|काढ|नाव|नाम|कधी|कब|चुकी|गलत', question, re.I):
+        return None
+    supported = {}
+    for index, doc in enumerate(documents, 1):
+        if document_domain(getattr(doc, 'metadata', {}) or {}) != 'application_help':
+            continue
+        for paragraph in re.split(r'\n\s*\n|\n(?=#)|(?<=\n)(?=[^#\n])', doc.page_content):
+            content = re.sub(r'\s+', ' ', paragraph).strip()
+            for sentence in re.split(r'(?<=[.!?])\s+', content):
+                supported.setdefault(sentence.casefold(), index)
+    rendered = []
+    for support, mr, hi in _HELP_FACTS[topic]:
+        index = supported.get(support.casefold())
+        if index is None:
+            return None
+        text = support if language == 'en' else mr if language == 'mr' else hi
+        if language == 'en':
+            text = text.replace('It does not store', 'ARSHA does not store').replace('that conversation store', 'the conversation context store')
+        rendered.append(f"{text} [Chunk {index}]")
+    return ' '.join(rendered)
+
+
+def _documentary_localization(question, documents, language):
+    """Translate complete source statements for reproduced HI/MR refusals."""
+    from src.application_help import document_domain
+    if language not in ('hi', 'mr'):
+        return None
+    if re.search(r'उपचार|इलाज|खुराक|dose|treat|आज|सध्या|current|today', question, re.I):
+        return None
+    dengue = bool(re.search(r'डेंग', question) and re.search(r'लक्षण', question))
+    nmc = bool(re.search(r'\bnmc\b|नगर निगम|महानगरपालिका', question, re.I)
+               and re.search(r'नियंत्रण', question))
+    if dengue:
+        required = [
+            'For those who do, the most common symptoms are high fever, headache, body aches, nausea and rash.',
+            'Some develop severe dengue and need care in a hospital.',
+        ]
+        text = ('डेंग्यूची सामान्य लक्षणे म्हणजे तीव्र ताप, डोकेदुखी, अंगदुखी, मळमळ आणि पुरळ. काही जणांना गंभीर डेंग्यू होतो आणि रुग्णालयात उपचारांची गरज पडते.'
+                if language == 'mr' else 'डेंगू के आम लक्षण तेज बुखार, सिरदर्द, बदन दर्द, मतली और चकत्ते हैं। कुछ लोगों को गंभीर डेंगू होता है और अस्पताल में देखभाल की जरूरत पड़ती है।')
+        source_suffix = 'WHO_Factsheet_Dengue.txt'
+    elif nmc:
+        required = ['डांस नियंत्रण कार्यांतर्गत दैनंदिन कंटेनर तपासणी, डांस अळीनाशक फ़वारणी, शहरातील नदी - नाले वाहते करणे त्यांमध्ये डांस उत्पत्ती स्थाने निर्माण होऊ नयेत याकरीता पाणीसाट्यांत गप्पीमासे सोडणे, पानवेली काढणे, तणनाशक कार्यवाही, किरकोळ अभियांत्रिकी कार्यावाही अंतर्गत तत्सम कामे समाविष्ट आहेत.']
+        text = ('मिळालेल्या NMC दस्तऐवजात डास नियंत्रणासाठी पाण्याची भांडी तपासणे, अळीनाशक फवारणी, पाण्यात गप्पी मासे सोडणे आणि पानवेली काढणे ही कामे नमूद आहेत.'
+                if language == 'mr' else 'मिले हुए NMC दस्तावेज़ में मच्छर नियंत्रण के लिए पानी के बर्तनों की जाँच, लार्वानाशक छिड़काव, पानी में गप्पी मछलियाँ छोड़ना और जलकुंभी हटाना बताया गया है।')
+        source_suffix = 'NMC_Nashik_Health_Dept_Mosquito_Control.txt'
+    else:
+        return None
+    for index, doc in enumerate(documents, 1):
+        meta = getattr(doc, 'metadata', {}) or {}
+        if document_domain(meta) != 'public_health' or not str(meta.get('source', '')).endswith(source_suffix):
+            continue
+        # Exact sentence equality prevents an incidental mention, a negated
+        # instruction, or a different disease/source from enabling this answer.
+        content = re.sub(r'(?m)^#+[^\n]*\n?', '', doc.page_content)
+        sentences = {re.sub(r'\s+', ' ', s).strip().casefold()
+                     for s in re.split(r'(?<=[.!?])\s+', content)}
+        if all(s.casefold() in sentences for s in required):
+            return f'{text} [Chunk {index}]'
+    return None
 
 
 def prevention_question(question):
@@ -86,6 +198,9 @@ def bounded_rag_answer(question, documents, language):
     """Answer only narrow cases with directly matched authorized source phrases."""
     if language not in ('en', 'mr', 'hi'):
         return None
+    documentary = _documentary_localization(question, documents, language)
+    if documentary:
+        return documentary
     facts = prevention_facts(question, documents, language)
     if facts:
         return render_prevention_facts(facts)
@@ -100,7 +215,9 @@ def bounded_rag_answer(question, documents, language):
                             'NMC के इस अंश के अनुसार घर में जमा पानी में मच्छर पनप सकते हैं। '
                             'मिले हुए अंश में बचाव के विशिष्ट उपाय नहीं दिए गए हैं।')
                 return f'{sentence} [Chunk {i}]'
-    if language in ('mr', 'hi') and re.search(r'dengue|डेंग', lowered) and re.search(r'क्या है|काय आहे|what is', lowered):
+    if (language in ('mr', 'hi') and re.search(r'dengue|डेंग', lowered)
+            and re.search(r'क्या है|काय आहे|what is', lowered)
+            and not re.search(r'लक्षण|symptoms?', lowered)):
         for i, doc in enumerate(documents, 1):
             content = str(getattr(doc, 'page_content', '') or '')
             if re.search(r'Dengue is a viral infection caused by the dengue virus.*?transmitted to humans through the bite of infected mosquitoes', content, re.I | re.S):

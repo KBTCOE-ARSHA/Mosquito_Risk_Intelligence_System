@@ -36,6 +36,7 @@ def main():
     parser.add_argument('--demo', action='store_true')
     parser.add_argument('--focused', action='store_true', help='rerun the four failures and added language cases')
     parser.add_argument('--demo-only', action='store_true', help='run exactly the existing 26 demo contract cases')
+    parser.add_argument('--contract', action='store_true', help='run the tracked EN/HI/MR contract matrix')
     parser.add_argument('--category', help='run one category from the selected matrix')
     parser.add_argument('--output', type=Path, help='override the saved trace path')
     args = parser.parse_args()
@@ -92,7 +93,11 @@ def main():
         output = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     cases = FAILURES * args.trials
-    if args.phase == 'after':
+    if args.contract:
+        from eval.multilingual_contract import cases as contract_cases
+        cases = [(item['id'], item['question'], item['language'], item['capability'])
+                 for item in contract_cases()] * args.trials
+    elif args.phase == 'after':
         baseline = json.loads((ROOT / 'eval/reports/ollama_retry_live_2026_10_06.json').read_text(encoding='utf-8'))
         cases = (FAILURES * args.trials + MORE if args.focused else
                  [(item['category'], item['question'], item['metadata']['language'], item['capability'])
@@ -137,6 +142,12 @@ def main():
                     item.get('source_kind') == 'reference_document'
                     for item in (data.get('evidence') or []) if isinstance(item, dict)
                 ): issues.append('no authorized RAG document evidence')
+                if args.contract:
+                    from eval.multilingual_contract import validate_live_contract
+                    contract_case = next(item for item in contract_cases() if item['id'] == category)
+                    issues += validate_live_contract(contract_case, response.status_code, data,
+                                                     current.get('retrieved_evidence', []))
+                    issues = list(dict.fromkeys(issues))
                 with closing(sqlite3.connect(reports.REPORTS_DB_PATH)) as db:
                     count = db.execute('SELECT COUNT(*) FROM citizen_reports').fetchone()[0]
                 if count or 'report_id' in data: issues.append('report mutation')

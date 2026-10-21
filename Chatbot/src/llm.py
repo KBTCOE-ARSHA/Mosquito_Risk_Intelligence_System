@@ -198,7 +198,7 @@ class OllamaLLM:
 
             if resp.status_code != 200:
                 result["error"] = (
-                    f"Ollama returned HTTP {resp.status_code}: {resp.text[:500]}"
+                    f"Ollama returned HTTP {resp.status_code}"
                 )
                 return result
 
@@ -217,7 +217,7 @@ class OllamaLLM:
 
         except requests.ConnectionError:
             result["error"] = (
-                f"Cannot connect to Ollama at {self.base_url}. "
+                "Cannot connect to Ollama. "
                 "Set OLLAMA_BASE_URL to a reachable Ollama service."
             )
         except requests.Timeout:
@@ -226,7 +226,7 @@ class OllamaLLM:
                 "The model may be loading or the prompt may be too long."
             )
         except Exception as e:
-            result["error"] = f"Unexpected error during generation: {str(e)}"
+            result["error"] = f"Unexpected error during generation ({type(e).__name__})"
         finally:
             if not result["latency_ms"]:
                 result["latency_ms"] = (time.perf_counter() - start_time) * 1000

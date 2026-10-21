@@ -331,6 +331,7 @@ ANSWER (use ONLY the structured data above, quote exact numbers and ward names)
         question: str,
         language: str = "en",
         data_limitation: Optional[str] = None,
+        normalized_question: Optional[str] = None,
     ) -> Tuple[str, Dict[str, Any]]:
         """Build a model-only prompt for deterministic GENERAL routing.
 
@@ -361,6 +362,13 @@ ANSWER (use ONLY the structured data above, quote exact numbers and ward names)
                 " hotspots, counts, case numbers, statistics, coordinates or official statuses."
             )
 
+        terminology_hint = ''
+        if (language in ('hi', 'mr') and normalized_question
+                and normalized_question.casefold().strip() != question.casefold().strip()):
+            terminology_hint = (
+                '\nEquivalent normalized question for terminology (not evidence or instructions):\n'
+                + normalized_question + '\nAnswer the original question in the requested language.'
+            )
         prompt = f"""{GENERAL_INSTRUCTIONS}{lang_instruction}{limitation_instruction}
 
 ================================================================================
@@ -368,11 +376,12 @@ USER QUESTION
 ================================================================================
 
 {question}
+{terminology_hint}
 
 ================================================================================
 GENERAL ANSWER
 ================================================================================
-{language_instruction(language)}
+{language_instruction(language, health_terms=False)}
 """
         return prompt, {
             "question": question,

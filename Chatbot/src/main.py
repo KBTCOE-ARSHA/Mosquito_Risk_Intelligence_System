@@ -71,7 +71,13 @@ LOG_FILE = LOG_DIR / "llm_pipeline.jsonl"
 
 
 def write_log(entry: dict):
-    """Append a single JSON log entry to the JSONL log file."""
+    """Persist operational metrics, never query/prompt/evidence/answer content."""
+    allowed = {"timestamp", "route", "intent", "handler", "answer_mode",
+               "grounded", "retrieval_performed", "retrieval_unavailable", "latency_ms",
+               "tokens", "cost_usd", "retrieval_scores"}
+    request_id = request_timing.safe_request_id(entry.get("request_id"))
+    entry = {key: value for key, value in entry.items() if key in allowed}
+    entry["request_id"] = request_id
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
@@ -1417,7 +1423,7 @@ class RAGPipeline:
         if self.llm.is_available():
             print(f"  [6/6] Ollama LLM ready (model: {self.llm.model}).")
         else:
-            print(f"  [6/6] WARNING: Ollama not reachable at {self.llm.base_url}.")
+            print("  [6/6] WARNING: Ollama not reachable.")
 
         # ── Capability Routing & Orchestration Layer (Task 5) ──
         self._init_orchestrator()

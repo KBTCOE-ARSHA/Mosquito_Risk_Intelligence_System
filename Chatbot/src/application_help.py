@@ -14,7 +14,7 @@ _TOPICS = (
     ("reporting", re.compile(
         r"(?:\b(?:how|where|what happens|after)\b.{0,90}\b(?:report|submit|reporting|complaint)\b.{0,65}\b(?:mosquito|hotspot|breeding|citizen|report|site)\b|"
         r"\b(?:report|submit)\b.{0,55}\b(?:chatbot|arsha|breeding site|mosquito hotspot)\b|"
-        r"रिपोर्ट.{0,45}(?:कैसे|बाद|जमा)|शिकायत.{0,45}(?:कैसे|बाद)|"
+        r"रिपोर्ट(?![^?]{0,45}सत्यापन).{0,45}(?:कैसे|बाद|जमा)|शिकायत.{0,45}(?:कैसे|बाद)|"
         r"तक्रार.{0,45}(?:कशी|नंतर|अहवाल)|अहवाल.{0,45}(?:कसा|नंतर))", re.I)),
     ("review", re.compile(
         r"(?:^\s*how\s+does\s+verification\s+work\s*\??\s*$|"
