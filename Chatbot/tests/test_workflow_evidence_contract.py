@@ -393,7 +393,10 @@ def test_9a_review_target_and_human_authority_survive_evidence_changes(
         scope_zones=None,
         actor_type="ai_agent",
     )
-    monkeypatch.setattr(api, "resolve_user_from_headers", lambda **kw: (ai_admin, True))
+    monkeypatch.setattr(
+        api, "_request_identity",
+        lambda *a, **kw: auth.AuthResult(user=ai_admin, state=auth.AuthState.AUTHENTICATED, credential_supplied=True),
+    )
     denied = client.post(
         f"/hotspot-candidates/{candidate_id}/decision",
         headers={"Authorization": "Bearer test-admin-secret"}, json=body,

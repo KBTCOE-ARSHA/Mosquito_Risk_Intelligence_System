@@ -252,7 +252,10 @@ def test_non_human_context_is_denied_at_candidate_decision_endpoint(
         scope_zones=None,
         actor_type="ai_agent",
     )
-    monkeypatch.setattr(api, "resolve_user_from_headers", lambda **kwargs: (ai_admin, True))
+    monkeypatch.setattr(
+        api, "_request_identity",
+        lambda *a, **kw: auth.AuthResult(user=ai_admin, state=auth.AuthState.AUTHENTICATED, credential_supplied=True),
+    )
 
     response = client.post(
         f"/hotspot-candidates/{candidate['candidate_id']}/decision",

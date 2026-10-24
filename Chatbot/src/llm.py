@@ -105,12 +105,14 @@ class OllamaLLM:
             if resp.status_code != 200:
                 return False
             models = resp.json().get("models", [])
-            model_names = [m.get("name", "") for m in models]
-            # Check if our model (or a prefix match) is available
-            return any(
-                self.model in name or name.startswith(self.model.split(":")[0])
-                for name in model_names
-            )
+            # Exact tag match only: llama3.2:1b must not satisfy llama3.2:3b.
+            # Ollama treats an untagged name as ":latest".
+            def canonical(name: str) -> str:
+                name = name.strip()
+                return name if ":" in name else f"{name}:latest"
+
+            wanted = canonical(self.model)
+            return any(canonical(m.get("name", "")) == wanted for m in models)
         except requests.ConnectionError:
             return False
         except Exception:

@@ -141,9 +141,9 @@ def test_general_route_uses_local_model_without_retrieval_or_database():
     assert result["metadata"]["retrieval_performed"] is False
     assert result["sources"] == []
     assert result["answer"].startswith("Photosynthesis")
-    p.prompt_builder.build_general.assert_called_once_with(
-        "What is photosynthesis?", language="en"
-    )
+    p.prompt_builder.build_general.assert_called_once()
+    call = p.prompt_builder.build_general.call_args
+    assert call.args == ("What is photosynthesis?",) and call.kwargs["language"] == "en"
     p.hybrid_retriever.search.assert_not_called()
     p.structured_engine.execute_structured_query.assert_not_called()
 

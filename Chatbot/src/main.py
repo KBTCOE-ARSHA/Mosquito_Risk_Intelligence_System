@@ -1591,6 +1591,9 @@ class RAGPipeline:
         # ── Task 8: Integration Boundary & Evidence Surface ──
         # 1. Deterministic canonical capability exposure
         payload["capability"] = cap_result.capability.value
+        if not getattr(cap_result, "success", True) and getattr(cap_result, "error_type", None) in ("retrieval_failed", "llm_unavailable"):
+            # Machine-readable failure code; the API maps it to an HTTP status.
+            payload.setdefault("metadata", {})["error_type"] = cap_result.error_type
 
         # 2. Server-side authorization-aware evidence filtering before crossing boundary
         from src.auth import DataClassification, Role

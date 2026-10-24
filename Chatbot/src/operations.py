@@ -397,7 +397,7 @@ def get_candidate(candidate_id: str) -> Dict[str, Any]:
     return _row_to_dict(row)
 
 
-def list_candidates(limit: int = 50) -> List[Dict[str, Any]]:
+def list_candidates(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
     """List candidate metadata for an already-authorized operational caller."""
     init_operations_db()
     with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
@@ -408,8 +408,8 @@ def list_candidates(limit: int = 50) -> List[Dict[str, Any]]:
             "o.promoted_by, o.promoted_at, o.detected_zone AS operational_hotspot_zone "
             "FROM hotspot_candidates AS c "
             "LEFT JOIN operational_hotspots AS o ON o.candidate_id = c.candidate_id "
-            "ORDER BY c.created_at DESC LIMIT ?",
-            (limit,),
+            "ORDER BY c.created_at DESC, c.candidate_id ASC LIMIT ? OFFSET ?",
+            (limit, offset),
         ).fetchall()
     return [_row_to_dict(row) for row in rows]
 
@@ -441,7 +441,9 @@ def get_operational_hotspot_for_candidate(candidate_id: str) -> Optional[Dict[st
     return hotspot
 
 
-def list_operational_hotspots(limit: int = 100) -> List[Dict[str, Any]]:
+def list_operational_hotspots(
+    limit: int = 100, offset: int = 0, zone: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """Return the current authoritative operational-hotspot records for GIS.
 
     The map source is the persisted ``operational_hotspots`` table itself. Candidate
@@ -457,8 +459,9 @@ def list_operational_hotspots(limit: int = 100) -> List[Dict[str, Any]]:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT * FROM operational_hotspots "
-            "ORDER BY promoted_at DESC, hotspot_id ASC LIMIT ?",
-            (limit,),
+            "WHERE (? IS NULL OR detected_zone = ?) "
+            "ORDER BY promoted_at DESC, hotspot_id ASC LIMIT ? OFFSET ?",
+            (zone, zone, limit, offset),
         ).fetchall()
 
     hotspots: List[Dict[str, Any]] = []

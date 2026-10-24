@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Activity, ClipboardCheck, FileBarChart, Map, RadioTower, Settings, ShieldCheck } from 'lucide-react';
+import { Activity, ClipboardCheck, FileBarChart, Map, MessageSquare, RadioTower, Settings, ShieldCheck } from 'lucide-react';
 
 const primaryItems = [
   { to: '/', label: 'Overview', icon: Activity },
   { to: '/sites', label: 'Sites & Map', icon: Map },
   { to: '/lunchbox', label: 'KBTCOE · LunchBox', icon: RadioTower },
+  { to: '/assistant', label: 'ARSHA Assistant', icon: MessageSquare },
 ];
 
 const plannedItems = [
@@ -36,6 +37,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>{label}</span>
             </NavLink>
           ))}
+          {/* Backend-served staff review console (full page, its own backend-verified login). */}
+          <a href="/dashboard" className="nav-item">
+            <ClipboardCheck size={18} />
+            <span>Staff review</span>
+          </a>
           <p className="nav-label planned-label">Planned</p>
           {plannedItems.map(({ label, icon: Icon }) => (
             <div key={label} className="nav-item planned" aria-disabled="true">

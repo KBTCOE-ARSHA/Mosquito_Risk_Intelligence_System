@@ -119,6 +119,55 @@ def test_live_health_remains_responsive_while_ask_runs_blocking_work(monkeypatch
     assert ask_response.status_code == 200
 
 
+def test_live_health_remains_responsive_while_readiness_loads_the_store(monkeypatch):
+    """The first /health/ready builds the embedding model; it must not freeze the event loop."""
+    def slow_retrieval():
+        time.sleep(0.35)
+        return {"ok": True, "backend": "fake", "pinecone_configured": False, "index": None,
+                "vector_count": 1, "error": None}
+
+    monkeypatch.setattr(api, "_check_retrieval", slow_retrieval)
+    monkeypatch.setattr(api, "_check_ollama", lambda: {"ok": True, "model": "m", "error": None})
+
+    async def exercise_routes():
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            started_at = time.perf_counter()
+            ready_task = asyncio.create_task(client.get("/health/ready"))
+            await asyncio.sleep(0)
+            live_response = await client.get("/health/live")
+            live_latency = time.perf_counter() - started_at
+            return live_response, live_latency, await ready_task
+
+    live_response, live_latency, ready_response = asyncio.run(exercise_routes())
+
+    assert live_response.status_code == 200
+    assert live_latency < 0.20
+    assert ready_response.status_code == 200
+
+
+def test_concurrent_readiness_probes_build_the_store_once(monkeypatch):
+    """Probes run in worker threads; concurrent Chroma construction raised ValueError live."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(api, "_pipeline", None)
+    monkeypatch.setattr(api, "_health_store", None)
+    monkeypatch.setattr(api, "PINECONE_API_KEY", "")
+    calls = []
+
+    def slow_store():
+        calls.append(1)
+        time.sleep(0.1)
+        return _FakeStore("ChromaDB compatibility shim", 682)
+
+    monkeypatch.setattr(api, "get_vectorstore", slow_store)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(lambda _: api._check_retrieval(), range(3)))
+
+    assert len(calls) == 1
+    assert all(result["ok"] for result in results)
+
+
 def test_readiness_checks_do_not_return_exception_or_endpoint_details(monkeypatch):
     monkeypatch.setattr(api, "_pipeline", None)
     monkeypatch.setattr(api, "_health_store", None)

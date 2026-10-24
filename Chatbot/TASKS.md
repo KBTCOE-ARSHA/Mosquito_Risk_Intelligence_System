@@ -6,6 +6,197 @@
 > Goal: **finish the working prototype as quickly as possible** while preserving correctness, RBAC, data safety, and real end-to-end flows.
 >
 > Do **not** spend time on presentation polish, demo freeze, production hardening, identity federation, or unrelated refactors unless explicitly requested.
+>
+> **2026-10-24: deployment of the complete ARSHA application is now P0 — highest priority** (explicit user request).
+> It supersedes the "Production deployment architecture" deferral in §14 and pauses §18 item 8/9 until P0 is VERIFIED.
+> A deployed website without a working chatbot (Ollama + governed RAG) is **not** a successful deployment.
+
+---
+
+# P0 — Deploy Complete ARSHA Application
+
+**Priority: P0 — HIGHEST. Status: IN PROGRESS (preparation); live deployment BLOCKED on user cloud account.**
+
+Statuses: TODO · IN PROGRESS · BLOCKED · VERIFIED. A task is VERIFIED only with the evidence listed for it.
+All §0 architecture rules apply unchanged in the deployed environment.
+
+Deployment is complete only when all of these hold on the public URL: (1) HTTPS URL reachable by clients; (2) dashboard
+works; (3) chatbot works through the dashboard; (4) Ollama actually generates answers; (5) RAG retrieves authorized
+evidence; (6) SQLite + uploads survive restart; (7) RBAC + jurisdiction enforced; (8) EN/HI/MR representative tests pass;
+(9) operational workflow works end to end; (10) hosting stays within a documented free tier or the cost is approved first.
+
+## P0.1 — Deployment readiness audit — VERIFIED (2026-10-24)
+
+- Dependencies: none.
+- Acceptance: architecture, service dependencies and blockers documented with evidence from source.
+- Evidence (from source, 2026-10-24):
+  - **Chatbot backend** `Chatbot/src/api.py`: FastAPI (`uvicorn src.api:app`). Serves its own chat UI `/ui`
+    (`static/index.html`), staff review dashboard `/dashboard`, `/static/*`, and API routes `/ask`, `/auth/session`,
+    `/reports*`, `/hotspot-candidates*`, `/operational/*`, `/public/operational-hotspots/gis`, `/hotspots`, `/api/hotspots`,
+    `/health/live`, `/health/ready` (503 unless retrieval **and** Ollama are OK). `static/app.js` uses root-relative URLs
+    (`/ask`, `/reports`, `/auth/session`, `/health/ready`) — no hardcoded localhost.
+  - **Persistent state** (all under `Chatbot/data/`): `structured/hotspots.db` (synthetic, `SQLITE_DB_PATH`),
+    `structured/reports.db` (reports + staff users/hashed tokens), `structured/operations.db` (candidates/operational
+    hotspots/audit), `uploads/` (report images), `processed/chroma_enhanced/` (local Chroma index). Paths are fixed relative
+    to the project root except `SQLITE_DB_PATH` → one volume at `/app/data` covers everything.
+  - **Vector store**: local Chroma default; Pinecone only if `PINECONE_API_KEY` is set (not needed).
+  - **Models**: Ollama `llama3.2:3b` (chat), optional `qwen2.5-vl:3b` (report vision, advisory only; failure does not block
+    reports), `sentence-transformers/all-MiniLM-L6-v2` embeddings, `cross-encoder/ms-marco-MiniLM-L-6-v2` reranker (CPU torch).
+  - **Corpus**: `Chatbot/raw/docs` (tracked); `scripts/bootstrap.py` builds DBs + Chroma index idempotently.
+  - **Dashboard** `frontend/`: React 19 + Vite SPA (routes `/`, `/sites`, `/lunchbox`); calls the backend via relative
+    `/api/*` (Vite proxy strips `/api` → `127.0.0.1:8091`). Google Maps key is a **build-time** `VITE_GOOGLE_MAPS_API_KEY`.
+    `frontend/public` is 149 MB / 1,633 files (drone imagery), no file > 20 MB.
+  - **No existing deployment support**: no Dockerfile, compose, Caddy/Nginx, Procfile; `Backend/` is empty.
+- Blockers / findings:
+  - B1. **Chatbot not integrated into the React dashboard** (no link/route). → P0.5.
+  - B2. **`/lunchbox` page calls `/api/campuses`, `/api/lunchbox/devices`, `/api/lunchbox/observations`; no backend in
+    this repo implements them** (grep finds no route). Page will show "Server request failed (404)". Not fixable here
+    without new backend scope; recorded as known limitation.
+  - B3. **Rate-limit key behind a reverse proxy**: `api.py` keys `/ask`/`/reports` limits on the ASGI peer IP; behind a
+    proxy every client shares the proxy's IP (one 30 req/min bucket for everyone). → uvicorn `--proxy-headers` with the app
+    port reachable only from the proxy (P0.3/P0.6).
+  - B4. React dashboard has no login; its user chip is static demo text. Staff authentication lives in the chatbot
+    (`/ui` staff mode, `/dashboard`), backend-verified via `/auth/session`. Not changed (no frontend auth redesign).
+  - B5. `CORS_ORIGINS` defaults to localhost; same-origin deployment needs no CORS, keep defaults (no wildcard).
+  - B6. Local dev host: Docker daemon not running → container builds can only be verified on the target VM.
+    (Local Ollama does have `llama3.2:3b`, so live model/RAG checks run locally through the dashboard origin.)
+  - B7. **Found during P0.5 local verification — FIXED:** `async def health_ready` called the blocking
+    `_check_retrieval()` (first call builds the embedding model) and `_check_ollama()` on the event loop. The chat UI
+    calls `/health/ready` on page load, so a cold server froze **every** route (incl. `/health/live`, `/ui`) for minutes.
+    Moving the checks to `run_in_threadpool` then exposed a race: concurrent probes built Chroma clients at the same
+    time (`Retrieval readiness check failed (ValueError)` ×5 and a `KeyError` 500 on a concurrent `/ask`). The health
+    store is now built under the existing `_pipeline_lock`. Regression tests in `tests/test_api_reliability.py`
+    (`..._while_readiness_loads_the_store`, `test_concurrent_readiness_probes_build_the_store_once`) both fail on the
+    previous code and pass now.
+
+## P0.2 — Free-tier hosting selection — VERIFIED (2026-10-24, official docs)
+
+- Dependencies: P0.1.
+- Acceptance: providers compared on whether they can run the **whole** app; primary + fallback chosen; limits/costs noted.
+- Requirement derived from P0.1: ≥ ~6 GB RAM (llama3.2:3b ≈ 2–3 GB loaded + torch embeddings/reranker + Chroma + FastAPI),
+  persistent disk for SQLite/uploads/Chroma, no forced sleep that unloads the model, ports 80/443.
+
+| Provider (free tier, checked 2026-10-24) | Resources | Persistence | Verdict |
+|---|---|---|---|
+| **Oracle Cloud Always Free — Ampere A1** | **2 OCPU / 12 GB RAM** total (Always Free tenancies; docs page says 1,500 OCPU-h + 9,000 GB-h/month); 200 GB block storage; 10 TB/month egress | Block volume, persistent | **PRIMARY** — only option that fits Ollama + RAG + SQLite |
+| Oracle AMD E2.1.Micro | 1/8 OCPU, 1 GB RAM | persistent | Too small for the model |
+| Render Free | small instance; spins down after 15 min idle (~1 min cold start); 750 h/month | **ephemeral FS, no disks** | Rejected: loses SQLite/uploads; cannot run Ollama |
+| Koyeb Free | 512 MB, 0.1 vCPU, 2 GB SSD, 1 instance; scale-to-zero after 1 h | **no volumes** | Rejected |
+| Railway | 30-day trial with one-time $5 credit (1 GB RAM), then $1/month credit | volumes deleted after trial | Rejected: not ₹0 sustained, too small |
+| Hugging Face Spaces | CPU Basic 2 vCPU / 16 GB free hardware, but **Docker/Gradio Spaces now require a paid plan to create**; disk not persistent; sleeps when unused | no | Rejected |
+| Cloudflare Pages | static only; 500 builds/month, 20,000 files, 25 MiB/file | n/a | Optional static mirror only; cannot host the backend |
+| Pinecone Starter | managed vectors only | n/a | Not needed: local Chroma already works; adds an external dependency |
+
+- **Primary**: one Oracle Always Free A1 VM (Ubuntu 24.04 aarch64, 2 OCPU / 12 GB, ~50–100 GB boot volume) running Docker
+  Compose: Caddy (TLS) + FastAPI app + Ollama on an internal network.
+- **Fallback**: the same compose stack on any Linux box with ≥ 8 GB RAM and a public IP (e.g. a lab/college machine or a
+  paid VM after explicit cost approval), or a local machine exposed via Cloudflare Tunnel (free; named tunnels need a
+  domain on Cloudflare). No free PaaS was found that runs the full stack.
+- Costs/conditions (manual, user action): Oracle sign-up requires a credit/debit card for identity verification (Always
+  Free resources are not charged); Always Free instances must be in the **home region**; "out of host capacity" errors
+  are common — retry another AD or later; **idle reclamation**: an instance is deemed idle if over 7 days p95 CPU < 20%,
+  network < 20% and memory < 20% (A1) — the loaded model (~25–35% of 12 GB, kept by `OLLAMA_KEEP_ALIVE`) should keep memory
+  above the threshold, but this must be watched. Community reports (unofficial) say A1 allocations were cut from
+  4 OCPU/24 GB to 2/12 GB in Aug 2026 and over-limit instances were disabled — size the VM at exactly ≤ 2 OCPU / 12 GB.
+- HTTPS without buying a domain: Caddy automatic Let's Encrypt on `<public-ip>.sslip.io` (or a free DuckDNS name); a
+  user-owned domain can replace it with one env change.
+
+## P0.3 — Production runtime preparation — IN PROGRESS
+
+- Dependencies: P0.1, P0.2.
+- Acceptance: one-command start on an ARM64 VM; env-configured; persistent volumes; health checks; restart policy;
+  backup procedure; no secrets in the repo.
+- Done (files in `deploy/`): `docker-compose.yml` (services `caddy`, `app`, `ollama`; only Caddy publishes 80/443;
+  `restart: unless-stopped`; app health check on `/health/live`; named volumes `arsha-data`, `ollama-models`, `hf-cache`,
+  `caddy-data`), `Dockerfile.app` (python:3.13-slim, CPU torch, multi-arch base), `Dockerfile.web` (Node build of `frontend/`
+  → Caddy image), `Caddyfile`, `.env.example`, `DEPLOYMENT.md` (VM setup, start, bootstrap, backup/restore, restart).
+- Verified locally (2026-10-24): `docker compose config --quiet` OK with `.env.example`; resolved config publishes only
+  80/443 (Caddy); app 8000 and Ollama 11434 unpublished; `deploy/.env` is git-ignored.
+- Remaining: build both images on aarch64 and record results (blocked on VM; local Docker daemon unavailable — B6).
+  Caddyfile not yet validated by a Caddy binary (`caddy validate` runs on the VM at first `up`).
+- Evidence needed: `docker compose build` + `up` log on the VM, `docker compose ps` healthy, `uname -m` = `aarch64`,
+  `/health/ready` 200 with vector count > 0 and Ollama available, data present after `docker compose restart`.
+
+## P0.4 — Ollama and RAG deployment — BLOCKED (needs VM)
+
+- Dependencies: P0.3.
+- Acceptance: `llama3.2:3b` pulled inside the `ollama` container; real generations through `/ask`; Chroma index built
+  (expected 682 chunks); retrieval returns authorized evidence only; EN/HI/MR answers; answer verification active.
+- Evidence needed: `ollama list` in container; `scripts/bootstrap.py --check` all REQUIRED OK; `eval/demo_questions.py`
+  and `eval/live_multilingual.py` run against the VM (assertion counts recorded); latency p50/p95 and `docker stats`
+  memory/CPU at 1/5 concurrent requests. A healthy `/health/ready` alone is **not** evidence of chatbot readiness.
+- Local pre-check (2026-10-24, dev laptop x86_64, local Ollama `llama3.2:3b` + local Chroma, through the dashboard
+  origin `vite preview` which mirrors the Caddy routing): `/health/ready` 200, 682 vectors, Ollama available;
+  `python eval/demo_questions.py http://localhost:4173` → **26/26 questions, "All demo assertions passed"** (incl. NMC ESR
+  722, NCVBDC Maharashtra 19,385/40, synthetic disclosure, unsupported refusal, GENERAL control). Probe: EN/HI/MR RAG
+  answered by `llama3.2:3b` in **5.2 / 7.7 / 7.7 s** warm (llm 4.8/7.2/7.2 s), correct target language; HI structured
+  answered with synthetic disclosure; unsupported and prompt-injection → UNSUPPORTED, no model call. Cold first readiness
+  (embedding + pipeline load) took ~64 s.
+- Finding (not deployment-blocking, record for P0.7): Marathi "नाशिकमधील कोणत्या वॉर्डमध्ये जास्त धोका आहे?" returns
+  the "could not match a supported survey question" clarification while the Hindi equivalent answers — F07 vocabulary gap.
+- Risk: 2 ARM OCPUs are slower than the dev laptop (warm local RAG ≈ 3.2 s, 10-concurrent p95 52 s). Browser wait is 60 s;
+  if p95 exceeds it at expected load, record it before client testing.
+
+## P0.5 — Dashboard/chatbot integration — IN PROGRESS
+
+- Dependencies: P0.1.
+- Acceptance: one website/origin; dashboard nav opens the chatbot; dashboard → backend calls are relative (`/api/*`);
+  chatbot keeps its own backend-verified staff login; no hardcoded localhost in browser code; existing pages unchanged.
+- Done: Caddy serves the React build at `/`, proxies `/api/*` (prefix stripped, same as Vite) and the chatbot paths to
+  FastAPI on one origin. React gets an **ARSHA Assistant** route (`/assistant`) embedding same-origin `/ui`, plus a
+  link to the staff review `/dashboard`.
+- `frontend/vite.config.ts` dev/preview proxy now mirrors the Caddy routing (so `/assistant` works locally too).
+- Verified locally (2026-10-24): `npm ci`, `npm run build` (tsc + vite) and `npm run lint` pass; via `vite preview`:
+  `/assistant`, `/ui`, `/dashboard`, `/static/app.js`, `/health/live`, `/api/health/live`, `/auth/session`,
+  `/api/hotspots` all 200; browser screenshot shows the ARSHA chat inside the dashboard shell and a demo-data question
+  answered through it. Frontend Playwright (excluding live specs): 19/20 on the first run with the backend suite running
+  in parallel; the failing `drone.spec.ts` test passed 4/4 on rerun alone (timing flake). `ward7.spec.ts` cannot run:
+  it reads `../../geojson/ward_07.geojson`, which is not in the repository (existing gap, unrelated).
+- Remaining: live check on the VM (staff login inside the embedded assistant, logout cleanup).
+- Known limitation: `/lunchbox` backend endpoints do not exist (B2).
+- Evidence needed: `npm run build` passes; on the public URL the Assistant answers, staff login works, logout clears it.
+
+## P0.6 — HTTPS, security and persistence — IN PROGRESS
+
+- Dependencies: P0.3.
+- Acceptance: TLS via Caddy; Ollama (11434) and app (8000) not published to the host; FastAPI `/docs`, `/redoc`,
+  `/openapi.json` not routed publicly; security headers; per-client rate limiting works behind the proxy; no wildcard
+  CORS; data persists across restart/redeploy.
+- Done: Caddyfile routes only an explicit allow-list of backend paths; HSTS/nosniff/referrer/frame headers; uvicorn
+  `--proxy-headers --forwarded-allow-ips` limited to the compose network (Caddy overwrites incoming `X-Forwarded-For`
+  from untrusted clients) so B3 is addressed without changing app code.
+- Verified locally through the dashboard origin: anonymous `/reports`, `/operational/hotspots/gis`,
+  `/hotspot-candidates` → 401; spoofed `X-User-Role`/`X-Role: admin` → 401; invalid bearer → 401; anonymous
+  `/auth/session` → citizen; public GIS 200 with no protected fields.
+- Regression after P0 changes (2026-10-24): full offline pytest **1623 passed, 2 failed, 2 skipped** — the 2 failures are
+  the pre-existing routing-guard tests listed in §22.1 (unchanged); chatbot Playwright E2E **10/10 passed**.
+- Remaining (VM): external port scan shows only 22/80/443; `curl https://<host>/docs` → SPA page not Swagger;
+  rate-limit 429 per client; restart persistence check.
+- Evidence needed: `nmap`/`curl` outputs, `docker compose restart` then report/candidate still present.
+
+## P0.7 — Live end-to-end deployment verification — BLOCKED (needs P0.3–P0.6 on VM)
+
+- Acceptance: from an external browser over HTTPS: dashboard pages, chatbot EN/HI/MR, structured hotspot request,
+  governed RAG, unsupported current-official refusal, citizen report with image+GPS, staff login, human review →
+  candidate → promotion → staff GIS, anonymous denial of protected endpoints; persistence and model availability after
+  VM reboot; response times, failures and resource use recorded.
+- Evidence needed: `npx playwright test -c playwright.live.config.*` (or manual checklist) against the public URL with
+  results; `scripts/` runtime probe; reboot log.
+
+## P0.8 — Client testing handoff — TODO
+
+- Dependencies: P0.7 VERIFIED.
+- Acceptance: `deploy/DEPLOYMENT.md` lists the working URL, citizen vs staff access (tokens distributed out of band),
+  limitations (synthetic data, LunchBox backend missing, single-VM capacity, Oracle idle policy), restart/backup
+  procedures and measured capacity; explicit go/no-go for client testing.
+
+## P0 manual blockers (user action required)
+
+1. Create an Oracle Cloud account (card verification) and an A1.Flex VM ≤ 2 OCPU / 12 GB in the home region; open
+   ingress TCP 80/443 in the VCN security list. Provide SSH access or run the commands in `deploy/DEPLOYMENT.md`.
+2. Optional: a domain (or DuckDNS name) instead of `sslip.io`.
+3. Google Maps browser key restricted to the deployment hostname (build-time `VITE_GOOGLE_MAPS_API_KEY`).
+4. Staff tokens: set `ADMIN_TOKEN` in the VM shell and run `staff_cli bootstrap`; never commit tokens.
 
 ---
 
@@ -377,7 +568,7 @@ Security:
 - [ ] Real nearest-hotspot/proximity search before authoritative coordinates exist
 - [ ] Large corpus-governance UI
 - [ ] Protected-document manifest UI
-- [ ] Production deployment architecture
+- [ ] ~~Production deployment architecture~~ → superseded 2026-10-24 by **P0 — Deploy Complete ARSHA Application** (top of file)
 - [ ] Load/performance testing beyond obvious prototype blockers
 - [ ] Major frontend redesign
 - [ ] Demo presentation polish
@@ -683,7 +874,7 @@ The user's attached nine-step objective supersedes earlier freeze/deferred scope
    Files changed: `src/api.py`, `src/main.py`, `src/request_timing.py`, `src/llm.py`, `src/vision.py`, `src/reports.py`, new `src/request_bounds.py`, new `tests/test_security_hardening.py` (**24 regressions**), `docs/SECURITY_HARDENING_2026_10_11.md`, and this file. Exact completed results: initial focused **37 passed**; expanded non-HTTP routing/RAG/auth/context/provider matrix **234 passed, 1 deselected**; reports/uploads/async/rate-limit HTTP **34 passed**; final security/scope/staff/review/promotion/jurisdiction/latency matrix **184 passed**; final parent/local auth and evidence-verification matrix **49 passed** (including the previously deselected HTTP case); full existing Chrome/Playwright suite **10 passed (5.4m)**. Counts overlap. `python -m compileall -q src scripts tests eval` and `git diff --check` passed; no JS changed.
 
    Environment: missing Starlette restored only into ignored workspace-local `.test-deps/security`; sandbox HTTP tests stalled, while outside-sandbox affected HTTP/browser tests passed. A sandbox PyTorch preload diagnostic crashed natively (3221225477). Full offline attempts did not complete during initialization/collection and are **not** claimed passing. A diagnostic-cutoff affected run was superseded by the completed matrices above. No remaining environment block on the required affected/browser checks. Remaining limits: historical logs/uploads not migrated; framework temporary upload spooling and deployment/third-party access/debug logs remain outside final-artifact sanitization; requests timeouts are inactivity limits rather than hard trickle deadlines; browser cancellation does not kill running workers; process-local hints expire/evict rather than being eagerly deleted at logout, and logout does not revoke a valid credential. See the audit document for source mapping, failure paths, test selections and qualified evidence. No deploy, commit, push, or next-task implementation.
-8. **CURRENT — EN/HI/MR evaluation and reproducible fixes.**
+8. **PAUSED behind P0 deployment (2026-10-24); was CURRENT — EN/HI/MR evaluation and reproducible fixes.**
    In progress through 2026-10-13: tracked 45-case EN/HI/MR matrix; offline routing improved **42/45 → 45/45** after reproducing language and Marathi definition-routing defects. Actual Ollama/corpus evaluation exposed application-help mistranslations/refusals and GENERAL topic errors. The first stronger live check scored **32/45**; the next run scored **39/45**, with all six HI/MR submission/privacy/review cases passing and zero report rows. Added source-backed help wording, corrected Hindi review retrieval precedence, and removed mosquito-specific vocabulary from GENERAL prompts. Completed checks before the latest follow-up: **225 focused + 146 affected tests**, overlapping earlier results; see `docs/MULTILINGUAL_EVALUATION_2026_10_11.md`.
 
    Latest reproduced follow-up: four source-backed gaps (English chat/report GPS distinction, Marathi dengue symptoms, Hindi/Marathi NMC guidance), an overbroad dengue-definition fallback, and omission of the already-normalized English topic from HI/MR GENERAL prompts. Added narrow exact-source recoveries and preserved normal evidence/authorization checks. Latest focused run **234 passed, 1 stale mock assertion failed**; assertion updated, final validation pending. Full-suite attempts interrupted or incomplete are not claimed passing. Final live rerun and full-suite diagnosis are underway; item 9 remains pending. No model/configuration change, deploy, commit or push.
@@ -718,3 +909,34 @@ Execution note: exec_command currently fails before commands start (PowerShell C
 - Installed-model matrix on eight identical cases: `llama3.2:3b` **8/8**, `gemma3:4b` **8/8** but slower, `qwen3.5:4b-q4_K_M` **2/8** because all six model-dependent generations exceeded the 50 s limit; two deterministic SQL cases still passed. Baseline first-after-unload **14.78 s** (12.07 s model load), warm repeats **3.22/3.26 s**. Benchmark harnesses and raw results are under `eval/` and ignored `eval/reports/`.
 - 1/5/10 concurrent current-model RAG baseline: **1/1, 5/5, 10/10 succeeded**; p50 **9.37/18.87/28.28 s**, p95 **9.37/26.24/52.43 s**, zero 429/5xx or >60 s responses. Four at concurrency 10 exceeded the old 35 s wait. Queue/shared-resource contention is visible in Ollama HTTP and CPU reranking durations. No rejecting inference bound added without measured benefit.
 - Final-code live multilingual/demo regression: **53/53 assertions passed**, zero report rows; this includes the 26-question demo and repeated English/Hindi/Marathi cases. Focused offline: **66 passed**. Full offline: **1,384 passed, 2 skipped**. Full Playwright suite: **8 passed**, including normal chat → explicit report → normal chat and the 60-second browser timeout. The first full offline run exposed eight stale assertions expecting an Ollama call on synthetic SQL or a factual-hallucination retry; those tests now assert the intended no-call/single-call behavior, while the authoritative-SQL model verification test remains. Final compileall, JS syntax and diff checks are recorded in the latency report. Do not commit or push.
+
+
+# 22. Verified defect remediation F10/F07/F09/F12/F11 — COMPLETED (2026-10-24)
+
+- **F10** (`src/db.py` `get_official_hotspots_data`): reproduced — `risk_level` sat inside the CTE `WHERE`, so a High→Low ward still appeared as "High" and `limit` counted wrong wards. Risk now filters after `ROW_NUMBER()` (latest per ward, tie-broken by `id DESC`); `zone`/`ward_id` stay inside the CTE; `latest_only=False` unchanged. Tests: `tests/test_latest_risk_f10.py` (4 failed before, 5 pass). Limitation: the chat structured path (`src/main.py` `risk_list`/ranking) still aggregates over all historical rows of that class by design; not changed.
+- **F07** (`src/multilingual.py`): reproduced — Hindi/Marathi highest/lowest/most/least/total/compare/top-N/month-year all degraded silently to a raw listing. Added operator vocabulary to `DEVANAGARI_DOMAIN_MAP` (no planner). Tests: `tests/test_multilingual_operators_f07.py` (8 EN/HI/MR equivalence cases; 8 failed before). Limitation: closed vocabulary; unlisted phrasings still fall through.
+- **F09** (`src/operations.py`, `src/api.py`): reproduced — `LIMIT` ran before the policy/zone check in `/hotspot-candidates` and `/operational/hotspots/gis`, hiding older in-scope rows behind newer out-of-scope ones. Lists now take `offset` (stable ordering), GIS `zone` is pushed to SQL, and `_collect_authorized` pages until `limit` authorized rows. Policy engine remains the sole authority. Tests: `tests/test_scoped_pagination_f09.py` (3 failed before). Limitation: offset paging can shift under concurrent inserts.
+- **F12** (`src/main.py`, `src/api.py`): reproduced — handler-level `RetrievalUnavailableError`/LLM failure returned HTTP 200 with an error body. Failed `retrieval_failed`/`llm_unavailable` results now carry `metadata.error_type` and `/ask` returns 503; RAG with LLM down keeps its authorized degraded 200. Tests: `tests/test_retrieval_failure_status_f12.py` (real handlers, fake pipeline IO). Contract documented in `docs/CHATBOT_INTEGRATION_CONTRACT.md` §2.4 (F16 partially covered).
+- **F11** (`src/llm.py`): reproduced — `startswith(model.split(":")[0])` accepted `llama3.2:1b` for `llama3.2:3b`. Now exact tag match (untagged = `:latest`). Tests: `tests/test_ollama_readiness_f11.py` (4 of 8 failed before). Not verified against live Ollama: it was not running locally.
+- **Deferred**: F13 (seeded `hotspots` has no coordinates; needs an authoritative geocoded dataset). F15 (no idempotency on `POST /reports`; needs a reports.db schema migration plus a client key — not done to avoid touching a DB that may hold user records).
+
+## 22.1 Final verification (2026-10-24, current working tree, nothing committed)
+
+Commands (from `Chatbot/`):
+- `python -m pytest tests -q --ignore=tests/e2e -p no:cacheprovider -rfs` (after the F12 `getattr` fix, before the stale-test fixes): **1617 passed, 6 failed, 2 skipped** (skips: no historical eval reports; `PINECONE_API_KEY` unset).
+- Baseline comparison: `git stash -q -u` → run the affected files → `git stash pop -q` (non-destructive; changes restored each time).
+- After fixing 4 stale tests: `python -m pytest tests/test_operational_gis.py tests/test_pipeline_routes.py tests/test_workflow_evidence_contract.py tests/test_workflow_human_authority.py -q` → **64 passed**. The full suite was NOT re-run after those four test edits; expected state is 1621 passed, 2 failed, 2 skipped.
+- `npx playwright test`: **9 passed, 1 failed** on first run (`chat-report-separation.spec.js` "ordinary multilingual chat…", failed at `page.goto('/ui')` before any chat/report logic); the same test **passed** when re-run alone (`-g "ordinary multilingual"`), so treated as a cold-start flake, not a regression. Baseline E2E was not run. Ollama was not running locally, so E2E used the disposable server in `tests/e2e/server.py` (temp DBs).
+
+The 6 failures all reproduce on the clean baseline (none introduced by F07/F09/F10/F11/F12):
+| Test | Classification | Action |
+|---|---|---|
+| `test_operational_gis::test_invalid_token_gis_request_rejected` | Stale test. Invalid supplied credential → 401 per `_request_identity`, `test_auth_provider_boundary`, `PARENT_AUTH_INTEGRATION_CONTRACT.md`; 403 is for authenticated-without-permission. | Test changed 403→401; implementation untouched. |
+| `test_workflow_evidence_contract::test_9a_…` and `test_workflow_human_authority::test_non_human_context_…` | Stale test: monkeypatched `api.resolve_user_from_headers`, removed in commit 7faed1d. | Patch `api._request_identity` with an `AuthResult`; the ai_agent-denied assertions are unchanged and pass. |
+| `test_pipeline_routes::test_general_route_uses_local_model…` | Stale exact-argument assertion (handler now also passes `normalized_question`). | Assertion relaxed to the query and `language="en"`. |
+| `test_mutation_safety[Which candidates were approved this year?]` | Possible genuine unrelated routing defect: `is_unserved_current_or_local_question` (commit 316cf77) routes this staff-workflow read to UNSUPPORTED. | Not changed; needs a product decision. |
+| `test_structured_provenance_rendering[What is the current NMC dengue count?]` | Same guard, probably deliberate (no invented current NMC facts); test predates it. The "official NMC dengue count" sibling passes. | Not changed; needs a product decision. |
+
+F12 `getattr` safety: `CapabilityResult` is a dataclass with required `success` and `error_type`, so the defaults only apply to test stubs. Real `retrieval_failed`/`llm_unavailable` results always carry `success=False` and are stamped and returned as 503 (`tests/test_retrieval_failure_status_f12.py` exercises the real handlers).
+
+Final status: **F07, F09, F10, F11, F12 — verified**: each regression test failed before the fix and passes now, and no current-tree regression is attributable to them. Unresolved: F10 chat structured `risk_list` path still aggregates historical rows (by design); F07 vocabulary is closed; F09 offset paging; F11 not checked against live Ollama; F13/F15 deferred; the two routing-guard tests above; E2E baseline not compared.

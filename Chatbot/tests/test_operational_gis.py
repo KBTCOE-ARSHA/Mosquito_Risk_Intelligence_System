@@ -147,7 +147,9 @@ def test_unauthenticated_gis_request_rejected(client):
 
 def test_invalid_token_gis_request_rejected(client):
     resp = client.get("/operational/hotspot-candidates/gis", headers={"Authorization": "Bearer invalid-token"})
-    assert resp.status_code == 403
+    # Invalid supplied credentials are an authentication failure (401); 403 is
+    # reserved for an authenticated caller lacking permission (see PARENT_AUTH_INTEGRATION_CONTRACT).
+    assert resp.status_code == 401
 
 
 def test_authorized_staff_can_access_gis_endpoint(client):

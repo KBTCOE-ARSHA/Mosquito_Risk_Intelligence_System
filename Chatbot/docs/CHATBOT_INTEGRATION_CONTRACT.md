@@ -91,7 +91,8 @@ Evidence is filtered on the server side **before** crossing the HTTP boundary:
 - `401 Unauthorized`: Explicitly provided invalid authorization token (fails closed; never falls back silently).
 - `404 Not Found`: Resource out-of-scope or non-existent (non-enumerating).
 - `422 Unprocessable Entity`: Input validation failure.
-- `503 Service Unavailable`: Upstream retrieval index unreachable (fail-closed, credential-safe error payload).
+- `503 Service Unavailable`: Retrieval index unreachable, or the local LLM unavailable on a route with no authorized fallback (fail-closed, credential-safe payload). The body is the normal `AskResponse` shape with the localized error `answer`, empty `sources`, and machine-readable `metadata.error_type` of `retrieval_failed` or `llm_unavailable`.
+- `200 OK` with no `metadata.error_type`: normal RAG, evidence-based refusals, structured deterministic answers, and authorized degraded answers (e.g. RAG extractive fallback while the LLM is down).
 
 ### 2.5 Implementation Opacity Invariant
 External consumers and parent applications **MUST NOT** bind to or rely on internal implementation technologies:

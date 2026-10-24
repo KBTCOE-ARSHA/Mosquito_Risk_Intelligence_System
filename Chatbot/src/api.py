@@ -294,7 +294,12 @@ def _check_retrieval() -> Dict[str, Any]:
         # on every probe, so an emptied or unreachable index is still reported.
         vs = getattr(_pipeline, "vectorstore", None) or _health_store
         if vs is None:
-            vs = _health_store = get_vectorstore()
+            # Probes run in worker threads; concurrent Chroma client construction (with each
+            # other or with the pipeline) fails, so build under the pipeline lock.
+            with _pipeline_lock:
+                vs = getattr(_pipeline, "vectorstore", None) or _health_store
+                if vs is None:
+                    vs = _health_store = get_vectorstore()
         detail["backend"] = getattr(vs, "backend_name", type(vs).__name__)
         vector_count = vs.count()
         detail["vector_count"] = vector_count
@@ -650,8 +655,10 @@ async def health_ready(response: Response) -> Dict[str, Any]:
     Pinecone key it does not need. Does not initialize the lazy RAG pipeline.
     """
     t0 = time.time()
-    retrieval = _check_retrieval()
-    ollama = _check_ollama()
+    # Both checks block (first call builds the embedding model; Ollama is HTTP), so they
+    # run off the event loop: the chat UI calls this on load and must not freeze the server.
+    retrieval = await run_in_threadpool(_check_retrieval)
+    ollama = await run_in_threadpool(_check_ollama)
 
     # Render platform probes use /health/live so a missing Ollama host does not
     # kill the process, but /health/ready stays honest about full /ask capacity.
@@ -801,6 +808,8 @@ async def ask(
                 user_context,
             )
         trace.route = (result.get("metadata") or {}).get("route")
+        if (result.get("metadata") or {}).get("error_type") in ("retrieval_failed", "llm_unavailable"):
+            trace.status = response.status_code = 503
         if conversation is not None:
             result.update(conversation_id=conversation.conversation_id,
                           conversation_reset=conversation.reset, context_used=context_used)
@@ -1276,29 +1285,59 @@ async def create_hotspot_candidate(
     return candidate
 
 
+def _collect_authorized(fetch, accept, limit: int, batch: int = 200) -> list:
+    """Page through stable-ordered rows until ``limit`` ones pass authorization.
+
+    LIMIT must not run before the policy check, or newer out-of-scope rows would
+    crowd eligible older ones out of the page. ``accept`` returns the item to
+    keep, or None to drop it.
+    """
+    # ponytail: offset paging; concurrent inserts can shift a scan, keyset paging if that matters
+    out: list = []
+    offset = 0
+    while len(out) < limit:
+        rows = fetch(batch, offset)
+        for row in rows:
+            item = accept(row)
+            if item is not None:
+                out.append(item)
+                if len(out) >= limit:
+                    break
+        if len(rows) < batch:
+            break
+        offset += batch
+    return out
+
+
 @app.get("/hotspot-candidates")
 async def get_hotspot_candidates(
     limit: int = Query(50, ge=1, le=100),
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """List candidate metadata for staff permitted to access operational data within scope."""
-    candidates = []
     policy = get_policy_engine()
-    for candidate in list_candidates(limit=limit):
+
+    def accept(candidate):
         current_source_status = source_report_status(candidate["source_report_id"])
-        if current_source_status is not None:
-            source_zone = source_report_zone(candidate["source_report_id"])
-            target = ResourceTarget(
-                resource_type=ResourceType.HOTSPOT_CANDIDATE,
-                resource_id=candidate["candidate_id"],
-                zone=source_zone,
-                classification=DataClassification.OPERATIONAL,
-                source_status=current_source_status,
-            )
-            if policy.evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target).is_allowed:
-                candidate["current_source_report_status"] = current_source_status
-                _filter_hotspot_link(candidate, user)
-                candidates.append(candidate)
+        if current_source_status is None:
+            return None
+        source_zone = source_report_zone(candidate["source_report_id"])
+        target = ResourceTarget(
+            resource_type=ResourceType.HOTSPOT_CANDIDATE,
+            resource_id=candidate["candidate_id"],
+            zone=source_zone,
+            classification=DataClassification.OPERATIONAL,
+            source_status=current_source_status,
+        )
+        if not policy.evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target).is_allowed:
+            return None
+        candidate["current_source_report_status"] = current_source_status
+        _filter_hotspot_link(candidate, user)
+        return candidate
+
+    candidates = _collect_authorized(
+        lambda n, off: list_candidates(limit=n, offset=off), accept, limit
+    )
     return {"candidates": candidates, "count": len(candidates)}
 
 
@@ -1429,12 +1468,10 @@ async def get_operational_hotspots_gis(
         - Zero writes or reads to synthetic demo hotspots.db.
         - Citizen PII, user query text, image URLs, and credentials are never exposed.
     """
-    raw_hotspots = list_operational_hotspots(limit=limit)
-    hotspots = []
     policy = get_policy_engine()
-    last_decision = None
-    authorized_zones = []
-    for hotspot in raw_hotspots:
+    decisions = []
+
+    def accept(hotspot):
         detected_zone = hotspot.get("detected_zone")
         target = ResourceTarget(
             resource_type=ResourceType.OPERATIONAL_GIS,
@@ -1444,13 +1481,19 @@ async def get_operational_hotspots_gis(
         )
         gis_decision = policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS, target)
         if not gis_decision.is_allowed:
-            continue
-        if zone is not None and detected_zone != zone:
-            continue
-        last_decision = gis_decision
+            return None
+        decisions.append(gis_decision)
+        return hotspot
+
+    hotspots = _collect_authorized(
+        lambda n, off: list_operational_hotspots(limit=n, offset=off, zone=zone), accept, limit
+    )
+    last_decision = decisions[-1] if decisions else None
+    authorized_zones = []
+    for hotspot in hotspots:
+        detected_zone = hotspot.get("detected_zone")
         if detected_zone is not None and detected_zone not in authorized_zones:
             authorized_zones.append(detected_zone)
-        hotspots.append(hotspot)
 
     mapped_count = sum(1 for hotspot in hotspots if hotspot.get("has_coordinates"))
     unmapped_count = len(hotspots) - mapped_count

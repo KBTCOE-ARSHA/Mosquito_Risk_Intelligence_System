@@ -319,13 +319,18 @@ def get_official_hotspots_data(
     if zone:
         conditions.append("zone = ?")
         params.append(zone.strip())
+    risk_clause = ""
+    risk_params: List[Any] = []
     if risk_level:
-        conditions.append("LOWER(risk_level) = LOWER(?)")
-        params.append(risk_level.strip())
+        risk_clause = "LOWER(risk_level) = LOWER(?)"
+        risk_params.append(risk_level.strip())
     if ward_id is not None:
         conditions.append("ward_id = ?")
         params.append(int(ward_id))
 
+    if risk_clause and not latest_only:
+        conditions.append(risk_clause)
+        params.extend(risk_params)
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     if latest_only:
@@ -336,7 +341,7 @@ def get_official_hotspots_data(
                 house_index, breteau_index, container_index, pupal_index,
                 primary_species, dengue_cases, malaria_cases, chikungunya_cases,
                 survey_date, month, year,
-                ROW_NUMBER() OVER (PARTITION BY ward_id ORDER BY survey_date DESC) as rn
+                ROW_NUMBER() OVER (PARTITION BY ward_id ORDER BY survey_date DESC, id DESC) as rn
             FROM hotspots
             {where_clause}
         )
@@ -346,10 +351,12 @@ def get_official_hotspots_data(
             primary_species, dengue_cases, malaria_cases, chikungunya_cases,
             survey_date, month, year
         FROM Ranked
-        WHERE rn = 1
+        WHERE rn = 1{' AND ' + risk_clause if risk_clause else ''}
         ORDER BY ward_id ASC
         LIMIT ?;
         """
+        # Risk is a property of the latest survey, so it filters after ROW_NUMBER().
+        params.extend(risk_params)
         params.append(limit)
     else:
         sql = f"""
@@ -360,7 +367,7 @@ def get_official_hotspots_data(
             survey_date, month, year
         FROM hotspots
         {where_clause}
-        ORDER BY survey_date DESC, ward_id ASC
+        ORDER BY survey_date DESC, ward_id ASC, id DESC
         LIMIT ?;
         """
         params.append(limit)
