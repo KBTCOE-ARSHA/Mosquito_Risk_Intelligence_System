@@ -98,7 +98,7 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
   Copying `.env.example` to `.env` is optional — the defaults are local.
 - The text model is selected by configuration: `LLM_PROVIDER=ollama` and
   `OLLAMA_MODEL=llama3.2:3b` by default. `OLLAMA_BASE_URL`, `OLLAMA_TIMEOUT`,
-  `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_OUTPUT_TOKENS`, `OLLAMA_TEMPERATURE`, and
+  `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_OUTPUT_TOKENS`, `OLLAMA_NUM_CTX`, `OLLAMA_TEMPERATURE`,
   `OLLAMA_RETRY_BUDGET_SECONDS`, and `ASK_INFERENCE_BUDGET_SECONDS` are also
   configurable. Run
   `python eval/benchmark_local_models.py --models llama3.2:3b gemma3:4b`

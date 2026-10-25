@@ -49,6 +49,36 @@ def _reranker():
     return reranker
 
 
+def test_concurrent_reranks_never_overlap_on_the_cpu():
+    """Overlapping predict() calls oversubscribe the cores and slow every request."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    active, peak, guard = 0, 0, threading.Lock()
+
+    class SlowModel:
+        def predict(self, pairs):
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.05)
+            with guard:
+                active -= 1
+            return [0.0] * len(pairs)
+
+    reranker = CrossEncoderReranker.__new__(CrossEncoderReranker)
+    reranker.model = SlowModel()
+    docs = [Document(page_content="chunk", metadata={"chunk_id": 1})]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: reranker.rerank("q", docs), range(4)))
+
+    assert peak == 1
+    assert all(len(ranked) == 1 for ranked, _ in results)
+
+
 def test_dense_diagnostics_have_stable_ids_ranks_and_existing_scores():
     diagnostics = {}
     _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics, user_context=UNFILTERED_OFFLINE_EVALUATION)

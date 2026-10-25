@@ -156,23 +156,6 @@ html, body {
   gap: 10px;
 }
 
-.logo-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: #f5f5f5;
-  border: 1px solid #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.mosquito-icon {
-  width: 16px;
-  height: 16px;
-  color: #090909;
-}
-
 .brand-text {
   display: flex;
   align-items: center;

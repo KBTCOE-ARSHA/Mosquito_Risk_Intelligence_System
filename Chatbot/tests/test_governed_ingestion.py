@@ -120,6 +120,22 @@ def test_ingestion_never_defaults_invalid_lifecycle_to_active(lifecycle):
         })
 
 
+def test_neighbouring_seeds_never_repeat_a_chunk_in_the_context():
+    chunks = [
+        Document(page_content=f"CHUNK {i}", metadata={**_governed("guide"), "chunk_id": i})
+        for i in range(20)
+    ]
+    retriever = ParentChildRetriever(vectorstore=None, documents=chunks)
+
+    # Rerankers routinely return adjacent chunks of the same section.
+    seeds = [chunks[10], chunks[11], chunks[12], chunks[5], chunks[6]]
+    context = retriever.expand_context(seeds, window_size=1, user_context=ANONYMOUS_USER)
+
+    sent = [part for doc in context for part in doc.page_content.split("\n---\n")]
+    assert len(sent) == len(set(sent))
+    assert set(sent) == {f"CHUNK {i}" for i in (4, 5, 6, 9, 10, 11, 12, 13)}
+
+
 def test_expanded_adjacent_chunks_cannot_bypass_authorization():
     public = Document(
         page_content="PUBLIC SEED",

@@ -36,6 +36,8 @@ atexit.register(_cleanup)
 # fixtures do.
 os.chdir(PROJECT_ROOT)
 sys.path.insert(0, str(PROJECT_ROOT))
+# Chat answers are replaced below, so the real models must never load here.
+os.environ["ARSHA_PRELOAD_PIPELINE"] = "0"
 from src import operations, reports  # noqa: E402
 
 reports.REPORTS_DB_PATH = TEMP_ROOT / "reports.db"

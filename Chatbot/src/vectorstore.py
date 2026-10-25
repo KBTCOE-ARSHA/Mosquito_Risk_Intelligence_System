@@ -191,8 +191,8 @@ class _ChromaBackendCompat:
     backend_name = "ChromaDB compatibility shim"
 
     def __init__(self, chroma_store):
+        # The Chroma store embeds queries itself; a second model here was never used.
         self._store = chroma_store
-        self._embeddings = _get_embedding_model()
 
     def similarity_search_with_score(self, query, k=4, corpus_domain: str | None = None):
         kwargs = {"filter": {"corpus_domain": corpus_domain}} if corpus_domain is not None else {}

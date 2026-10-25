@@ -419,6 +419,27 @@ def is_live_fact_request(query: Any) -> bool:
     return _matches_signal(value, _LIVE_FACT_SIGNALS) or bool(_CURRENT_WEATHER.search(value))
 
 
+# Hotspot-candidate workflow records are read only through authenticated,
+# scope-filtered REST; /ask has no governed source for them.
+_CANDIDATE_RECORD = re.compile(r"\bcandidates?\b")
+_WORKFLOW_RECORD_CUE = re.compile(
+    r"\b(?:approved|accepted|rejected|pending|promoted|promotion|reviews?|reviewed|"
+    r"decisions?|decided|status|closed|list|show|how many|count|number of)\b|\bcand_\w+"
+)
+
+
+def is_candidate_workflow_record_question(query: Any) -> bool:
+    """A question about ARSHA's own candidate records, not a health topic."""
+    if not isinstance(query, str):
+        return False
+    value = normalize_query(query).normalized
+    return bool(
+        _CANDIDATE_RECORD.search(value)
+        and _WORKFLOW_RECORD_CUE.search(value)
+        and not _matches_signal(value, _HEALTH_SUBJECT_SIGNALS)
+    )
+
+
 def is_unserved_current_or_local_question(query: Any) -> bool:
     """Refuse unrelated live/local facts before health RAG or GENERAL can guess."""
     if not isinstance(query, str) or not query.strip():
@@ -697,6 +718,16 @@ class CapabilityRouter:
                 intent=Intent.OPERATIONAL_ACTION,
                 confidence=0.8,
                 reason="Matched operational / staff keywords"
+            )
+
+        # Candidate workflow records have no chat capability. Refuse before
+        # GENERAL, RAG or synthetic SQL can produce a look-alike answer.
+        if is_candidate_workflow_record_question(query_lower):
+            return RoutingDecision(
+                capability=Capability.UNSUPPORTED,
+                intent=Intent.UNKNOWN,
+                confidence=1.0,
+                reason="Candidate workflow records are available only through authenticated staff workflows",
             )
 
         # Current values and unrelated local facts have no governed source in

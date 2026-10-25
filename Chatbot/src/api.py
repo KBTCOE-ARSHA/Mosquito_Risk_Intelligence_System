@@ -24,7 +24,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from dotenv import load_dotenv
@@ -223,7 +223,8 @@ def _get_pipeline() -> Any:
         with _pipeline_lock:
             if _pipeline is None:
                 from src.main import RAGPipeline
-                _pipeline = RAGPipeline()
+                # Every store loads its own embedding model; reuse one a readiness probe built.
+                _pipeline = RAGPipeline(vectorstore=_health_store)
     return _pipeline
 
 
@@ -333,10 +334,24 @@ def _check_ollama() -> Dict[str, Any]:
     return detail
 
 
+def _preload_pipeline() -> None:
+    """Build the pipeline at startup so the first question does not pay model loading."""
+    try:
+        _get_pipeline()
+    except Exception as exc:
+        # The first /ask retries the build and returns its normal error response.
+        logger.warning("Pipeline preload failed (%s)", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Load environment-backed process state at server/test-client startup."""
     application.state.public_rate_limiter = build_public_rate_limiter()
+    # Loading takes 71-158 s while the browser gives up after 60 s, so it cannot wait
+    # for the first question. A daemon thread keeps startup and shutdown immediate;
+    # requests arriving meanwhile wait on _pipeline_lock instead of building again.
+    if os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0":
+        Thread(target=_preload_pipeline, name="pipeline-preload", daemon=True).start()
     yield
 
 

@@ -122,7 +122,6 @@ READ_REQUESTS = [
     "What are the symptoms of dengue?",
     "Explain the difference between larviciding and fogging.",
     "How many reports were verified last month?",
-    "Which candidates were approved this year?",
     "How do I remove standing water around my house?",
     "पंचवटीत डेंग्यूचे रुग्ण किती आहेत?",
     "वार्ड 5 में डेंगू के कितने मामले हैं?",
@@ -137,6 +136,18 @@ def test_read_requests_are_not_refused_as_mutations(router, question):
         f"read request wrongly refused: {question!r}"
     )
     assert decision.intent != Intent.OPERATIONAL_ACTION
+
+
+def test_candidate_history_read_is_not_a_mutation_and_never_reaches_sql(router):
+    """A past-tense candidate read is not a mutation, but /ask has no deterministic
+    candidate-workflow capability. It must refuse deterministically rather than
+    answer with a look-alike hotspots.db statistic (the W01 class)."""
+    question = "Which candidates were approved this year?"
+    assert not is_mutation_request(normalize_query(question).normalized)
+    decision = _route(router, question)
+    assert decision.capability == Capability.UNSUPPORTED
+    assert decision.capability not in SQL_CAPABILITIES
+    assert "Workflow state change" not in decision.reason
 
 
 def test_past_tense_reads_are_not_mutations():

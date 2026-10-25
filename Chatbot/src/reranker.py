@@ -8,6 +8,7 @@ to produce high-precision top-5 results. Measures latency impact in milliseconds
 
 import time
 import sys
+from threading import Lock
 from typing import Any, List, Tuple
 from pathlib import Path
 from langchain_core.documents import Document
@@ -17,6 +18,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.retrieval_diagnostics import stage_entry
+
+# Each predict() already uses every CPU core; overlapping calls from the request
+# threadpool oversubscribe them. Measured on 10 concurrent reranks (12 cores):
+# unlocked p50 5.5 s / wall 7.3 s, serialized p50 3.2 s / wall 5.2 s.
+# ponytail: one rerank at a time per process; batch queued requests if concurrency grows.
+_PREDICT_LOCK = Lock()
 
 
 class CrossEncoderReranker:
@@ -47,8 +54,9 @@ class CrossEncoderReranker:
 
         start_time = time.time()
         pairs = [[query, doc.page_content] for doc in candidate_docs]
-        scores = self.model.predict(pairs)
-        latency_ms = (time.time() - start_time) * 1000
+        with _PREDICT_LOCK:
+            scores = self.model.predict(pairs)
+        latency_ms = (time.time() - start_time) * 1000  # includes the wait for the lock
         from src.request_timing import current as current_timing
         trace = current_timing()
         if trace is not None:

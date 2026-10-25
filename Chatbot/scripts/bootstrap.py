@@ -290,9 +290,11 @@ def prepare_ollama(check_only: bool) -> None:
                model if present(model) else f"{model} not pulled; run: ollama pull {model}")
     if not check_only and present(OLLAMA_MODEL):
         try:
+            profile = TextModelProfile.from_env()
+            # Same num_ctx as chat requests, or Ollama reloads the model on the first question.
             requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
-                "model": OLLAMA_MODEL, "prompt": "ok", "stream": False,
-                "keep_alive": TextModelProfile.from_env().keep_alive, "options": {"num_predict": 1}})
+                "model": OLLAMA_MODEL, "prompt": "ok", "stream": False, "keep_alive": profile.keep_alive,
+                "options": {"num_predict": 1, "num_ctx": profile.context_tokens}})
             report("OK", "ollama warm-up", f"{OLLAMA_MODEL} loaded (keep-alive configured)")
         except Exception:
             report("WARN", "ollama warm-up", "model did not load; first answer may be slow")

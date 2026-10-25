@@ -1381,7 +1381,7 @@ class RAGPipeline:
     Supports Conversational, General, RAG, Structured DB, and Hybrid queries.
     """
 
-    def __init__(self, *, hotspot_provider=None, text_generator=None):
+    def __init__(self, *, hotspot_provider=None, text_generator=None, vectorstore=None):
         self.hotspot_provider = hotspot_provider
         print("=" * 60)
         print("  Mosquito RAG Nashik — Grounded Orchestration Pipeline")
@@ -1399,7 +1399,7 @@ class RAGPipeline:
         self.structured_engine = StructuredDataEngine()
         print("  [2/6] Structured Data Engine loaded (SQLite hotspots.db).")
 
-        self.vectorstore = get_vectorstore()
+        self.vectorstore = vectorstore if vectorstore is not None else get_vectorstore()
         backend_name = getattr(self.vectorstore, "backend_name", type(self.vectorstore).__name__)
         print(f"  [3/6] Vector store loaded ({backend_name}).")
 

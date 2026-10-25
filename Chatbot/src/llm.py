@@ -12,6 +12,7 @@ Environment Variables:
                        http://localhost:11434). Set this to a reachable remote
                        Ollama endpoint in production (Render does not host Ollama).
     OLLAMA_TIMEOUT   — Request timeout in seconds (default: 50)
+    OLLAMA_NUM_CTX   — Context window sent with every request (default: 8192)
 """
 
 import os
@@ -56,6 +57,7 @@ class TextModelProfile:
     timeout: float
     keep_alive: str
     max_output_tokens: int
+    context_tokens: int
     temperature: float
     ask_deadline_seconds: float
 
@@ -70,7 +72,11 @@ class TextModelProfile:
             base_url=_resolve_ollama_base_url(),
             timeout=float(os.getenv("OLLAMA_TIMEOUT", str(OLLAMA_TIMEOUT))),
             keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "60m").strip() or "60m",
-            max_output_tokens=int(os.getenv("OLLAMA_MAX_OUTPUT_TOKENS", "1024")),
+            # Logged answers peak at ~384 tokens; the cap only stops runaway generations.
+            max_output_tokens=int(os.getenv("OLLAMA_MAX_OUTPUT_TOKENS", "512")),
+            # Sent explicitly: Ollama's 4096 default silently drops the start of the
+            # prompt (the grounding rules) and RAG prompts already reach ~3,700 tokens.
+            context_tokens=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
             temperature=float(os.getenv("OLLAMA_TEMPERATURE", "0.1")),
             ask_deadline_seconds=float(os.getenv("ASK_INFERENCE_BUDGET_SECONDS", "55")),
         )
@@ -165,6 +171,7 @@ class OllamaLLM:
                 "temperature": self.profile.temperature,
                 "top_p": 0.9,
                 "num_predict": self.profile.max_output_tokens,
+                "num_ctx": self.profile.context_tokens,
                 "repeat_penalty": 1.1,
             },
             "keep_alive": self.profile.keep_alive,

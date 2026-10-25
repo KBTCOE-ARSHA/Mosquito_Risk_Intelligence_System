@@ -30,6 +30,7 @@ def test_text_model_settings_are_runtime_configurable(monkeypatch):
     monkeypatch.setenv("OLLAMA_TIMEOUT", "45")
     monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "15m")
     monkeypatch.setenv("OLLAMA_MAX_OUTPUT_TOKENS", "256")
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "6144")
     monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.2")
     response = Mock(status_code=200)
     response.json.return_value = {
@@ -46,10 +47,28 @@ def test_text_model_settings_are_runtime_configurable(monkeypatch):
     assert sent["json"]["model"] == "alternative-text:4b"
     assert sent["json"]["keep_alive"] == "15m"
     assert sent["json"]["options"]["num_predict"] == 256
+    assert sent["json"]["options"]["num_ctx"] == 6144
     assert sent["json"]["options"]["temperature"] == 0.2
     assert sent["timeout"] == 45
     assert result["tokens_per_second"] == 20.0
     assert result["load_duration_ms"] == 1.0
+
+
+def test_default_context_fits_largest_logged_rag_prompt_plus_answer(monkeypatch):
+    """Ollama's implicit 4096 window truncated the prompt head; the window is now explicit."""
+    monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
+    monkeypatch.delenv("OLLAMA_MAX_OUTPUT_TOKENS", raising=False)
+    response = Mock(status_code=200)
+    response.json.return_value = {"response": "ok"}
+    post = Mock(return_value=response)
+    monkeypatch.setattr("src.llm.requests.post", post)
+
+    OllamaLLM().generate("short prompt")
+
+    options = post.call_args.kwargs["json"]["options"]
+    largest_logged_rag_prompt = 3681
+    assert options["num_predict"] == 512
+    assert options["num_ctx"] >= largest_logged_rag_prompt + options["num_predict"]
 
 
 def test_timing_trace_never_serializes_prompt_or_answer(tmp_path, monkeypatch):

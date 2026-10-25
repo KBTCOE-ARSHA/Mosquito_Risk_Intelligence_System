@@ -36,13 +36,27 @@ def _synthetic_result(records: list[dict]) -> dict:
     }
 
 
-@pytest.mark.parametrize(
-    "question",
-    [
-        "What is the current NMC dengue count?",
-        "What is the official NMC dengue count?",
-    ],
-)
+def test_current_nmc_count_is_refused_without_sql_or_model():
+    """A *current* NMC value has no governed source; the domain boundary refuses it.
+
+    It must not be answered from synthetic SQL, stale RAG or model knowledge.
+    """
+    pipeline = build_fake_pipeline()
+    pipeline.structured_engine.execute_structured_query.return_value = _synthetic_result(
+        [{"total_dengue": 1651}]
+    )
+
+    result = pipeline.answer("What is the current NMC dengue count?")
+
+    assert result["metadata"]["route"] == "unsupported"
+    assert result["capability"] == "UNSUPPORTED"
+    assert "1,651" not in result["answer"] and "1651" not in result["answer"]
+    assert result["sources"] == []
+    pipeline.structured_engine.execute_structured_query.assert_not_called()
+    pipeline.llm.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("question", ["What is the official NMC dengue count?"])
 def test_current_or_official_nmc_count_is_rendered_as_demo_not_official(question):
     pipeline = build_fake_pipeline()
     pipeline.structured_engine.execute_structured_query.return_value = _synthetic_result(

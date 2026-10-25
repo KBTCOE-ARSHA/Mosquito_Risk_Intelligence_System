@@ -62,22 +62,29 @@ class ParentChildRetriever:
 
             cid = doc.metadata.get("chunk_id")
             doc_name = doc.metadata.get("doc_name")
+            source = doc.metadata.get("source")
 
-            if cid is None or cid in seen_chunk_ids:
+            if cid is None:
                 if doc.page_content not in [d.page_content for d in expanded]:
                     expanded.append(doc)
+                continue
+            # Neighbouring seeds share windows; a chunk already merged into the
+            # context must not be sent to the model a second time.
+            if (source, cid) in seen_chunk_ids:
                 continue
 
             # Fetch surrounding window
             window_chunks = []
             for delta in range(-window_size, window_size + 1):
                 target_cid = cid + delta
+                if (source, target_cid) in seen_chunk_ids:
+                    continue
                 if target_cid in self._all_docs_by_id:
                     cand = self._all_docs_by_id[target_cid]
                     sibling_decision, _ = evaluate_access(user_context, cand.metadata or {})
                     if (
                         cand.metadata.get("doc_name") == doc_name
-                        and cand.metadata.get("source") == doc.metadata.get("source")
+                        and cand.metadata.get("source") == source
                         and (corpus_domain is None or
                              document_domain(cand.metadata) == corpus_domain)
                         and sibling_decision is CorpusAccessDecision.ALLOW
@@ -99,6 +106,6 @@ class ParentChildRetriever:
             expanded_doc = Document(page_content=merged_content, metadata=merged_meta)
             expanded.append(expanded_doc)
             for c in window_chunks:
-                seen_chunk_ids.add(c.metadata.get("chunk_id"))
+                seen_chunk_ids.add((source, c.metadata.get("chunk_id")))
 
         return expanded
