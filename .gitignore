@@ -26,6 +26,8 @@ Drone_First_Flight/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest_tmp/
+.pytest_temp/
 .mypy_cache/
 .venv/
 venv/
