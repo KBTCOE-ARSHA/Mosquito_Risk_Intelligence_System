@@ -14,15 +14,18 @@ Render start command:
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 import os
 import secrets
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Lock
-from typing import Any, Dict, Literal, Optional
+from threading import Lock, Thread
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -34,19 +37,24 @@ if str(PROJECT_ROOT) not in sys.path:
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
+from src import request_timing
 
 from src.reports import (
+    REPORT_STATUS_TO_VERIFICATION,
     ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_BYTES,
+    ReportConflictError,
     ReportValidationError,
+    assign_report_jurisdiction,
     get_report_image_path,
     get_report_scope_data,
+    list_assignable_jurisdictions,
     list_report_events,
     list_reports,
     public_report_view,
@@ -55,22 +63,29 @@ from src.reports import (
     validate_image_bytes,
     validate_uploaded_filename,
 )
+from src.capability_registry import Capability, Intent
+from src.evidence import Evidence, build_workflow_evidence
 from src.operations import (
     CandidateConflictError,
     CandidateError,
     CandidateNotFoundError,
+    CandidatePromotionConflictError,
     CandidateSourceIneligibleError,
+    candidates_by_source_report,
     create_candidate,
     decide_candidate,
     get_candidate,
     list_candidate_events,
     list_candidates,
-    list_candidates_gis,
+    list_operational_hotspots,
+    promote_candidate,
     source_report_status,
     source_report_zone,
 )
 
 from src.auth import (
+    ANONYMOUS_USER,
+    AuthState,
     DataClassification,
     LEGACY_STAFF_HEADER,
     Permission,
@@ -78,14 +93,25 @@ from src.auth import (
     Role,
     UserContext,
     is_staff_configured,
-    resolve_user_from_headers,
+    resolve_auth_result,
+)
+from src.policy_engine import (
+    GovernanceBoundary,
+    PolicyAction,
+    PolicyDenyReason,
+    PolicyEngine,
+    PolicyEnforcementError,
+    ResourceTarget,
+    ResourceType,
+    get_policy_engine,
 )
 from src.db import get_official_hotspots_data
-from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE
+from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
 from src.llm import OllamaLLM
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import PINECONE_API_KEY, PINECONE_INDEX_NAME, get_vectorstore
+from src.rate_limit import build_public_rate_limiter
 
 # ── Configuration ──
 APP_TITLE = "Mosquito RAG Nashik API"
@@ -113,16 +139,38 @@ REPORTS_ADMIN_HEADER = "X-Reports-Admin-Token"
 
 
 # ── Request/Response schemas ──
+class AskLocation(BaseModel):
+    """Ephemeral proximity criteria; never an identity or scope assertion."""
+    latitude: float = Field(..., ge=-90, le=90, description="WGS84 latitude")
+    longitude: float = Field(..., ge=-180, le=180, description="WGS84 longitude")
+    radius_km: Optional[float] = Field(None, gt=0, le=50, description="Search radius in km; defaults to 5")
+
+    @field_validator("latitude", "longitude", "radius_km", mode="before")
+    @classmethod
+    def finite_number(cls, value: Any) -> Any:
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                  or not math.isfinite(value)):
+            raise ValueError("Location values must be finite numbers")
+        return value
+
+
 class AskRequest(BaseModel):
-    question: str = Field(..., min_length=1, description="User question")
-    language: Optional[str] = Field("auto", description="Target response language: 'auto', 'en', 'mr', 'hi'")
-    request_id: Optional[str] = Field(None, description="Optional client-supplied UUID request identifier")
+    question: str = Field(..., min_length=1, max_length=4000, description="User question")
+    language: Optional[str] = Field("auto", max_length=16, description="Target response language: 'auto', 'en', 'mr', 'hi'")
+    request_id: Optional[str] = Field(None, max_length=128, description="Optional client-supplied UUID request identifier")
+    conversation_id: Optional[str] = Field(None, max_length=128, description="Opaque server-issued conversation identifier")
+    location: Optional[AskLocation] = Field(None, description="Optional request-scoped proximity criteria")
 
 
 class AskResponse(BaseModel):
     answer: str
     sources: list[dict[str, Any]]
     metadata: dict[str, Any]
+    capability: Optional[str] = Field(None, description="Deterministic canonical capability executed")
+    evidence: Optional[list[dict[str, Any]]] = Field(None, description="Authorization-filtered structured evidence items")
+    conversation_id: Optional[str] = Field(None, description="Opaque server-issued conversation identifier")
+    conversation_reset: Optional[bool] = Field(None, description="Requested context was unavailable or identity-bound elsewhere")
+    context_used: Optional[bool] = Field(None, description="Deterministic follow-up hint was applied")
 
 
 class OfficialHotspotItem(BaseModel):
@@ -175,13 +223,29 @@ def _get_pipeline() -> Any:
         with _pipeline_lock:
             if _pipeline is None:
                 from src.main import RAGPipeline
-                _pipeline = RAGPipeline()
+                # Every store loads its own embedding model; reuse one a readiness probe built.
+                _pipeline = RAGPipeline(vectorstore=_health_store)
     return _pipeline
 
 
-def _answer_with_pipeline(question: str, language: str = "auto", request_id: Optional[str] = None) -> Dict[str, Any]:
+def _get_location_provider() -> Any:
+    """Use an injected pipeline provider when present without loading Ollama."""
+    if _pipeline is not None and getattr(_pipeline, "hotspot_provider", None) is not None:
+        return _pipeline.hotspot_provider
+    from src.location_chat import default_location_provider
+    return default_location_provider()
+
+
+def _answer_with_pipeline(
+    question: str,
+    language: str = "auto",
+    request_id: Optional[str] = None,
+    user_context: Optional["UserContext"] = None,
+) -> Dict[str, Any]:
     """Run the synchronous pipeline outside the ASGI event-loop thread."""
-    return _get_pipeline().answer(question, language=language, request_id=request_id)
+    return _get_pipeline().answer(
+        question, language=language, request_id=request_id, user_context=user_context
+    )
 
 
 def _canonical_api_error(
@@ -191,7 +255,7 @@ def _canonical_api_error(
     request_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return the public, credential-safe error shape used by pipeline routes."""
-    return UnifiedResponse.create_error(
+    err = UnifiedResponse.create_error(
         error_type=error_type,
         query=question,
         metadata=ResponseMetadata(
@@ -200,6 +264,9 @@ def _canonical_api_error(
             total_ms=round((time.time() - started_at) * 1000, 2),
         ),
     ).to_dict()
+    err["capability"] = "UNSUPPORTED"
+    err["evidence"] = []
+    return err
 
 
 def _check_retrieval() -> Dict[str, Any]:
@@ -228,7 +295,12 @@ def _check_retrieval() -> Dict[str, Any]:
         # on every probe, so an emptied or unreachable index is still reported.
         vs = getattr(_pipeline, "vectorstore", None) or _health_store
         if vs is None:
-            vs = _health_store = get_vectorstore()
+            # Probes run in worker threads; concurrent Chroma client construction (with each
+            # other or with the pipeline) fails, so build under the pipeline lock.
+            with _pipeline_lock:
+                vs = getattr(_pipeline, "vectorstore", None) or _health_store
+                if vs is None:
+                    vs = _health_store = get_vectorstore()
         detail["backend"] = getattr(vs, "backend_name", type(vs).__name__)
         vector_count = vs.count()
         detail["vector_count"] = vector_count
@@ -262,11 +334,62 @@ def _check_ollama() -> Dict[str, Any]:
     return detail
 
 
+def _preload_pipeline() -> None:
+    """Build the pipeline at startup so the first question does not pay model loading."""
+    try:
+        _get_pipeline()
+    except Exception as exc:
+        # The first /ask retries the build and returns its normal error response.
+        logger.warning("Pipeline preload failed (%s)", type(exc).__name__)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Load environment-backed process state at server/test-client startup."""
+    application.state.public_rate_limiter = build_public_rate_limiter()
+    # Loading takes 71-158 s while the browser gives up after 60 s, so it cannot wait
+    # for the first question. A daemon thread keeps startup and shutdown immediate;
+    # requests arriving meanwhile wait on _pipeline_lock instead of building again.
+    if os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0":
+        Thread(target=_preload_pipeline, name="pipeline-preload", daemon=True).start()
+    yield
+
+
 app = FastAPI(
     title=APP_TITLE,
     version=APP_VERSION,
     description="Production FastAPI wrapper for the grounded RAG pipeline.",
+    lifespan=lifespan,
 )
+
+# This is intentionally process-local: it protects the demo's expensive entry
+# points without adding infrastructure. Each server process enforces its own quota.
+app.state.public_rate_limiter = build_public_rate_limiter()
+
+from src.request_bounds import RequestBoundsMiddleware
+app.add_middleware(RequestBoundsMiddleware)
+
+
+@app.middleware("http")
+async def rate_limit_expensive_public_posts(request: Request, call_next):
+    """Reject bursts before request bodies or expensive endpoint work are processed."""
+    limited_scope = {
+        ("POST", "/ask"): "ask",
+        ("POST", "/reports"): "reports",
+    }.get((request.method, request.url.path))
+    if limited_scope is not None:
+        # Use only the ASGI connection peer. Forwarded/client-supplied identity,
+        # role, and user headers never influence this key or grant a bypass.
+        client_host = request.client.host.strip() if request.client and request.client.host else ""
+        request_key = client_host or "unavailable-client"
+        decision = app.state.public_rate_limiter.check(limited_scope, request_key)
+        if not decision.allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again later."},
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,
@@ -282,16 +405,25 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def _request_identity(authorization: Optional[str], legacy_token: Optional[str]):
+    """Resolve once and keep authentication failure separate from authorization."""
+    result = resolve_auth_result(authorization=authorization, legacy_token=legacy_token)
+    if result.state is AuthState.UNAVAILABLE:
+        raise HTTPException(status_code=503, detail="Authentication provider is unavailable.")
+    if result.state in {AuthState.INVALID, AuthState.EXPIRED}:
+        raise HTTPException(
+            status_code=401, detail="Invalid authorization token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return result
+
+
 def resolve_user(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     """FastAPI dependency — resolve caller identity from request headers."""
-    user, _ = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
-    return user
+    return _request_identity(authorization, legacy_token).user
 
 
 def _require_staff_permission(
@@ -304,20 +436,15 @@ def _require_staff_permission(
     if not is_staff_configured():
         raise HTTPException(status_code=503, detail="Report administration is not configured.")
 
-    user, token_supplied = resolve_user_from_headers(
-        authorization=authorization,
-        legacy_token=legacy_token,
-    )
+    result = _request_identity(authorization, legacy_token)
+    user = result.user
 
-    if not token_supplied:
+    if result.state is AuthState.ANONYMOUS:
         raise HTTPException(
             status_code=401,
             detail="Staff authorization is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    if not user.authenticated:
-        raise HTTPException(status_code=403, detail="Staff authorization is invalid.")
 
     if not user.has_permission(permission):
         raise HTTPException(status_code=403, detail="Insufficient permissions.")
@@ -355,20 +482,35 @@ def require_staff_image(
     return _require_staff_permission(Permission.VIEW_REPORT_IMAGES, authorization, legacy_token)
 
 
+def require_report_manager(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_staff_permission(Permission.MANAGE_REPORTS, authorization, legacy_token)
+
+
 def _require_candidate_permission(
     permission: Permission,
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
-    """Enforce an explicit candidate action plus operational/source-report access."""
+    """Enforce an explicit candidate action plus operational/source-report access via PolicyEngine."""
     user = _require_staff_permission(permission, authorization, legacy_token)
-    if not user.can_access_classification(DataClassification.OPERATIONAL):
+    policy = get_policy_engine()
+    action_map = {
+        Permission.VIEW_HOTSPOT_CANDIDATES: PolicyAction.READ_HOTSPOT_CANDIDATE,
+        Permission.CREATE_HOTSPOT_CANDIDATE: PolicyAction.CREATE_HOTSPOT_CANDIDATE,
+        Permission.REVIEW_HOTSPOT_CANDIDATE: PolicyAction.REVIEW_HOTSPOT_CANDIDATE,
+        Permission.PROMOTE_HOTSPOT_CANDIDATE: PolicyAction.PROMOTE_HOTSPOT_CANDIDATE,
+    }
+    action = action_map.get(permission, PolicyAction.READ_HOTSPOT_CANDIDATE)
+    decision = policy.evaluate_resource(user, action)
+    if not decision.is_allowed:
+        if decision.deny_reason == PolicyDenyReason.INSUFFICIENT_CLASSIFICATION:
+            raise HTTPException(status_code=403, detail="Operational candidate access is not permitted.")
+        if decision.deny_reason == PolicyDenyReason.MISSING_PERMISSION:
+            raise HTTPException(status_code=403, detail="Source report access is not permitted.")
         raise HTTPException(status_code=403, detail="Operational candidate access is not permitted.")
-    # Current demo policy has no jurisdiction/object scope. Requiring report-view
-    # permission makes the source-report boundary explicit and is ready for a
-    # future source-object authorization predicate.
-    if not user.has_permission(Permission.VIEW_REPORTS):
-        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
     return user
 
 
@@ -393,15 +535,26 @@ def require_candidate_review(
     return _require_candidate_permission(Permission.REVIEW_HOTSPOT_CANDIDATE, authorization, legacy_token)
 
 
+def require_candidate_promotion(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
+) -> UserContext:
+    return _require_candidate_permission(Permission.PROMOTE_HOTSPOT_CANDIDATE, authorization, legacy_token)
+
+
 def require_operational_gis(
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=REPORTS_ADMIN_HEADER),
 ) -> UserContext:
     user = _require_staff_permission(Permission.VIEW_OPERATIONAL_GIS, authorization, legacy_token)
-    if not user.can_access_classification(DataClassification.OPERATIONAL):
+    policy = get_policy_engine()
+    decision = policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS)
+    if not decision.is_allowed:
+        if decision.deny_reason == PolicyDenyReason.INSUFFICIENT_CLASSIFICATION:
+            raise HTTPException(status_code=403, detail="Operational GIS access is not permitted.")
+        if decision.deny_reason == PolicyDenyReason.MISSING_PERMISSION:
+            raise HTTPException(status_code=403, detail="Source report access is not permitted.")
         raise HTTPException(status_code=403, detail="Operational GIS access is not permitted.")
-    if not user.has_permission(Permission.VIEW_REPORTS):
-        raise HTTPException(status_code=403, detail="Source report access is not permitted.")
     return user
 
 
@@ -423,7 +576,12 @@ async def _read_validated_photo(photo: UploadFile) -> tuple[bytes, str]:
                 raise HTTPException(status_code=413, detail="Photo file size exceeds 5MB limit.")
             chunks.append(chunk)
         image_bytes = b"".join(chunks)
-        actual_extension = validate_image_bytes(image_bytes, extension)
+        # Pillow verification/decode is synchronous and may be CPU-intensive for
+        # compressed images, so keep it off the event-loop thread.  The async
+        # upload reads above remain bounded and preserve the existing size limit.
+        actual_extension = await run_in_threadpool(
+            validate_image_bytes, image_bytes, extension
+        )
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -461,10 +619,33 @@ async def root() -> Dict[str, Any]:
         "version": APP_VERSION,
         "ui": "/ui",
         "hotspots": "/hotspots",
+        "public_operational_gis": "/public/operational-hotspots/gis",
+        "staff_operational_gis": "/operational/hotspots/gis",
         "docs": "/docs",
         "health_live": "/health/live",
         "health_ready": "/health/ready",
     }
+
+
+@app.get("/auth/session")
+async def get_auth_session(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=LEGACY_STAFF_HEADER),
+) -> Dict[str, Any]:
+    """Report the caller's own server-verified access mode.
+
+    Lets the UI show what the server actually granted instead of what the user
+    selected. It echoes only the caller's own identity and grants nothing: every
+    protected endpoint still authorizes independently. A supplied token that does
+    not verify is a 401, the same as on /ask, so a wrong token can never be shown
+    as a staff session.
+    """
+    user = _request_identity(authorization, legacy_token).user
+    if not user.authenticated:
+        return {"access_mode": "citizen", "authenticated": False, "role": user.role.value,
+                "user_id": None, "permissions": sorted(p.value for p in user.permissions)}
+    return {"access_mode": "staff", "authenticated": True, "role": user.role.value,
+            "user_id": user.user_id, "permissions": sorted(p.value for p in user.permissions)}
 
 
 @app.get("/health/live")
@@ -489,8 +670,10 @@ async def health_ready(response: Response) -> Dict[str, Any]:
     Pinecone key it does not need. Does not initialize the lazy RAG pipeline.
     """
     t0 = time.time()
-    retrieval = _check_retrieval()
-    ollama = _check_ollama()
+    # Both checks block (first call builds the embedding model; Ollama is HTTP), so they
+    # run off the event loop: the chat UI calls this on load and must not freeze the server.
+    retrieval = await run_in_threadpool(_check_retrieval)
+    ollama = await run_in_threadpool(_check_ollama)
 
     # Render platform probes use /health/live so a missing Ollama host does not
     # kill the process, but /health/ready stays honest about full /ask capacity.
@@ -527,22 +710,134 @@ async def health(response: Response) -> Dict[str, Any]:
     return await health_ready(response)
 
 
-@app.post("/ask", response_model=AskResponse)
-async def ask(request: AskRequest, response: Response) -> Dict[str, Any]:
+@app.post("/ask", response_model=AskResponse, response_model_exclude_none=True)
+async def ask(
+    request: AskRequest,
+    response: Response,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    legacy_token: Optional[str] = Header(None, alias=LEGACY_STAFF_HEADER),
+) -> Dict[str, Any]:
     """Run a user question through the RAG pipeline."""
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    started_at = time.time()
-    req_id = request.request_id
+    # Derive effective user from headers. If no token is supplied, it falls back
+    # to ANONYMOUS_USER (community role), preserving the public nature of the
+    # endpoint while enabling staff access to restricted knowledge.
+    auth_started = time.perf_counter()
+    user_context = _request_identity(authorization, legacy_token).user
+
+    # Conversation hints are consulted only after the current credential has
+    # been verified. They cannot supply identity, permission, evidence or data.
+    from src.conversation_context import CONVERSATIONS, resolve_followup
+    from src.location_chat import (LocationResult, LocationState, asks_current_official,
+                                   is_location_intent, is_reference_followup,
+                                   location_response, query_nearby, radius_from_question)
+    from src.hotspot_provider import ProximityCriteria
+    from src.multilingual import detect_language
+    language = request.language if request.language in {"en", "hi", "mr"} else detect_language(request.question)
+    conversation = None
+    effective_question = request.question
+    context_used = False
+    needs_clarification = False
     try:
-        return await run_in_threadpool(
-            _answer_with_pipeline, request.question, request.language or "auto", req_id
+        conversation = CONVERSATIONS.open(user_context, authorization, legacy_token, request.conversation_id)
+        effective_question, context_used, needs_clarification = resolve_followup(
+            request.question, conversation, language
         )
+    except Exception as exc:
+        # Storage failure must not change authorization or stop a normal /ask.
+        logger.warning("Conversation store unavailable (type=%s)", type(exc).__name__)
+
+    started_at = time.time()
+    req_id = request.request_id or str(uuid.uuid4())
+    trace = request_timing.RequestTiming(req_id, started=auth_started)
+    trace.add("authentication_context", (time.perf_counter() - auth_started) * 1000)
+    trace_token = request_timing.activate(trace)
+    try:
+        location_intent = is_location_intent(request.question)
+        if location_intent:
+            try:
+                radius = (request.location.radius_km if request.location and request.location.radius_km is not None
+                          else radius_from_question(request.question))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            radius = 5.0 if radius is None else radius
+            if request.location is None:
+                location_result = LocationResult(LocationState.LOCATION_REQUIRED)
+            elif is_reference_followup(request.question) and not (conversation and conversation.proximity):
+                location_result = LocationResult(LocationState.CONTEXT_REQUIRED)
+            elif asks_current_official(request.question):
+                location_result = LocationResult(LocationState.LOCATION_UNAVAILABLE)
+            else:
+                criteria = ProximityCriteria(request.location.latitude,
+                                             request.location.longitude, radius)
+                try:
+                    provider = _get_location_provider()
+                except Exception:
+                    location_result = LocationResult(LocationState.ERROR)
+                else:
+                    with request_timing.span("location_provider_and_threadpool"):
+                        location_result = await run_in_threadpool(
+                            query_nearby, provider, request.question,
+                            criteria, user=user_context,
+                        )
+            result = location_response(location_result, language=language, radius_km=radius,
+                                       request_id=req_id,
+                                       official_requested=asks_current_official(request.question))
+            trace.route = "structured"
+            if conversation is not None:
+                result.update(conversation_id=conversation.conversation_id,
+                              conversation_reset=conversation.reset,
+                              context_used=bool(conversation.proximity and
+                                                is_reference_followup(request.question) and
+                                                request.location is not None))
+                if location_result.state is not LocationState.LOCATION_REQUIRED:
+                    try:
+                        CONVERSATIONS.record(conversation, user_context, request.question, result, language)
+                    except Exception as exc:
+                        logger.warning("Conversation hint recording failed (type=%s)", type(exc).__name__)
+            return result
+        if needs_clarification:
+            clarification = {
+                "en": "Which earlier topic or demo area do you mean? Please name it so I can check it safely.",
+                "hi": "आप किस पहले विषय या डेमो क्षेत्र की बात कर रहे हैं? सुरक्षित जाँच के लिए उसका नाम बताएं।",
+                "mr": "तुम्ही आधीचा कोणता विषय किंवा डेमो भाग म्हणता आहात? सुरक्षितपणे तपासण्यासाठी त्याचे नाव सांगा.",
+            }
+            result = {
+                "answer": clarification.get(language, clarification["en"]),
+                "sources": [], "evidence": [], "capability": "SYSTEM_INFO",
+                "metadata": {"request_id": req_id, "route": "system", "language": language,
+                             "answer_mode": "conversation_clarification"},
+            }
+            if conversation is not None:
+                result.update(conversation_id=conversation.conversation_id,
+                              conversation_reset=conversation.reset, context_used=False)
+            return result
+        with request_timing.span("pipeline_and_threadpool"):
+            result = await run_in_threadpool(
+                _answer_with_pipeline,
+                effective_question,
+                language if context_used else (request.language or "auto"),
+                req_id,
+                user_context,
+            )
+        trace.route = (result.get("metadata") or {}).get("route")
+        if (result.get("metadata") or {}).get("error_type") in ("retrieval_failed", "llm_unavailable"):
+            trace.status = response.status_code = 503
+        if conversation is not None:
+            result.update(conversation_id=conversation.conversation_id,
+                          conversation_reset=conversation.reset, context_used=context_used)
+            try:
+                CONVERSATIONS.record(conversation, user_context, effective_question, result, language)
+            except Exception as exc:
+                logger.warning("Conversation hint recording failed (type=%s)", type(exc).__name__)
+        return result
     except HTTPException:
         raise
     except RetrievalUnavailableError:
-        logger.error("/ask retrieval dependency unavailable (request_id=%s)", req_id)
+        trace.status = 503
+        logger.error("/ask retrieval dependency unavailable (request_id=%s)", request_timing.safe_request_id(req_id))
         response.status_code = 503
         return _canonical_api_error(
             request.question,
@@ -551,21 +846,34 @@ async def ask(request: AskRequest, response: Response) -> Dict[str, Any]:
             request_id=req_id,
         )
     except Exception as exc:
+        trace.status = 500
         # Do not serialize exception text: SDK errors can contain internal URLs
         # or credentials. The type is sufficient for server-side diagnostics.
-        logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", req_id, type(exc).__name__)
+        logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", request_timing.safe_request_id(req_id), type(exc).__name__)
         response.status_code = 500
         return _canonical_api_error(request.question, started_at, request_id=req_id)
+    finally:
+        try:
+            request_timing.write(trace)
+        except OSError:
+            logger.warning("Unable to write /ask timing trace")
+        request_timing.reset(trace_token)
 
 
 # ── Citizen Hotspot & Photo Reporting Endpoints (Phase 4) ──
+# Human review vocabulary. ``dismissed`` is the legacy disposition, still accepted.
+ReportStatus = Literal[
+    "pending_verification", "verified", "rejected", "needs_inspection", "duplicate", "dismissed"
+]
+
+
 @app.post("/reports")
 async def create_citizen_report(
-    user_query: Optional[str] = Form(None),
+    user_query: Optional[str] = Form(None, max_length=2000),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     location_accuracy: Optional[float] = Form(None),
-    language: Optional[str] = Form("en"),
+    language: Optional[str] = Form("en", max_length=16),
     photo: Optional[UploadFile] = File(None),
 ) -> Dict[str, Any]:
     """Accept a public report while returning only a privacy-preserving receipt."""
@@ -574,7 +882,11 @@ async def create_citizen_report(
     if photo is not None:
         image_bytes, image_extension = await _read_validated_photo(photo)
     try:
-        report = save_report(
+        # Keep the existing synchronous report unit coherent in one worker.  It
+        # performs the second defensive Pillow validation, vision inference,
+        # image write/cleanup, and the SQLite report + audit transaction.
+        report = await run_in_threadpool(
+            save_report,
             user_query=user_query,
             image_bytes=image_bytes,
             image_extension=image_extension,
@@ -585,23 +897,82 @@ async def create_citizen_report(
         )
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return public_report_view(report)
+
+    receipt = public_report_view(report)
+    # Internal evidence is built in full and then filtered down to what an
+    # anonymous community caller may see. The citizen-report item is OPERATIONAL
+    # and is therefore dropped here — the citizen receives only the PUBLIC marker
+    # stating that any attached visual assessment is AI-generated and unverified.
+    internal_evidence = [
+        Evidence.for_citizen_report(
+            report_id=report["report_id"],
+            verification_status=VerificationStatus.PENDING_VERIFICATION,
+        ),
+    ]
+    if report.get("image_filename"):
+        # A photo was analysed. The structured assessment detail stays on the staff
+        # surface; the citizen gets only the marker that this output is model-generated.
+        internal_evidence.append(
+            Evidence.for_model_output(capability=Capability.VISION_ASSESSMENT.value)
+        )
+    receipt["evidence"] = build_workflow_evidence(
+        capability=Capability.CITIZEN_REPORT,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=ANONYMOUS_USER,
+        evidence_items=internal_evidence,
+        # Public submission is genuinely unauthenticated: no PolicyEngine decision
+        # governs it, and none is fabricated here.
+        policy_decision=None,
+    )
+    return receipt
 
 
 @app.get("/reports")
 async def get_reports(
-    status: Optional[Literal["pending_verification", "verified", "dismissed"]] = Query(None),
+    status: Optional[ReportStatus] = Query(None),
     limit: int = Query(50, ge=1, le=100),
     user: UserContext = Depends(require_staff_view),
 ) -> Dict[str, Any]:
     """List citizen reports for an authorized staff caller only, filtered by jurisdiction scope."""
-    reports = list_reports(status_filter=status, scope_zones=user.scope_zones, limit=limit)
-    return {"reports": reports, "count": len(reports)}
+    may_dispatch_unassigned = user.has_permission(Permission.MANAGE_REPORTS)
+    reports = list_reports(
+        status_filter=status,
+        scope_zones=user.scope_zones,
+        include_unassigned=may_dispatch_unassigned,
+        limit=limit,
+    )
+    # Link each report to its hotspot candidate (if any) so the review queue shows
+    # an existing promotion instead of offering a duplicate one. Reports/candidates
+    # follow the source zone; joined hotspot details require their own scope check.
+    if user.has_permission(Permission.VIEW_HOTSPOT_CANDIDATES):
+        links = candidates_by_source_report([r["report_id"] for r in reports])
+        for report in reports:
+            link = links.get(report["report_id"])
+            if link is not None:
+                _filter_hotspot_link(link, user)
+            report["hotspot_candidate"] = link
+    response: Dict[str, Any] = {"reports": reports, "count": len(reports)}
+    if may_dispatch_unassigned:
+        response["assignable_jurisdictions"] = list_assignable_jurisdictions()
+    return response
 
 
 class ReportStatusUpdate(BaseModel):
-    status: Literal["verified", "dismissed", "pending_verification"]
+    status: ReportStatus
     admin_notes: Optional[str] = Field(None, max_length=2000, description="Optional officer inspection notes")
+    expected_status: Optional[ReportStatus] = Field(
+        None,
+        description="Status the reviewer was looking at; a stale decision is refused with 409.",
+    )
+
+
+class ReportJurisdictionAssignment(BaseModel):
+    zone: str = Field(..., min_length=1, max_length=100)
+    expected_zone: Optional[str] = Field(
+        ...,
+        max_length=100,
+        description="Jurisdiction the dispatcher saw; null means the report was unassigned.",
+    )
 
 
 class HotspotCandidateCreate(BaseModel):
@@ -609,9 +980,59 @@ class HotspotCandidateCreate(BaseModel):
     creation_reason: str = Field(..., min_length=1, max_length=2000)
 
 
+@app.patch("/reports/{report_id}/jurisdiction")
+async def assign_report_zone(
+    report_id: str,
+    assignment: ReportJurisdictionAssignment,
+    user: UserContext = Depends(require_report_manager),
+) -> Dict[str, Any]:
+    """Assign an unscoped citizen report through an explicit human dispatcher action."""
+    scope_data = get_report_scope_data(report_id)
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(
+        user, PolicyAction.ASSIGN_REPORT_JURISDICTION, target
+    )
+    if not decision.is_allowed:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    try:
+        updated = assign_report_jurisdiction(
+            report_id,
+            assignment.zone,
+            assigned_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_zone=assignment.expected_zone,
+        )
+    except ReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ReportValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    return updated
+
+
 class HotspotCandidateDecision(BaseModel):
     status: Literal["accepted", "rejected", "closed", "pending_operational_review"]
     review_reason: str = Field(..., min_length=1, max_length=2000)
+    expected_status: Literal["accepted", "pending_operational_review", "rejected", "closed"] = Field(
+        ...,
+        description="Candidate state the reviewer saw; stale decisions are refused with 409.",
+    )
+
+
+class HotspotCandidatePromotion(BaseModel):
+    promotion_reason: str = Field(..., min_length=1, max_length=2000)
+    expected_status: Literal["accepted", "pending_operational_review", "rejected", "closed"] = Field(
+        "accepted",
+        description="Candidate state the officer reviewed; stale requests are refused with 409.",
+    )
 
 
 @app.get("/reports/{report_id}/image")
@@ -621,7 +1042,16 @@ async def get_report_image(
 ) -> FileResponse:
     """Serve a report image only after staff authorization and scope check."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report image not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.REPORT_IMAGE,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT_IMAGE, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report image not found.")
     image_path = get_report_image_path(report_id)
     if image_path is None:
@@ -642,16 +1072,54 @@ async def update_report(
 ) -> Dict[str, Any]:
     """Update a citizen report verification state as an authorized staff role within scope."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.VERIFY_REPORT, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report ID not found.")
     try:
-        updated = update_report_status(report_id, update.status, update.admin_notes, verified_by=user.user_id)
+        updated = update_report_status(
+            report_id,
+            update.status,
+            update.admin_notes,
+            verified_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_status=update.expected_status,
+        )
+    except ReportConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if not updated:
         raise HTTPException(status_code=404, detail="Report ID not found.")
 
+    # The AI assessment evidence stays UNVERIFIED and model-generated even when the
+    # human just marked the report verified: human verification applies to the
+    # report, never retroactively to the model's output.
+    updated["evidence"] = build_workflow_evidence(
+        capability=Capability.CITIZEN_REPORT,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=[
+            Evidence.for_citizen_report(
+                report_id=report_id,
+                verification_status=REPORT_STATUS_TO_VERIFICATION.get(
+                    updated.get("status"), VerificationStatus.UNVERIFIED
+                ),
+            ),
+            Evidence.for_vision_assessment(
+                report_id, _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
+            ),
+        ],
+        policy_decision=decision,
+    )
     return updated
 
 
@@ -662,7 +1130,16 @@ async def get_report_events(
 ) -> Dict[str, Any]:
     """Return the append-only audit trail for a citizen report (staff only, within scope)."""
     scope_data = get_report_scope_data(report_id)
-    if not scope_data or not user.is_in_scope(scope_data.get("detected_zone")):
+    if not scope_data:
+        raise HTTPException(status_code=404, detail="Report ID not found.")
+    target = ResourceTarget(
+        resource_type=ResourceType.REPORT_EVENT,
+        resource_id=report_id,
+        zone=scope_data.get("detected_zone"),
+        classification=DataClassification.OPERATIONAL,
+    )
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT_EVENTS, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Report ID not found.")
     events = list_report_events(report_id)
     if not events:
@@ -671,8 +1148,44 @@ async def get_report_events(
 
 
 # ── Non-authoritative operational hotspot candidates (Phase 7F.1 / Phase 7G) ──
-def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict[str, Any]:
-    """Load a candidate and fail closed when its canonical source is unavailable or out of scope."""
+def _filter_hotspot_link(candidate: Dict[str, Any], user: UserContext) -> None:
+    """Authorize joined hotspot provenance independently of its mutable source."""
+    hotspot_zone = candidate.pop("operational_hotspot_zone", None)
+    hotspot_id = candidate.get("operational_hotspot_id")
+    if hotspot_id is None:
+        return
+    target = ResourceTarget(
+        resource_type=ResourceType.OPERATIONAL_GIS,
+        resource_id=hotspot_id,
+        zone=hotspot_zone,
+        classification=DataClassification.OPERATIONAL,
+    )
+    if not get_policy_engine().evaluate_resource(
+        user, PolicyAction.READ_OPERATIONAL_GIS, target
+    ).is_allowed:
+        for field in (
+            "operational_hotspot_id", "promotion_status", "promotion_reason",
+            "promoted_by", "promoted_at",
+        ):
+            candidate[field] = None
+
+
+def _candidate_for_authorized_user(
+    candidate_id: str,
+    user: UserContext,
+    action: PolicyAction = PolicyAction.READ_HOTSPOT_CANDIDATE,
+) -> Tuple[Dict[str, Any], Any]:
+    """Load a candidate and fail closed when its canonical source is unavailable or out of scope.
+
+    *action* is the policy action actually being performed. A mutation passes its own
+    action so the decision is evaluated against the stored candidate, rather than
+    inheriting a read-scoped verdict. Every denial returns the same non-enumerating
+    404 as a nonexistent candidate.
+
+    Returns ``(candidate, policy_decision)``. The real decision is returned so the
+    evidence surface can carry the actual authorization that permitted the request
+    instead of fabricating one.
+    """
     try:
         candidate = get_candidate(candidate_id)
     except CandidateNotFoundError as exc:
@@ -684,10 +1197,65 @@ def _candidate_for_authorized_user(candidate_id: str, user: UserContext) -> Dict
         # example, dismissed), but its source row must still exist.
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     source_zone = source_report_zone(candidate["source_report_id"])
-    if not user.is_in_scope(source_zone):
+    target = ResourceTarget(
+        resource_type=ResourceType.HOTSPOT_CANDIDATE,
+        resource_id=candidate_id,
+        zone=source_zone,
+        classification=(
+            DataClassification.AUTHORITATIVE
+            if action == PolicyAction.PROMOTE_HOTSPOT_CANDIDATE
+            else DataClassification.OPERATIONAL
+        ),
+        source_status=current_source_status,
+    )
+    decision = get_policy_engine().evaluate_resource(user, action, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.")
     candidate["current_source_report_status"] = current_source_status
-    return candidate
+    _filter_hotspot_link(candidate, user)
+    return candidate, decision
+
+
+def _parse_ai_snapshot(raw: Any) -> Dict[str, Any]:
+    """Decode the stored AI snapshot column, failing soft to an empty snapshot."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _candidate_evidence(candidate: Dict[str, Any]) -> List[Evidence]:
+    """Internal (pre-filter) evidence describing one operational hotspot candidate.
+
+    Preserves the distinctions the project depends on:
+      citizen report  !=  operational candidate  !=  official surveillance, and
+      human review of a candidate  !=  verification of anything.
+    Per ADR 009 a candidate status never maps to a verification status. Both items
+    therefore carry the SOURCE report's current verification; the admin decision is
+    carried only as ``candidate_status`` metadata. The candidate keeps
+    ``source_kind=CITIZEN_REPORT`` and is never AUTHORITATIVE.
+    """
+    source_verification = REPORT_STATUS_TO_VERIFICATION.get(
+        candidate.get("current_source_report_status"), VerificationStatus.UNVERIFIED
+    )
+    source_report_id = candidate["source_report_id"]
+    return [
+        Evidence.for_hotspot_candidate(
+            candidate_id=candidate["candidate_id"],
+            source_report_id=source_report_id,
+            verification_status=source_verification,
+            candidate_status=candidate.get("status"),
+        ),
+        Evidence.for_citizen_report(
+            report_id=source_report_id,
+            verification_status=source_verification,
+        ),
+    ]
 
 
 @app.post("/hotspot-candidates", status_code=201)
@@ -698,7 +1266,17 @@ async def create_hotspot_candidate(
     """Manually propose operational review for a currently verified citizen report within scope."""
     source_zone = source_report_zone(request.source_report_id)
     source_status = source_report_status(request.source_report_id)
-    if source_status is not None and not user.is_in_scope(source_zone):
+    target = ResourceTarget(
+        resource_type=ResourceType.CITIZEN_REPORT,
+        resource_id=request.source_report_id,
+        zone=source_zone,
+        classification=DataClassification.OPERATIONAL,
+        source_status=source_status,
+    )
+    if source_status is None:
+        raise HTTPException(status_code=404, detail="Source report not found.")
+    decision = get_policy_engine().evaluate_resource(user, PolicyAction.READ_REPORT, target)
+    if not decision.is_allowed:
         raise HTTPException(status_code=404, detail="Source report not found.")
     try:
         candidate = create_candidate(
@@ -712,8 +1290,38 @@ async def create_hotspot_candidate(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    candidate["current_source_report_status"] = "verified"
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
     return candidate
+
+
+def _collect_authorized(fetch, accept, limit: int, batch: int = 200) -> list:
+    """Page through stable-ordered rows until ``limit`` ones pass authorization.
+
+    LIMIT must not run before the policy check, or newer out-of-scope rows would
+    crowd eligible older ones out of the page. ``accept`` returns the item to
+    keep, or None to drop it.
+    """
+    # ponytail: offset paging; concurrent inserts can shift a scan, keyset paging if that matters
+    out: list = []
+    offset = 0
+    while len(out) < limit:
+        rows = fetch(batch, offset)
+        for row in rows:
+            item = accept(row)
+            if item is not None:
+                out.append(item)
+                if len(out) >= limit:
+                    break
+        if len(rows) < batch:
+            break
+        offset += batch
+    return out
 
 
 @app.get("/hotspot-candidates")
@@ -722,14 +1330,29 @@ async def get_hotspot_candidates(
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """List candidate metadata for staff permitted to access operational data within scope."""
-    candidates = []
-    for candidate in list_candidates(limit=limit):
+    policy = get_policy_engine()
+
+    def accept(candidate):
         current_source_status = source_report_status(candidate["source_report_id"])
-        if current_source_status is not None:
-            source_zone = source_report_zone(candidate["source_report_id"])
-            if user.is_in_scope(source_zone):
-                candidate["current_source_report_status"] = current_source_status
-                candidates.append(candidate)
+        if current_source_status is None:
+            return None
+        source_zone = source_report_zone(candidate["source_report_id"])
+        target = ResourceTarget(
+            resource_type=ResourceType.HOTSPOT_CANDIDATE,
+            resource_id=candidate["candidate_id"],
+            zone=source_zone,
+            classification=DataClassification.OPERATIONAL,
+            source_status=current_source_status,
+        )
+        if not policy.evaluate_resource(user, PolicyAction.READ_HOTSPOT_CANDIDATE, target).is_allowed:
+            return None
+        candidate["current_source_report_status"] = current_source_status
+        _filter_hotspot_link(candidate, user)
+        return candidate
+
+    candidates = _collect_authorized(
+        lambda n, off: list_candidates(limit=n, offset=off), accept, limit
+    )
     return {"candidates": candidates, "count": len(candidates)}
 
 
@@ -739,7 +1362,15 @@ async def get_hotspot_candidate(
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """Return one operational candidate, never its photo/location/AI snapshot."""
-    return _candidate_for_authorized_user(candidate_id, user)
+    candidate, decision = _candidate_for_authorized_user(candidate_id, user)
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
+    return candidate
 
 
 @app.post("/hotspot-candidates/{candidate_id}/decision")
@@ -749,23 +1380,64 @@ async def decide_hotspot_candidate(
     user: UserContext = Depends(require_candidate_review),
 ) -> Dict[str, Any]:
     """Apply an admin-authorized candidate transition after source revalidation and scope check."""
-    # Resolve first so a missing or out-of-scope source cannot be treated as an operable object.
-    _candidate_for_authorized_user(candidate_id, user)
+    # Resolve first so a missing or out-of-scope source cannot be treated as an operable
+    # object, and evaluate the REVIEW action itself against the stored candidate.
+    _, decision = _candidate_for_authorized_user(
+        candidate_id, user, PolicyAction.REVIEW_HOTSPOT_CANDIDATE
+    )
     try:
         candidate = decide_candidate(
             candidate_id,
             request.status,
             request.review_reason,
             reviewed_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_status=request.expected_status,
         )
     except CandidateNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
     except CandidateSourceIneligibleError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CandidateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    candidate["current_source_report_status"] = "verified"
+    # A human decision about a candidate is not an AI assessment and is not official
+    # surveillance: the candidate stays source_kind=CITIZEN_REPORT at OPERATIONAL.
+    candidate["evidence"] = build_workflow_evidence(
+        capability=Capability.HOTSPOT_CANDIDATE,
+        intent=Intent.OPERATIONAL_ACTION,
+        user=user,
+        evidence_items=_candidate_evidence(candidate),
+        policy_decision=decision,
+    )
     return candidate
+
+
+@app.post("/hotspot-candidates/{candidate_id}/promote", status_code=201)
+async def promote_hotspot_candidate(
+    candidate_id: str,
+    request: HotspotCandidatePromotion,
+    user: UserContext = Depends(require_candidate_promotion),
+) -> Dict[str, Any]:
+    """Explicitly create an authoritative operational hotspot from an accepted candidate."""
+    _candidate_for_authorized_user(
+        candidate_id, user, PolicyAction.PROMOTE_HOTSPOT_CANDIDATE
+    )
+    try:
+        return promote_candidate(
+            candidate_id,
+            request.promotion_reason,
+            promoted_by=user.user_id,
+            actor_type=user.actor_type,
+            expected_status=request.expected_status,
+        )
+    except CandidateNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Hotspot candidate not found.") from exc
+    except CandidatePromotionConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CandidateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/hotspot-candidates/{candidate_id}/events")
@@ -774,8 +1446,11 @@ async def get_hotspot_candidate_events(
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
     """Return an authorized candidate's append-only operational audit trail."""
-    candidate = _candidate_for_authorized_user(candidate_id, user)
+    candidate, _decision = _candidate_for_authorized_user(candidate_id, user)
     events = list_candidate_events(candidate_id)
+    if candidate.get("operational_hotspot_id") is None:
+        # Promotion audit carries the hotspot's protected actor/time/reason too.
+        events = [event for event in events if event["event_type"] != "candidate_promoted"]
     return {
         "candidate_id": candidate["candidate_id"],
         "events": events,
@@ -783,48 +1458,101 @@ async def get_hotspot_candidate_events(
     }
 
 
-@app.get("/operational/hotspot-candidates/gis")
-async def get_operational_hotspot_candidates_gis(
-    status: Optional[Literal["pending_operational_review", "accepted", "rejected", "closed"]] = Query(
-        None, description="Filter by operational candidate status"
+@app.get("/operational/hotspot-candidates/gis", deprecated=True)
+@app.get("/operational/hotspots/gis")
+async def get_operational_hotspots_gis(
+    status: Optional[Literal["promoted"]] = Query(
+        None, description="Optional authoritative hotspot status filter"
     ),
     zone: Optional[str] = Query(None, description="Filter by detected zone"),
-    limit: int = Query(100, ge=1, le=500, description="Maximum number of candidate records to return"),
+    limit: int = Query(100, ge=1, le=500, description="Maximum number of authoritative hotspot records to return"),
     user: UserContext = Depends(require_operational_gis),
 ) -> Dict[str, Any]:
     """
-    Staff-only operational GIS endpoint returning hotspot candidates joined dynamically with source coordinates.
+    Staff-only operational GIS sourced exclusively from authoritative operational hotspots.
 
     Authorization:
         - Authenticated staff with VIEW_OPERATIONAL_GIS permission and OPERATIONAL data classification access.
         - Server-side jurisdiction scope enforcement (user.scope_zones).
 
     Data Boundary:
-        - Candidates in operations.db are dynamically resolved against citizen_reports in reports.db.
-        - Coordinates are never duplicated into operations.db.
+        - Only explicitly promoted rows in operational_hotspots are returned.
+        - Accepted/pending/rejected/closed candidates are never hotspot records.
+        - Coordinates are the immutable promotion-time snapshot and are revalidated before plotting.
+        - Scope uses the hotspot's stored jurisdiction snapshot, never the current report zone.
         - Zero writes or reads to synthetic demo hotspots.db.
         - Citizen PII, user query text, image URLs, and credentials are never exposed.
     """
-    raw_candidates = list_candidates_gis(limit=limit, status_filter=status)
-    candidates = []
-    for c in raw_candidates:
-        detected_zone = c.get("detected_zone")
-        if not user.is_in_scope(detected_zone):
-            continue
-        if zone is not None and detected_zone != zone:
-            continue
-        candidates.append(c)
+    policy = get_policy_engine()
+    decisions = []
 
-    mapped_count = sum(1 for c in candidates if c.get("has_coordinates"))
-    unmapped_count = len(candidates) - mapped_count
+    def accept(hotspot):
+        detected_zone = hotspot.get("detected_zone")
+        target = ResourceTarget(
+            resource_type=ResourceType.OPERATIONAL_GIS,
+            resource_id=hotspot.get("operational_hotspot_id"),
+            zone=detected_zone,
+            classification=DataClassification.OPERATIONAL,
+        )
+        gis_decision = policy.evaluate_resource(user, PolicyAction.READ_OPERATIONAL_GIS, target)
+        if not gis_decision.is_allowed:
+            return None
+        decisions.append(gis_decision)
+        return hotspot
 
+    hotspots = _collect_authorized(
+        lambda n, off: list_operational_hotspots(limit=n, offset=off, zone=zone), accept, limit
+    )
+    last_decision = decisions[-1] if decisions else None
+    authorized_zones = []
+    for hotspot in hotspots:
+        detected_zone = hotspot.get("detected_zone")
+        if detected_zone is not None and detected_zone not in authorized_zones:
+            authorized_zones.append(detected_zone)
+
+    mapped_count = sum(1 for hotspot in hotspots if hotspot.get("has_coordinates"))
+    unmapped_count = len(hotspots) - mapped_count
+
+    # Evidence is derived ONLY from hotspots that already passed per-resource
+    # authorization above, so an out-of-scope zone can never appear here. The GIS
+    # evidence factory carries a zone label and no coordinates by construction.
     return {
-        "candidates": candidates,
-        "count": len(candidates),
+        "hotspots": hotspots,
+        "count": len(hotspots),
         "mapped_count": mapped_count,
         "unmapped_count": unmapped_count,
-        "source": "operational_candidate_store",
-        "disclaimer": "Internal Operational Data — NOT Official NMC Surveillance",
+        "source": "operational_hotspots",
+        "status": status or "promoted",
+        "evidence": build_workflow_evidence(
+            capability=Capability.OPERATIONAL_GIS,
+            intent=Intent.OPERATIONAL_ACTION,
+            user=user,
+            evidence_items=[Evidence.for_gis_data(z) for z in authorized_zones],
+            policy_decision=last_decision,
+        ),
+    }
+
+
+@app.get("/public/operational-hotspots/gis")
+async def get_public_operational_hotspots_gis() -> Dict[str, Any]:
+    """Return no operational records until explicit publication governance exists.
+
+    Promotion establishes an authoritative *operational* hotspot only. It is not a
+    publication decision. The current schema has no public-visibility state or
+    separately audited publication action, so this boundary fails closed without
+    reading or projecting operational_hotspots at all.
+    """
+    return {
+        "hotspots": [],
+        "count": 0,
+        "mapped_count": 0,
+        "unmapped_count": 0,
+        "source": "operational_hotspots_public",
+        "publication_status": "not_configured",
+        "detail": (
+            "Operational hotspot promotion does not publish records to public GIS. "
+            "A separate explicit publication decision is required."
+        ),
     }
 
 

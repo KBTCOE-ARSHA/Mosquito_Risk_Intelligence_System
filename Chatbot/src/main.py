@@ -38,6 +38,7 @@ from src.query_normalizer import NormalizedQuery, normalize_query
 from src.system_intent import SystemIntentClassifier
 from src.system_responses import SystemResponseGenerator
 from src.hybrid_retriever import HybridRetriever, RetrievalUnavailableError
+from src.auth import ANONYMOUS_USER
 from src.retrieval_diagnostics import append_structured_source, document_identity, stage_entry
 from src.reranker import CrossEncoderReranker
 from src.parent_child_retriever import ParentChildRetriever
@@ -46,10 +47,15 @@ from src.query_router import KNOWLEDGE_SIGNALS, route_query
 from src.db import StructuredDataEngine
 from src.prompt_builder import PromptBuilder
 from src.llm import OllamaLLM
+from src import request_timing
 from src.cost_tracker import CostTracker
 from src.answer_formatter import AnswerFormatter
 from src.response_schema import UnifiedResponse, SourceEntry, ResponseMetadata
 from src.response_formatter import ResponseFormatter
+from src.provenance import (
+    SYNTHETIC_DEMO_ANSWER_NOTICE,
+    is_synthetic_structured_provenance,
+)
 from src.multilingual import (
     detect_language,
     translate_query_to_english,
@@ -65,7 +71,13 @@ LOG_FILE = LOG_DIR / "llm_pipeline.jsonl"
 
 
 def write_log(entry: dict):
-    """Append a single JSON log entry to the JSONL log file."""
+    """Persist operational metrics, never query/prompt/evidence/answer content."""
+    allowed = {"timestamp", "route", "intent", "handler", "answer_mode",
+               "grounded", "retrieval_performed", "retrieval_unavailable", "latency_ms",
+               "tokens", "cost_usd", "retrieval_scores"}
+    request_id = request_timing.safe_request_id(entry.get("request_id"))
+    entry = {key: value for key, value in entry.items() if key in allowed}
+    entry["request_id"] = request_id
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
@@ -126,6 +138,14 @@ NUMBER_WORDS = {
 
 class StructuredIntentError(ValueError):
     """Raised when deterministic intent extraction cannot preserve user semantics."""
+
+
+class StructuredScopeError(StructuredIntentError):
+    """The question names a place the structured dataset does not cover.
+
+    A subclass, so every existing ``except StructuredIntentError`` still applies;
+    callers that care can tell "outside our data" from "malformed request".
+    """
 
 
 @dataclass(frozen=True)
@@ -212,7 +232,7 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     """Reject unresolved geographic scope instead of widening to the whole city."""
     numeric_zone = re.search(r"\bzone\s+(\d+)\b", question_lower)
     if numeric_zone:
-        raise StructuredIntentError(
+        raise StructuredScopeError(
             f"Zone {numeric_zone.group(1)} is not a named zone in the structured dataset."
         )
 
@@ -223,14 +243,14 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     ):
         requested_zone = match.group(1).strip()
         if requested_zone not in known_zone_phrases:
-            raise StructuredIntentError(
+            raise StructuredScopeError(
                 f"Cannot safely resolve requested zone '{requested_zone}'."
             )
 
     if " zone" in question_lower and not zones and re.search(
         r"\b(?:in|from|within|across|for)\s+.+?\s+zone\b", question_lower
     ):
-        raise StructuredIntentError("Cannot safely resolve the requested zone scope.")
+        raise StructuredScopeError("Cannot safely resolve the requested zone scope.")
 
     # The structured database has ward IDs, six named zones, and citywide
     # Nashik coverage. A location such as "in Mumbai" must never degrade to
@@ -249,7 +269,7 @@ def _validate_known_zone_scope(question_lower: str, zones: tuple[str, ...]) -> N
     for match in re.finditer(r"\b(?:in|from|within|across|for)\s+(?:the\s+)?([a-z]+)\b", question_lower):
         scope_starter = match.group(1)
         if scope_starter not in allowed_scope_starters:
-            raise StructuredIntentError(
+            raise StructuredScopeError(
                 f"Cannot safely resolve requested geographic scope '{scope_starter}'."
             )
 
@@ -486,11 +506,16 @@ def _ranking_group_columns(intent: StructuredIntent) -> list[str]:
     return group_columns
 
 
+def _effective_ranking_direction(intent: StructuredIntent) -> str:
+    """Explicit ranking word wins; otherwise Low-risk lists ascend and all others descend."""
+    return intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+
+
 def _build_ranking_query(intent: StructuredIntent) -> tuple[str, tuple]:
     metric_column = _single_ranking_metric(intent)
     function = _aggregate_function_for_metric(metric_column)
     aggregate_alias = _aggregation_alias(metric_column, function)
-    direction = intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+    direction = _effective_ranking_direction(intent)
     group_columns = _ranking_group_columns(intent)
     where, params = _where_clause(intent)
     limit_clause = f" LIMIT {intent.limit}" if intent.limit is not None else ""
@@ -741,7 +766,7 @@ def _validate_ranking(intent: StructuredIntent, sql_lower: str, select_segment: 
     if not _projects_plain_columns(select_segment, _ranking_group_columns(intent)):
         return "Ranking SQL must project the ranked entity identifiers."
 
-    expected_direction = intent.ranking_direction or ("ASC" if intent.risk_level == "Low" else "DESC")
+    expected_direction = _effective_ranking_direction(intent)
     expected_order = rf"\border by\s+{re.escape(aggregate_alias.lower())}\s+{expected_direction.lower()}\b"
     if not re.search(expected_order, sql_lower):
         return "SQL ranking does not order by the requested aggregate and direction."
@@ -980,7 +1005,19 @@ def _row_entity_label(row: dict) -> str:
     return "Record"
 
 
-def _format_structured_answer(records: list[dict], norm_obj: Any, question: str) -> str | None:
+def _label_structured_answer(answer: str | None, provenance: Optional[dict]) -> str | None:
+    """Attach immutable server-authored provenance to deterministic SQL prose."""
+    if answer and provenance is not None and is_synthetic_structured_provenance(provenance):
+        return f"{SYNTHETIC_DEMO_ANSWER_NOTICE}\n\n{answer}"
+    return answer
+
+
+def _format_structured_answer(
+    records: list[dict],
+    norm_obj: Any,
+    question: str,
+    structured_provenance: Optional[dict] = None,
+) -> str | None:
     """
     Construct a deterministic, fact-complete answer string from DB records.
 
@@ -1014,14 +1051,19 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
             formatted_val = f"{value:,.2f}" if isinstance(value, float) and not value.is_integer() else f"{int(value):,}"
             parts.append(f"the {op_word} {_metric_display_name(col)} is **{formatted_val}**")
         if parts:
-            return f"In {scope_label}, {'; '.join(parts)}."
+            return _label_structured_answer(
+                f"In {scope_label}, {'; '.join(parts)}.", structured_provenance
+            )
 
     # ── COUNT(DISTINCT ward_id) ──
     if intent.operation == "count_wards" and len(records) == 1:
         row = records[0]
         count_val = row.get("ward_count")
         if count_val is not None:
-            return f"There are {int(count_val)} wards in {scope_label}."
+            return _label_structured_answer(
+                f"There are {int(count_val)} wards in {scope_label}.",
+                structured_provenance,
+            )
 
     # ── Ranking / Risk list ──
     if intent.operation in ("ranking", "risk_list") and records:
@@ -1044,8 +1086,10 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
             formatted_val = f"{value:,.2f}" if isinstance(value, float) and not float(value).is_integer() else f"{int(value):,}" if isinstance(value, (int, float)) else str(value)
             risk_label = f" [{risk} risk]" if risk else ""
             lines.append(f"{i}. {entity}{risk_label}: {_metric_display_name(metric_col)} = {formatted_val}")
-        header = f"{'Top' if intent.ranking_direction == 'DESC' else 'Bottom'} {_metric_display_name(metric_col)} in {scope_label}:"
-        return f"{header}\n" + "\n".join(lines)
+        header = f"{'Top' if _effective_ranking_direction(intent) == 'DESC' else 'Bottom'} {_metric_display_name(metric_col)} in {scope_label}:"
+        return _label_structured_answer(
+            f"{header}\n" + "\n".join(lines), structured_provenance
+        )
 
     # ── Comparison ──
     if intent.operation == "comparison" and records:
@@ -1064,7 +1108,10 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
                 formatted_val = f"{value:,.2f}" if isinstance(value, float) and not float(value).is_integer() else f"{int(value):,}" if isinstance(value, (int, float)) else str(value)
                 metrics_parts.append(f"{_metric_display_name(col)} = {formatted_val}")
             parts.append(f"{entity}: {', '.join(metrics_parts)}")
-        return "Comparison:\n" + "\n".join(f"- {p}" for p in parts)
+        return _label_structured_answer(
+            "Comparison:\n" + "\n".join(f"- {p}" for p in parts),
+            structured_provenance,
+        )
 
     # ── Trend: one row per period, already ordered chronologically by the SQL ──
     if intent.operation == "trend" and records:
@@ -1078,7 +1125,9 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
                 lines.append(f"{period}: {pairs}")
         if lines:
             header = f"{scope_label} by period ({len(lines)} periods recorded):"
-            return f"{header}\n{_bounded_record_lines(lines)}"
+            return _label_structured_answer(
+                f"{header}\n{_bounded_record_lines(lines)}", structured_provenance
+            )
 
     # ── Raw observation listing: no aggregation was requested, so none is applied ──
     if intent.operation == "raw" and records:
@@ -1094,7 +1143,9 @@ def _format_structured_answer(records: list[dict], norm_obj: Any, question: str)
         if lines:
             record_word = "record" if len(lines) == 1 else "records"
             header = f"{scope_label}: {len(lines)} matching survey {record_word}."
-            return f"{header}\n{_bounded_record_lines(lines)}"
+            return _label_structured_answer(
+                f"{header}\n{_bounded_record_lines(lines)}", structured_provenance
+            )
 
     return None
 
@@ -1169,7 +1220,15 @@ def _entity_mentioned(answer_lower: str, entity: str) -> bool:
     return any(form in answer_lower for form in localized_entity_forms(entity))
 
 
-def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, records: list[dict], norm_obj: Any) -> str:
+def _ensure_structured_facts(
+    llm_answer: str,
+    deterministic_answer: str | None,
+    records: list[dict],
+    norm_obj: Any,
+    *,
+    strict_numeric_fidelity: bool = False,
+    structured_provenance: Optional[dict] = None,
+) -> str:
     """
     Validate the LLM-generated answer contains all critical structured facts.
 
@@ -1184,6 +1243,21 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
     if not deterministic_answer:
         return llm_answer
 
+    if structured_provenance is not None and is_synthetic_structured_provenance(structured_provenance):
+        # The exact server-authored notice is part of the structured fact contract.
+        # Missing, moved, or rewritten provenance falls back to deterministic prose.
+        if not (llm_answer or "").startswith(SYNTHETIC_DEMO_ANSWER_NOTICE):
+            return deterministic_answer
+        remainder = (llm_answer or "")[len(SYNTHETIC_DEMO_ANSWER_NOTICE):]
+        contradictory_authority = re.search(
+            r"\b(?:current|official)\b.{0,32}\bNMC\b|"
+            r"\bNMC\b.{0,32}\b(?:current|official|reports?|confirms?)\b",
+            remainder,
+            re.IGNORECASE,
+        )
+        if contradictory_authority:
+            return deterministic_answer
+
     try:
         intent = extract_structured_intent(norm_obj)
     except Exception:
@@ -1191,6 +1265,82 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
 
     # Devanagari digits are folded so ward numbers match however they were written.
     answer_lower = convert_devanagari_digits(llm_answer).lower()
+
+    # Every deterministic number must survive byte-for-value (commas are only
+    # display separators). Structured-only answers may not introduce any other
+    # number; hybrid guidance may contain additional numbers grounded in chunks.
+    def numeric_tokens(value: str) -> set[str]:
+        converted = convert_devanagari_digits(value or "")
+        converted = re.sub(r"(?m)^\s*\d+[.)]\s+", "", converted)
+        return {
+            token.replace(",", "")
+            for token in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", converted)
+        }
+
+    if strict_numeric_fidelity:
+        required_numbers = numeric_tokens(deterministic_answer)
+        answer_numbers = numeric_tokens(llm_answer)
+        if required_numbers != answer_numbers:
+            return deterministic_answer
+
+        deterministic_lower = deterministic_answer.casefold()
+        allowed_zones = {
+            str(row.get("zone")).casefold()
+            for row in records
+            if isinstance(row.get("zone"), str) and row.get("zone")
+        }
+        for zone_phrase, canonical_zone in ZONE_NAMES:
+            canonical = canonical_zone.casefold()
+            mentioned = zone_phrase.casefold() in answer_lower or any(
+                form in answer_lower for form in localized_entity_forms(canonical_zone)
+            )
+            if mentioned and canonical not in allowed_zones:
+                return deterministic_answer
+
+        for row in records:
+            ward_name = row.get("ward_name")
+            if (
+                isinstance(ward_name, str)
+                and ward_name.casefold() in deterministic_lower
+                and ward_name.casefold() not in answer_lower
+            ):
+                return deterministic_answer
+            zone = row.get("zone")
+            if (
+                isinstance(zone, str)
+                and zone.casefold() in deterministic_lower
+                and not _entity_mentioned(answer_lower, zone)
+            ):
+                return deterministic_answer
+            for key, value in row.items():
+                if key in {"zone", "ward_name"} or not isinstance(value, str):
+                    continue
+                normalized_value = value.strip().casefold()
+                if (
+                    len(normalized_value) >= 2
+                    and normalized_value in deterministic_lower
+                    and normalized_value not in answer_lower
+                ):
+                    return deterministic_answer
+
+        status_fields = ("risk_level", "status", "candidate_status", "verification_status")
+        allowed_statuses = {
+            str(row.get(key)).replace("_", " ").casefold()
+            for row in records
+            for key in status_fields
+            if isinstance(row.get(key), str) and row.get(key)
+        }
+        known_statuses = {
+            "high", "medium", "low", "pending verification", "verified", "rejected",
+            "needs inspection", "duplicate", "dismissed", "accepted",
+        }
+        mentioned_statuses = {
+            status
+            for status in known_statuses
+            if re.search(rf"\b{re.escape(status)}\b", answer_lower)
+        }
+        if mentioned_statuses - allowed_statuses:
+            return deterministic_answer
 
     # Check: do critical entity identifiers appear in the LLM answer?
     entities_present = True
@@ -1228,10 +1378,11 @@ def _ensure_structured_facts(llm_answer: str, deterministic_answer: str | None, 
 class RAGPipeline:
     """
     Integrated End-to-End Mosquito Surveillance & Vector Control Pipeline.
-    Supports RAG, Structured DB, and Hybrid queries.
+    Supports Conversational, General, RAG, Structured DB, and Hybrid queries.
     """
 
-    def __init__(self):
+    def __init__(self, *, hotspot_provider=None, text_generator=None, vectorstore=None):
+        self.hotspot_provider = hotspot_provider
         print("=" * 60)
         print("  Mosquito RAG Nashik — Grounded Orchestration Pipeline")
         print("=" * 60)
@@ -1248,7 +1399,7 @@ class RAGPipeline:
         self.structured_engine = StructuredDataEngine()
         print("  [2/6] Structured Data Engine loaded (SQLite hotspots.db).")
 
-        self.vectorstore = get_vectorstore()
+        self.vectorstore = vectorstore if vectorstore is not None else get_vectorstore()
         backend_name = getattr(self.vectorstore, "backend_name", type(self.vectorstore).__name__)
         print(f"  [3/6] Vector store loaded ({backend_name}).")
 
@@ -1264,7 +1415,7 @@ class RAGPipeline:
         print("  [4/6] Hybrid Retriever + Reranker + Context Expander loaded.")
 
         self.prompt_builder = PromptBuilder()
-        self.llm = OllamaLLM()
+        self.llm = text_generator if text_generator is not None else OllamaLLM()
         self.formatter = AnswerFormatter()
         self.cost_tracker = CostTracker()
         print("  [5/6] Prompt Builder + Answer Formatter + Cost Tracker loaded.")
@@ -1272,11 +1423,87 @@ class RAGPipeline:
         if self.llm.is_available():
             print(f"  [6/6] Ollama LLM ready (model: {self.llm.model}).")
         else:
-            print(f"  [6/6] WARNING: Ollama not reachable at {self.llm.base_url}.")
+            print("  [6/6] WARNING: Ollama not reachable.")
+
+        # ── Capability Routing & Orchestration Layer (Task 5) ──
+        self._init_orchestrator()
 
         init_time = (time.time() - t0) * 1000
         print(f"\nPipeline initialized in {init_time:.0f} ms.")
         print("-" * 60)
+
+    def _init_orchestrator(self) -> None:
+        """Initialize deterministic router, orchestrator, and statically registered capability handlers."""
+        from src.capability_routing import CapabilityRouter
+        from src.capability_orchestrator import CapabilityOrchestrator
+        from src.capability_registry import Capability
+        from src.capability_handlers import (
+            ConversationalHandler,
+            GeneralHandler,
+            SystemInfoHandler,
+            StructuredSQLHandler,
+            RAGHandler,
+            HybridHandler,
+        )
+
+        cap_router = getattr(self, "capability_router", None)
+        if cap_router is None:
+            cap_router = CapabilityRouter()
+            if hasattr(self, "system_intent_classifier"):
+                cap_router.system_intent_classifier = self.system_intent_classifier
+            self.capability_router = cap_router
+
+        self.orchestrator = CapabilityOrchestrator()
+        self.orchestrator.register_handler(
+            Capability.CONVERSATIONAL,
+            ConversationalHandler(),
+        )
+        self.orchestrator.register_handler(
+            Capability.GENERAL,
+            GeneralHandler(
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
+        self.orchestrator.register_handler(
+            Capability.SYSTEM_INFO,
+            SystemInfoHandler(getattr(self, "system_response_generator", None)),
+        )
+        self.orchestrator.register_handler(
+            Capability.STRUCTURED_SQL,
+            StructuredSQLHandler(
+                structured_engine=getattr(self, "structured_engine", None),
+                hotspot_provider=getattr(self, "hotspot_provider", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
+        self.orchestrator.register_handler(
+            Capability.RAG,
+            RAGHandler(
+                hybrid_retriever=getattr(self, "hybrid_retriever", None),
+                reranker=getattr(self, "reranker", None),
+                parent_child=getattr(self, "parent_child", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
+        self.orchestrator.register_handler(
+            Capability.HYBRID_RAG_SQL,
+            HybridHandler(
+                structured_engine=getattr(self, "structured_engine", None),
+                hotspot_provider=getattr(self, "hotspot_provider", None),
+                hybrid_retriever=getattr(self, "hybrid_retriever", None),
+                reranker=getattr(self, "reranker", None),
+                parent_child=getattr(self, "parent_child", None),
+                prompt_builder=getattr(self, "prompt_builder", None),
+                llm=getattr(self, "llm", None),
+                cost_tracker=getattr(self, "cost_tracker", None),
+            ),
+        )
 
     def answer(
         self,
@@ -1284,392 +1511,134 @@ class RAGPipeline:
         language: str = "auto",
         request_id: Optional[str] = None,
         _retrieval_diagnostics: Optional[dict] = None,
+        user_context: Optional[object] = None,
     ) -> dict:
         """
         Execute the integrated pipeline according to query router decision.
+
+        Parameters
+        ----------
+        user_context : UserContext, optional
+            Server-derived user identity for authorization-aware retrieval.
+            When provided, corpus access policy is enforced: only documents
+            the user is authorized to access will be retrieved.  When ``None``,
+            ``ANONYMOUS_USER`` (community role) is used as the default,
+            preserving existing public behavior.
         """
         total_start = time.time()
         req_id = request_id or str(uuid.uuid4())
 
         # ── Language Detection & Translation Layer ──
-        if not language or language == "auto":
-            lang = detect_language(question)
-        else:
-            lang = language.lower()
-
-        search_q = translate_query_to_english(question, lang, llm=self.llm)
-        norm_obj = normalize_query(search_q)
-        normalized_q = norm_obj.normalized or search_q
-
-        # ── Step 0: System Intent Layer Interception ──
-        intent, intent_ms = self.system_intent_classifier.classify(normalized_q)
-        if intent == "SYSTEM_INFO":
-            elapsed_ms = (time.time() - total_start) * 1000.0
-            formatted = self.system_response_generator.get_formatted_response(question, elapsed_ms=elapsed_ms)
-            formatted["metadata"]["request_id"] = req_id
-            formatted["metadata"]["intent_ms"] = round(intent_ms, 3)
-            formatted["metadata"]["language"] = lang
-
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "normalized_question": normalized_q,
-                "intent": "SYSTEM_INFO",
-                "route": "system",
-                "handler": "SystemResponseGenerator",
-                "retrieval_performed": False,
-                "latency_ms": formatted["metadata"]["total_ms"],
-                "final_response": formatted,
-            })
-            return formatted
-
-        route = self.router(norm_obj)
-
-        sql = None
-        params = ()
-        if route in ("structured", "hybrid"):
-            try:
-                sql, params = map_sql_intent(norm_obj)
-            except StructuredIntentError as mapping_error:
-                response = UnifiedResponse.create_error(
-                    error_type="db_error",
-                    query=question,
-                    metadata=ResponseMetadata(
-                        request_id=req_id,
-                        route=route,
-                        total_ms=round((time.time() - total_start) * 1000, 2),
-                        language=lang,
-                    ),
-                )
-                formatted = response.to_dict()
-                formatted["answer"] = get_error_answer("db_error", lang)
-                write_log({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request_id": req_id,
-                    "question": question,
-                    "route": route,
-                    "semantic_validation_error": str(mapping_error),
-                    "final_response": formatted,
-                })
-                return formatted
-
-            is_semantically_valid, validation_error = validate_sql_intent(norm_obj, sql, params)
-            if not is_semantically_valid:
-                response = UnifiedResponse.create_error(
-                    error_type="db_error",
-                    query=question,
-                    metadata=ResponseMetadata(
-                        request_id=req_id,
-                        route=route,
-                        total_ms=round((time.time() - total_start) * 1000, 2),
-                        sql_query=sql,
-                        language=lang,
-                    ),
-                )
-                formatted = response.to_dict()
-                formatted["answer"] = get_error_answer("db_error", lang)
-                write_log({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "request_id": req_id,
-                    "question": question,
-                    "route": route,
-                    "sql_query": sql,
-                    "semantic_validation_error": validation_error,
-                    "final_response": formatted,
-                })
-                return formatted
-
-        # ── Route 1: Structured DB Route ──
-        if route == "structured":
-            t0 = time.time()
-            sql_res = self.structured_engine.execute_structured_query(sql, params)
-            db_ms = (time.time() - t0) * 1000
-
-            raw_data = sql_res.get("data", [])
-            enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
-            data_str = json.dumps(enriched_data, indent=2)
-
-            # Build deterministic answer from validated DB records (zero LLM dependency)
-            deterministic_answer = _format_structured_answer(enriched_data, norm_obj, question)
-
-            prompt, _ = self.prompt_builder.build_structured(question, data_str, language=lang)
-
-            llm_result = self.llm.generate(prompt)
-            llm_ms = llm_result.get("latency_ms", 0.0)
-            if llm_result.get("success"):
-                llm_response = llm_result["response"]
+        with request_timing.span("language_normalization"):
+            if not language or language == "auto":
+                lang = detect_language(question)
             else:
-                # Ollama down: the deterministic section already states the same DB facts
-                # in prose, so fall back to it rather than dumping raw JSON at the user.
-                llm_response = deterministic_answer or (
-                    f"Structured Surveillance Query Result:\n{data_str}"
-                )
+                lang = language.lower()
 
-            # Ensure critical facts (entities + values) from DB are in the final answer
-            raw_response = _ensure_structured_facts(llm_response, deterministic_answer, enriched_data, norm_obj)
+            from src.application_help import (classify_application_help,
+                                              is_application_action_request)
+            from src.capability_routing import is_unserved_current_or_local_question
+            # The help classifier understands EN/HI/MR directly. Translating a
+            # product-help question with Ollama would add latency before routing.
+            # Unserved live/local facts are also classified from the original
+            # text, so translation cannot turn them into model-only questions.
+            search_q = (question if (classify_application_help(question) or
+                                     is_application_action_request(question) or
+                                     is_unserved_current_or_local_question(question)) else
+                        translate_query_to_english(question, lang, llm=self.llm))
+            norm_obj = normalize_query(search_q)
+            normalized_q = norm_obj.normalized or search_q
 
-            prompt_tokens = llm_result.get("prompt_tokens")
-            completion_tokens = llm_result.get("completion_tokens")
-            total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
-            cost_usd = self.cost_tracker.calculate_cost(llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens)
+        # ── Authorization Context ──
+        # Resolve effective user for corpus access policy.  Default to
+        # ANONYMOUS_USER (community role) when no context is provided,
+        # preserving existing public behavior.
+        effective_user = user_context if user_context is not None else ANONYMOUS_USER
 
-            response = UnifiedResponse.create_structured(
-                answer=raw_response,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    model=llm_result.get("model", "structured_engine"),
-                    route="structured",
-                    latency_ms=round(llm_ms, 2),
-                    db_ms=round(db_ms, 2),
-                    llm_ms=round(llm_ms, 2),
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    total_tokens=total_tokens,
-                    cost_usd=cost_usd,
-                    sql_query=sql,
-                    language=lang,
-                ),
-                query=question,
+        # ── Capability Routing & Orchestration Layer (Task 5) ──
+        if getattr(self, "orchestrator", None) is None or getattr(self, "capability_router", None) is None:
+            self._init_orchestrator()
+
+        with request_timing.span("routing"):
+            routing_decision = self.capability_router.authorize_and_route(
+                norm_obj, execution_boundary="citizen_ask"
             )
-            formatted = response.to_dict()
+        trace = request_timing.current()
+        if trace is not None:
+            trace.route = routing_decision.capability.value
 
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "route": route,
-                "prompt": prompt,
-                "raw_llm_response": raw_response,
-                "tokens": {
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": total_tokens,
-                },
-                "cost_usd": cost_usd,
-                "final_response": formatted,
-            })
+        from src.capability_contracts import CapabilityRequest
 
-            return formatted
-
-        # ── Route 2 & 3: RAG or Hybrid Route ──
-        retrieval_start = time.time()
-        try:
-            if _retrieval_diagnostics is None:
-                hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
-                    top_k=15,
-                    fetch_k=20,
-                )
-            else:
-                hybrid_results = self.hybrid_retriever.search(
-                    query=search_q,
-                    top_k=15,
-                    fetch_k=20,
-                    diagnostics=_retrieval_diagnostics,
-                )
-        except RetrievalUnavailableError:
-            response = UnifiedResponse.create_error(
-                error_type="retrieval_failed",
-                query=question,
-                metadata=ResponseMetadata(
-                    request_id=req_id,
-                    route=route,
-                    total_ms=round((time.time() - total_start) * 1000, 2),
-                    language=lang,
-                ),
-            )
-            formatted = response.to_dict()
-            formatted["answer"] = get_error_answer("retrieval_failed", lang)
-            write_log({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "request_id": req_id,
-                "question": question,
-                "route": route,
-                "retrieval_unavailable": True,
-                "final_response": formatted,
-            })
-            return formatted
-
-        # Phase 5.4.4 experiment: hybrid questions get an ADDITIONAL retrieval pass on
-        # their knowledge clause, and the two pools are unioned. The full-query pass above
-        # is unchanged and still runs first; nothing is replaced. Falls back to the single
-        # pass whenever no clear clause can be derived.
-        candidate_docs = [doc for doc, _, _ in hybrid_results]
-        rag_clause_used = None
-        if route == "hybrid":
-            rag_clause_used = _hybrid_rag_clause(search_q)
-        if rag_clause_used:
-            try:
-                clause_results = self.hybrid_retriever.search(
-                    query=rag_clause_used,
-                    top_k=15,
-                    fetch_k=20,
-                )
-                candidate_docs = _union_candidates(
-                    candidate_docs, [doc for doc, _, _ in clause_results]
-                )
-            except RetrievalUnavailableError:
-                # The full-query pool already succeeded; keep it rather than failing.
-                pass
-
-        # Still the full query's own RRF top score: RRF scores are per-query and are
-        # never combined across passes.
-        top_rrf_score = round(float(hybrid_results[0][1]), 4) if hybrid_results else None
-        retrieval_ms = (time.time() - retrieval_start) * 1000
-
-        if _retrieval_diagnostics is None:
-            reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
-                candidate_docs=candidate_docs,
-                top_k=5,
-            )
-        else:
-            reranked_docs_scores, rerank_ms = self.reranker.rerank(
-                query=search_q,
-                candidate_docs=candidate_docs,
-                top_k=5,
-                diagnostics=_retrieval_diagnostics,
-            )
-        top_rerank_score = round(float(reranked_docs_scores[0][1]), 4) if reranked_docs_scores else None
-        reranked_docs = [doc for doc, _ in reranked_docs_scores]
-
-        if _retrieval_diagnostics is not None:
-            _retrieval_diagnostics["final"] = [
-                stage_entry(doc, rank)
-                for rank, doc in enumerate(reranked_docs, 1)
-            ]
-
-        expanded_docs = self.parent_child.expand_context(
-            retrieved_docs=reranked_docs, window_size=1
-        )
-
-        db_ms = 0.0
-        deterministic_db_answer = None
-        if route == "hybrid":
-            t0 = time.time()
-            sql_res = self.structured_engine.execute_structured_query(sql, params)
-            db_ms = (time.time() - t0) * 1000
-            raw_data = sql_res.get("data", [])
-            enriched_data = _prepare_structured_data_context(raw_data, norm_obj)
-            data_str = json.dumps(enriched_data, indent=2)
-            # Build deterministic answer for the structured portion
-            deterministic_db_answer = _format_structured_answer(enriched_data, norm_obj, question)
-            # Present the DB result prominently BEFORE the RAG chunks so the LLM cannot miss it
-            if deterministic_db_answer:
-                # The deterministic section already carries every exact value, so a large
-                # raw dump would only crowd the guidance chunks out of the prompt.
-                db_section = f"DATABASE RESULT (VERIFIED):\n{deterministic_db_answer}"
-                if len(enriched_data) <= MAX_LISTED_RECORDS:
-                    db_section += f"\n\nRaw data: {data_str}"
-            else:
-                db_section = f"DATABASE METRICS:\n{data_str}"
-            guidance_text = "\n---\n".join(d.page_content for d in expanded_docs)
-            prompt, _ = self.prompt_builder.build_structured(question, f"{db_section}\n\nRELEVANT GUIDANCE CHUNKS:\n{guidance_text}", language=lang)
-        else:
-            prompt, _ = self.prompt_builder.build(question=question, chunks=expanded_docs, language=lang)
-
-        llm_result = self.llm.generate(prompt)
-        llm_ms = llm_result.get("latency_ms", 0.0)
-
-        if llm_result.get("success"):
-            raw_response = llm_result["response"]
-            # For hybrid route, validate structured facts are in the LLM answer
-            if route == "hybrid" and deterministic_db_answer:
-                raw_response = _ensure_structured_facts(raw_response, deterministic_db_answer, enriched_data if route == "hybrid" else [], norm_obj)
-        else:
-            chunk_texts = [d.page_content.strip() for d in expanded_docs[:3]]
-            fallback_rag = "Retrieved Technical Guidance:\n\n" + "\n\n---\n\n".join(f"[Chunk {i+1}] {t}" for i, t in enumerate(chunk_texts))
-            # For hybrid route, prepend the deterministic DB answer to the fallback
-            if route == "hybrid" and deterministic_db_answer:
-                raw_response = f"{deterministic_db_answer}\n\n{fallback_rag}"
-            else:
-                raw_response = fallback_rag
-
-        prompt_tokens = llm_result.get("prompt_tokens")
-        completion_tokens = llm_result.get("completion_tokens")
-        total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
-        cost_usd = self.cost_tracker.calculate_cost(llm_result.get("model", "unknown"), prompt_tokens, completion_tokens)
-
-        # ── Build deduplicated source entries ──
-        sources = []
-        seen_sources = set()
-        for doc in expanded_docs:
-            meta = doc.metadata or {}
-            doc_name = meta.get("source") or meta.get("doc_name") or "Unknown"
-            chunk_id = meta.get("chunk_id")
-            page = meta.get("page")
-            dedup_key = (doc_name, chunk_id)
-            if dedup_key not in seen_sources:
-                seen_sources.add(dedup_key)
-                sources.append(SourceEntry(
-                    document=doc_name,
-                    chunk_id=chunk_id,
-                    page=str(page) if page is not None else None,
-                ))
-
-        if route == "hybrid":
-            sources.append(SourceEntry(document="hotspots.db (SQLite)"))
-            if _retrieval_diagnostics is not None:
-                append_structured_source(_retrieval_diagnostics, "hotspots.db (SQLite)")
-
-        response_meta = ResponseMetadata(
-            request_id=req_id,
-            model=llm_result.get("model", "unknown"),
-            route=route,
-            latency_ms=round(llm_ms, 2),
-            retrieval_ms=round(retrieval_ms, 2),
-            rerank_ms=round(rerank_ms, 2),
-            db_ms=round(db_ms, 2),
-            llm_ms=round(llm_ms, 2),
-            total_ms=round((time.time() - total_start) * 1000, 2),
-            num_chunks_used=len(expanded_docs),
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-            cost_usd=cost_usd,
-            top_rrf_score=top_rrf_score,
-            top_rerank_score=top_rerank_score,
+        cap_request = CapabilityRequest(
+            capability=routing_decision.capability,
+            intent=routing_decision.intent,
+            user_context=effective_user,
+            raw_query=question,
+            search_query=search_q,
             language=lang,
+            request_id=req_id,
+            normalized_query=norm_obj,
+            diagnostics=_retrieval_diagnostics,
+            metadata={
+                "start_time": total_start,
+                "routing_decision": routing_decision,
+            },
         )
 
-        factory = UnifiedResponse.create_hybrid if route == "hybrid" else UnifiedResponse.create_rag
-        response = factory(
-            answer=raw_response,
-            sources=sources,
-            metadata=response_meta,
-            query=question,
-        )
-        formatted = response.to_dict()
+        cap_result = self.orchestrator.execute(cap_request)
+        payload = cap_result.response_payload
 
-        write_log({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "request_id": req_id,
-            "question": question,
-            "route": route,
-            "prompt": prompt,
-            "raw_llm_response": raw_response,
-            "tokens": {
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-            },
-            "cost_usd": cost_usd,
-            "retrieval_scores": {
-                "top_rrf_score": top_rrf_score,
-                "top_rerank_score": top_rerank_score,
-            },
-            "final_response": formatted,
-        })
+        # ── Task 8: Integration Boundary & Evidence Surface ──
+        # 1. Deterministic canonical capability exposure
+        payload["capability"] = cap_result.capability.value
+        if not getattr(cap_result, "success", True) and getattr(cap_result, "error_type", None) in ("retrieval_failed", "llm_unavailable"):
+            # Machine-readable failure code; the API maps it to an HTTP status.
+            payload.setdefault("metadata", {})["error_type"] = cap_result.error_type
 
-        return formatted
+        # 2. Server-side authorization-aware evidence filtering before crossing boundary
+        from src.auth import DataClassification, Role
+        from src.evidence import CapabilityExecutionContext, EvidenceCollection, max_classification_for_role
+        from src.response_formatter import sanitize_answer_text
+
+        if cap_result.evidence:
+            exec_ctx = cap_request.metadata.get("execution_context")
+            if exec_ctx is None:
+                exec_ctx = CapabilityExecutionContext(
+                    request_id=req_id,
+                    capability=cap_result.capability,
+                    intent=routing_decision.intent,
+                    user_context=effective_user,
+                    policy_decision=None,
+                )
+            raw_collection = EvidenceCollection(
+                execution_context=exec_ctx,
+                evidence_items=cap_result.evidence,
+            )
+            # Map caller role to maximum allowed classification level. Shared with the
+            # workflow evidence surface so this mapping has a single source of truth.
+            role_max = max_classification_for_role(getattr(effective_user, "role", None))
+
+            filtered_collection = raw_collection.filter_by_classification(role_max)
+            payload["evidence"] = [e.to_dict() for e in filtered_collection.evidence_items]
+        else:
+            payload["evidence"] = []
+
+        # 3. Clean backend answer text of internal fallback artifacts
+        if "answer" in payload:
+            payload["answer"] = sanitize_answer_text(payload["answer"])
+            from src.localized_answers import localize_boundary_message
+            presentation_meta = dict(payload.get("metadata") or {})
+            presentation_meta["language"] = lang
+            payload["answer"] = localize_boundary_message(payload["answer"], presentation_meta)
+
+        return payload
 
     def answer_with_retrieval_diagnostics(
         self,
         question: str,
         language: str = "auto",
         request_id: Optional[str] = None,
+        user_context: Optional[object] = None,
     ) -> tuple[dict, Optional[dict]]:
         """Evaluation-only entry point; diagnostics never enter the response schema."""
         diagnostics: dict = {}
@@ -1678,6 +1647,7 @@ class RAGPipeline:
             language=language,
             request_id=request_id,
             _retrieval_diagnostics=diagnostics,
+            user_context=user_context,
         )
         return response, diagnostics or None
 

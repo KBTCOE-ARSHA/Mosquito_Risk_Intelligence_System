@@ -34,18 +34,24 @@ ERROR_TEMPLATES_MULTILINGUAL = {
         "retrieval_failed": "I was unable to retrieve relevant information for your query. Please rephrase or try again.",
         "db_error": "There was a problem querying the surveillance database. Please try again or contact administrator.",
         "general": "An unexpected error occurred while processing your request. Please try again.",
+        "unsupported_capability": "I cannot perform that action or access that capability from this interface.",
+        "workflow_mutation_not_executable": "I cannot change records in chat. Authorized staff must use the separate review workflow.",
     },
     "mr": {
         "llm_unavailable": "सध्या सेवा उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
         "retrieval_failed": "तुमच्या प्रश्नाची माहिती सापडली नाही. कृपया वेगळ्या शब्दांत विचारा.",
         "db_error": "Database मध्ये काहीतरी अडचण आली. कृपया पुन्हा प्रयत्न करा.",
         "general": "काहीतरी चूक झाली. कृपया पुन्हा प्रयत्न करा.",
+        "unsupported_capability": "या चॅटमधून ती कृती करता येत नाही किंवा ती माहिती पाहता येत नाही.",
+        "workflow_mutation_not_executable": "चॅटमधून नोंदी बदलता येत नाहीत. त्यासाठी अधिकृत कर्मचाऱ्यांनी स्वतंत्र तपासणी प्रक्रिया वापरावी.",
     },
     "hi": {
         "llm_unavailable": "अभी सेवा उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर से कोशिश करें।",
         "retrieval_failed": "आपके सवाल से जुड़ी जानकारी नहीं मिली। कृपया दूसरे शब्दों में पूछें।",
         "db_error": "Database में कुछ दिक्कत आई है। कृपया फिर से कोशिश करें।",
         "general": "कुछ गड़बड़ हो गई। कृपया फिर से कोशिश करें।",
+        "unsupported_capability": "इस चैट से वह काम नहीं किया जा सकता या वह जानकारी नहीं देखी जा सकती।",
+        "workflow_mutation_not_executable": "चैट से रिकॉर्ड नहीं बदले जा सकते। इसके लिए अधिकृत कर्मचारियों को अलग समीक्षा प्रक्रिया इस्तेमाल करनी होगी।",
     },
 }
 
@@ -112,6 +118,36 @@ DEVANAGARI_DOMAIN_MAP: Dict[str, str] = {
     "नवंबर": "November",
     "डिसेंबर": "December",
     "दिसंबर": "December",
+    # Query operators (ranking / aggregation / comparison). Deterministic routing keys on
+    # these English words, so each Hindi/Marathi spelling must map to the same one.
+    "सबसे ज्यादा": "highest",
+    "सबसे ज़्यादा": "highest",
+    "सबसे अधिक": "highest",
+    "सर्वात जास्त": "highest",
+    "सर्वाधिक": "highest",
+    "सर्वात अधिक": "highest",
+    "सबसे कम": "lowest",
+    "सर्वात कमी": "lowest",
+    "सबसे निम्न": "lowest",
+    "शीर्ष": "top",
+    "कुल": "total",
+    "एकूण": "total",
+    "औसत": "average",
+    "सरासरी": "average",
+    "तुलना करें": "compare",
+    "तुलना करा": "compare",
+    "तुलना": "compare",
+    "कोणत्या": "which",
+    "कोणता": "which",
+    "कोणती": "which",
+    "कोणते": "which",
+    "कौनसा": "which",
+    "कौनसी": "which",
+    "किस": "which",
+    "वॉर्डमध्ये": "ward",
+    "वार्डमध्ये": "ward",
+    "रुग्णांनुसार": "cases by",
+    "के अनुसार": "by",
     # Metrics & Indices
     "अळ्यांचे निर्देशांक": "larval index",
     "अळी निर्देशांक": "larval index",
@@ -162,6 +198,11 @@ DEVANAGARI_DOMAIN_MAP: Dict[str, str] = {
     "एनोफलीज": "Anopheles",
     "क्युलेक्स": "Culex",
     "क्यूलेक्स": "Culex",
+    "डासांची": "mosquito",
+    "पैदास": "breeding",
+    "थांबवायची": "prevent",
+    "बचें": "prevent",
+    "नाशिकमध्ये": "Nashik",
     "डास": "mosquito",
     "डासांचे": "mosquito",
     "मच्छर": "mosquito",
@@ -179,6 +220,28 @@ DEVANAGARI_DOMAIN_MAP: Dict[str, str] = {
     "दिशानिर्देश": "guidelines",
     "नियंत्रण": "control measures",
     "रोकथाम": "prevention",
+    # Question topics. Without these the untranslated words (e.g. लक्षण) matched the
+    # Marathi NMC page lexically and outranked the English WHO/CDC/NCVBDC sources.
+    "लक्षणे": "symptoms",
+    "लक्षणं": "symptoms",
+    "लक्षण": "symptoms",
+    "फैलता": "spread",
+    "फैलती": "spread",
+    "फैलते": "spread",
+    "पसरतो": "spread",
+    "पसरतात": "spread",
+    "प्रसार": "transmission",
+    "उपचार": "treatment",
+    "इलाज": "treatment",
+    "बचाव": "prevention",
+    "प्रतिबंध": "prevention",
+    "ताप": "fever",
+    "बुखार": "fever",
+    "मच्छरदानी": "mosquito net",
+    # Region (the state-wise NCVBDC tables are English)
+    "महाराष्ट्रातील": "Maharashtra",
+    "महाराष्ट्रात": "Maharashtra",
+    "महाराष्ट्र": "Maharashtra",
 }
 
 
@@ -204,7 +267,9 @@ def detect_language(text: str) -> str:
         "आहे", "आहेत", "काय", "मधील", "कोणते", "कोणता", "कोणती",
         "संख्या", "महिना", "सर्वात", "कमी", "जास्त", "इथे", "बद्दल",
         "सांगा", "ठिकाण", "प्रमाण", "रुग्ण", "झाले", "प्रजाती", "फवारणी",
-        "वॉर्ड", "मार्गदर्शक", "माहिती", "म्हणजे", "कसे"
+        "वॉर्ड", "मार्गदर्शक", "माहिती", "म्हणजे", "कसे", "कशी", "मध्ये", "थांबवायची", "शकतोस", "करायची",
+        "आजचे", "अधिकृत", "दाखवा", "वाचायचे", "डेंग्यूपासून",
+        "माझे", "तुम्ही", "साठवते", "करू", "शकता",
     ]
 
     # Distinctive Hindi vocabulary indicators
@@ -212,11 +277,19 @@ def detect_language(text: str) -> str:
         "है", "हैं", "क्या", "में", "कौनसा", "कौनसी", "संख्या",
         "महीना", "सबसे", "कम", "ज्यादा", "बताएं", "जानकारी",
         "स्थान", "प्रजाति", "छिड़काव", "वार्ड", "दिशा-निर्देश", "सूचना",
-        "कैसी", "कैसे", "किस"
+        "कैसी", "कैसे", "किस", "के", "का", "की", "को", "से", "दिखाइए", "दिखाओ",
+        "आधिकारिक", "कहाँ", "रोकें", "बचें"
     ]
 
-    marathi_score = sum(1 for m in marathi_markers if m in lowered)
-    hindi_score = sum(1 for h in hindi_markers if h in lowered)
+    # Whole tokens prevent Hindi "कम" inside Marathi "नाशिकमध्ये".
+    def marker_count(markers):
+        return sum(
+            bool(re.search(rf"(?<![\u0900-\u097F]){re.escape(marker)}(?![\u0900-\u097F])", lowered))
+            for marker in markers
+        )
+
+    marathi_score = marker_count(marathi_markers)
+    hindi_score = marker_count(hindi_markers)
 
     if hindi_score > marathi_score:
         return "hi"
@@ -292,6 +365,11 @@ def translate_query_to_english(
     if not query or source_lang == "en":
         return query
 
+    # Recognize help before model translation; translation cannot redefine intent.
+    from src.system_intent import is_system_intent
+    if is_system_intent(query):
+        return "what can you do"
+
     # 1. Convert Devanagari digits to ASCII digits first (e.g. १२ -> 12)
     normalized_query = convert_devanagari_digits(query)
 
@@ -304,6 +382,12 @@ def translate_query_to_english(
             translated_text = replaced
             has_domain_match = True
 
+    # Mixed-script questions already containing canonical domain terms need no
+    # model translation. Preserve the original question for deterministic routing.
+    from src.query_router import NEUTRAL_VOCAB
+    if any(re.search(rf"\b{re.escape(term)}\b", translated_text.lower()) for term in NEUTRAL_VOCAB):
+        has_domain_match = True
+
     # 3. Optional LLM refinement if available and no deterministic domain entities were matched
     devanagari_remains = bool(re.findall(r"[\u0900-\u097F]", translated_text))
     if not has_domain_match and devanagari_remains and llm and hasattr(llm, "is_available") and llm.is_available():
@@ -314,7 +398,9 @@ def translate_query_to_english(
                 f"Keep Ward numbers, dates, and metric names exact. Respond ONLY with the translated English text.\n\n"
                 f"Question: \"{query}\"\nEnglish:"
             )
-            res = llm.generate(prompt)
+            from src.request_timing import span as timing_span
+            with timing_span("translation_generation"):
+                res = llm.generate(prompt)
             if res.get("success") and res.get("response"):
                 llm_translated = res["response"].strip().strip('"')
                 if llm_translated:
@@ -324,6 +410,33 @@ def translate_query_to_english(
             pass
 
     return translated_text
+
+
+# Hindi/Marathi grammatical words left over after domain translation. They carry no
+# topic, but in the English-only embedding and BM25 they pulled mixed-script queries
+# toward the one Devanagari page in the corpus. Used for retrieval text only; routing
+# and the fallback gates still see the full translated question.
+_DEVANAGARI_FUNCTION_WORDS = (
+    "क्या", "है", "हैं", "था", "थे", "थी", "कैसे", "कैसी", "कैसा", "के", "की", "का", "को",
+    "में", "से", "पर", "और", "या", "कौन", "कौनसा", "कौनसी", "किस", "कितने", "कितनी",
+    "होता", "होती", "होते", "जाता", "जाती", "करें", "करना", "लिए", "बताएं", "बताइए",
+    "काय", "आहे", "आहेत", "कोणती", "कोणते", "कोणता", "कसे", "कशी", "कसा", "मध्ये",
+    "होता", "होती", "सांगा", "बद्दल", "साठी", "आणि", "किंवा", "करते", "करतात",
+)
+_FUNCTION_WORD_PATTERN = re.compile(
+    f"(?<![{_DEVANAGARI_WORD}])(?:{'|'.join(map(re.escape, sorted(set(_DEVANAGARI_FUNCTION_WORDS), key=len, reverse=True)))})"
+    f"(?![{_DEVANAGARI_WORD}])"
+)
+
+
+def retrieval_query(text: str) -> str:
+    """Drop Devanagari function words from a translated question for search only."""
+    if not isinstance(text, str) or not text:
+        return text
+    if not _FUNCTION_WORD_PATTERN.search(text):
+        return text
+    stripped = re.sub(r"\s+", " ", _FUNCTION_WORD_PATTERN.sub(" ", text)).strip(" ?।")
+    return stripped or text
 
 
 def get_refusal_answer(lang: str = "en") -> str:

@@ -1,8 +1,8 @@
 /**
- * Mosquito RAG Nashik — Modern Conversational Chatbot UI & Multi-Role Shell
+ * ARSHA — Conversational vector-control assistant and multi-role shell
  *
  * Supports:
- *   - Modern ChatGPT-Style Conversational UX with Persistent History (localStorage)
+ *   - Modern conversational UX with public-only persistent history
  *   - Grounded RAG / Structured / Hybrid Query Pipeline (/ask)
  *   - Robust Image Attachment Preview & Validation (JPEG, PNG, WebP)
  *   - Camera Capture Integration (WebRTC live video + fallback)
@@ -17,9 +17,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const sidebarToggleBtn = document.getElementById("sidebarToggleBtn");
   const sidebarCloseBtn = document.getElementById("sidebarCloseBtn");
   const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+  const sidebarRoleBtn = document.getElementById("sidebarRoleBtn");
+  const sidebarRoleLabel = document.getElementById("sidebarRoleLabel");
   const newChatBtn = document.getElementById("newChatBtn");
   const conversationList = document.getElementById("conversationList");
   const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+
+  // DOM Elements — Sovereignty Proof Panel
+  const sovereigntyPanel = document.getElementById("sovereigntyPanel");
+  const sovereigntyToggleBtn = document.getElementById("sovereigntyToggleBtn");
+  const sovereigntyCloseBtn = document.getElementById("sovereigntyCloseBtn");
+  const sovereigntyBackdrop = document.getElementById("sovereigntyBackdrop");
 
   // DOM Elements — Roles
   const currentRoleBadge = document.getElementById("currentRoleBadge");
@@ -38,6 +46,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const askForm = document.getElementById("askForm");
   const questionInput = document.getElementById("questionInput");
   const sendBtn = document.getElementById("sendBtn");
+  const reportWorkflow = document.getElementById("reportWorkflow");
+  const reportSubmitBtn = document.getElementById("reportSubmitBtn");
+  const cancelReportBtn = document.getElementById("cancelReportBtn");
   const clearBtn = document.getElementById("clearBtn");
   const infoBtn = document.getElementById("infoBtn");
   const headerInfoBtn = document.getElementById("headerInfoBtn");
@@ -92,6 +103,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let speechRecognizer = null;
   let voiceBaseText = "";
   let lastFocusedElement = null;
+  let lastDrawerFocus = null;
   let activeCameraStream = null;
   let stagedCameraBlob = null;
 
@@ -103,6 +115,32 @@ document.addEventListener("DOMContentLoaded", () => {
   let conversations = [];
   let activeConversationId = null;
   let currentRole = localStorage.getItem(ROLE_STORAGE_KEY) || "citizen";
+
+  // An earlier build persisted the staff token in localStorage; never leave it there.
+  localStorage.removeItem(STAFF_TOKEN_KEY);
+  // The token lives only for the browser session, the remembered role does not.
+  // A staff role with no token would show a staff badge for what the server
+  // treats as an anonymous citizen, so fall back to the truthful mode.
+  if (currentRole !== "citizen" && !sessionStorage.getItem(STAFF_TOKEN_KEY)) {
+    currentRole = "citizen";
+    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+  }
+
+  function getStaffToken() {
+    return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
+  }
+
+  function buildAskHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    const staffToken = getStaffToken();
+    if (currentRole !== "citizen") {
+      if (!staffToken) {
+        throw new Error("Staff token is required for staff chat requests.");
+      }
+      headers.Authorization = `Bearer ${staffToken}`;
+    }
+    return headers;
+  }
 
   // ── Screen Reader Announcement Helper ──
   function announceToScreenReader(message) {
@@ -135,11 +173,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
 
       if (response.ok && data.status === "ready") {
-        updateStatus("ready", "System Online & Ready");
+        updateStatus("ready", "Ready");
       } else if (data.retrieval && data.retrieval.connected) {
-        updateStatus("loading", "Retrieval Ready (Ollama Limited)");
+        updateStatus("loading", "Limited service");
       } else {
-        updateStatus("offline", "Service Degradation");
+        updateStatus("offline", "Service unavailable");
       }
 
       // Update Modal Metrics
@@ -157,7 +195,7 @@ document.addEventListener("DOMContentLoaded", () => {
         mApiVersion.textContent = data.version;
       }
     } catch (err) {
-      updateStatus("offline", "Backend Offline");
+      updateStatus("offline", "Offline");
       if (mVectorDB) mVectorDB.textContent = "Unreachable";
       if (mLLMEngine) mLLMEngine.textContent = "Unreachable";
     }
@@ -175,24 +213,86 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ── 2. Sidebar & Navigation Toggle ──
   function openSidebar() {
+    closeSovereigntyPanel(false);
+    lastDrawerFocus = document.activeElement;
     if (sidebar) sidebar.classList.add("open");
+    if (sidebar) sidebar.setAttribute("aria-hidden", "false");
+    if (sidebarToggleBtn) sidebarToggleBtn.setAttribute("aria-expanded", "true");
     if (sidebarBackdrop) sidebarBackdrop.classList.remove("hidden");
+    if (sidebarCloseBtn) sidebarCloseBtn.focus();
   }
 
-  function closeSidebar() {
+  function closeSidebar(restoreFocus = true) {
     if (sidebar) sidebar.classList.remove("open");
+    if (sidebar) sidebar.setAttribute("aria-hidden", "true");
+    if (sidebarToggleBtn) sidebarToggleBtn.setAttribute("aria-expanded", "false");
     if (sidebarBackdrop) sidebarBackdrop.classList.add("hidden");
+    if (restoreFocus && lastDrawerFocus && typeof lastDrawerFocus.focus === "function") {
+      lastDrawerFocus.focus();
+    }
   }
 
   if (sidebarToggleBtn) sidebarToggleBtn.addEventListener("click", openSidebar);
   if (sidebarCloseBtn) sidebarCloseBtn.addEventListener("click", closeSidebar);
   if (sidebarBackdrop) sidebarBackdrop.addEventListener("click", closeSidebar);
 
+  // ── 2b. Sovereignty Panel Toggle ──
+  function openSovereigntyPanel() {
+    closeSidebar(false);
+    lastDrawerFocus = document.activeElement;
+    if (sovereigntyPanel) sovereigntyPanel.classList.add("open");
+    if (sovereigntyPanel) sovereigntyPanel.setAttribute("aria-hidden", "false");
+    if (sovereigntyToggleBtn) sovereigntyToggleBtn.setAttribute("aria-expanded", "true");
+    if (sovereigntyBackdrop) sovereigntyBackdrop.classList.remove("hidden");
+    if (sovereigntyCloseBtn) sovereigntyCloseBtn.focus();
+  }
+
+  function closeSovereigntyPanel(restoreFocus = true) {
+    if (sovereigntyPanel) sovereigntyPanel.classList.remove("open");
+    if (sovereigntyPanel) sovereigntyPanel.setAttribute("aria-hidden", "true");
+    if (sovereigntyToggleBtn) sovereigntyToggleBtn.setAttribute("aria-expanded", "false");
+    if (sovereigntyBackdrop) sovereigntyBackdrop.classList.add("hidden");
+    if (restoreFocus && lastDrawerFocus && typeof lastDrawerFocus.focus === "function") {
+      lastDrawerFocus.focus();
+    }
+  }
+
+  if (sovereigntyToggleBtn) sovereigntyToggleBtn.addEventListener("click", openSovereigntyPanel);
+  if (sovereigntyCloseBtn) sovereigntyCloseBtn.addEventListener("click", closeSovereigntyPanel);
+  if (sovereigntyBackdrop) sovereigntyBackdrop.addEventListener("click", closeSovereigntyPanel);
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    if (cameraModal && !cameraModal.classList.contains("hidden")) {
+      event.preventDefault();
+      closeCameraModal();
+    } else if (roleModal && !roleModal.classList.contains("hidden")) {
+      event.preventDefault();
+      closeRoleModal();
+    } else if (sovereigntyPanel && sovereigntyPanel.classList.contains("open")) {
+      event.preventDefault();
+      closeSovereigntyPanel();
+    } else if (sidebar && sidebar.classList.contains("open")) {
+      event.preventDefault();
+      closeSidebar();
+    }
+  });
+
   // ── 3. Role-Based Navigation & Management ──
   function updateRoleUI() {
     if (currentRoleBadge) {
       currentRoleBadge.className = `role-badge ${currentRole}`;
       currentRoleBadge.textContent = currentRole === "field_worker"
+        ? "Staff: Field Worker"
+        : currentRole === "administrator"
+        ? "Staff: Administrator"
+        : "Citizen (public access)";
+      currentRoleBadge.title = currentRole === "citizen"
+        ? "No staff token: public questions and report submission only."
+        : "Server-verified staff token for this browser session only.";
+    }
+    if (sidebarRoleLabel) {
+      sidebarRoleLabel.textContent = currentRole === "field_worker"
         ? "Field Worker"
         : currentRole === "administrator"
         ? "Administrator"
@@ -202,37 +302,36 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!roleNavList) return;
     roleNavList.innerHTML = "";
 
-    const savedToken = sessionStorage.getItem(STAFF_TOKEN_KEY) || localStorage.getItem(STAFF_TOKEN_KEY) || "";
-    const dashboardHref = savedToken ? `/dashboard?token=${encodeURIComponent(savedToken)}` : "/dashboard";
+    const dashboardHref = "/dashboard";
 
     let navItems = [];
     if (currentRole === "citizen") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📸 Report Breeding Site", action: () => { focusReportInput(); closeSidebar(); } },
-        { label: "🗺️ Demo GIS Map", href: "/static/map.html" },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "Report a breeding site", action: () => { focusReportInput(); closeSidebar(); } },
+        { label: "Demo GIS map", href: "/static/map.html" },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     } else if (currentRole === "field_worker") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📋 Assigned Reports", href: dashboardHref + "#reports" },
-        { label: "🔍 Verify Reports", href: dashboardHref + "#reports" },
-        { label: "📍 Hotspot Candidates", href: dashboardHref + "#candidates" },
-        { label: "🗺️ Operational GIS Map", href: dashboardHref + "#gis" },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "Assigned reports", href: dashboardHref + "#reports" },
+        { label: "Verify reports", href: dashboardHref + "#reports" },
+        { label: "Hotspot candidates", href: dashboardHref + "#candidates" },
+        { label: "Operational GIS map", href: dashboardHref + "#gis" },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     } else if (currentRole === "administrator") {
       navItems = [
-        { label: "💬 Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
-        { label: "➕ New Chat", action: () => { startNewConversation(); closeSidebar(); } },
-        { label: "📋 All Citizen Reports", href: dashboardHref + "#reports" },
-        { label: "🛡️ Approvals & Decisions", href: dashboardHref + "#candidates" },
-        { label: "🗺️ Operational GIS", href: dashboardHref + "#gis" },
-        { label: "🔑 Staff Token Admin", href: dashboardHref },
-        { label: "ℹ️ System Info", action: () => { openInfoModal(); closeSidebar(); } },
+        { label: "Chat", action: () => { selectConversation(activeConversationId); closeSidebar(); } },
+        { label: "New conversation", action: () => { startNewConversation(); closeSidebar(); } },
+        { label: "All citizen reports", href: dashboardHref + "#reports" },
+        { label: "Approvals and decisions", href: dashboardHref + "#candidates" },
+        { label: "Operational GIS", href: dashboardHref + "#gis" },
+        { label: "Staff access", href: dashboardHref },
+        { label: "About ARSHA", action: () => { openInfoModal(); closeSidebar(false); } },
       ];
     }
 
@@ -258,12 +357,23 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function focusReportInput() {
-    if (questionInput) {
-      questionInput.value = "Report: ";
-      questionInput.dispatchEvent(new Event("input"));
-      questionInput.focus();
-    }
+    if (isRequestPending) return;
+    reportWorkflow.classList.remove("hidden");
+    questionInput.focus();
   }
+
+  function closeReportWorkflow() {
+    reportWorkflow.classList.add("hidden");
+  }
+
+  cancelReportBtn.addEventListener("click", () => {
+    closeReportWorkflow();
+    clearAttachedPhoto();
+    clearAttachedGps();
+    questionInput.value = "";
+    questionInput.dispatchEvent(new Event("input"));
+    questionInput.focus();
+  });
 
   function openRoleModal() {
     lastFocusedElement = document.activeElement;
@@ -271,7 +381,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const radio = roleModal.querySelector(`input[name="userRoleChoice"][value="${currentRole}"]`);
       if (radio) radio.checked = true;
 
-      const token = sessionStorage.getItem(STAFF_TOKEN_KEY) || localStorage.getItem(STAFF_TOKEN_KEY) || "";
+      const token = getStaffToken();
       if (staffTokenInput) staffTokenInput.value = token;
 
       if (staffTokenSection) {
@@ -295,6 +405,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (roleSwitchBtn) roleSwitchBtn.addEventListener("click", openRoleModal);
+  if (sidebarRoleBtn) sidebarRoleBtn.addEventListener("click", () => {
+    closeSidebar(false);
+    openRoleModal();
+  });
   if (closeRoleModalBtn) closeRoleModalBtn.addEventListener("click", closeRoleModal);
 
   if (roleModal) {
@@ -317,20 +431,52 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (saveRoleBtn) {
-    saveRoleBtn.addEventListener("click", () => {
+    saveRoleBtn.addEventListener("click", async () => {
       const selected = roleModal.querySelector("input[name='userRoleChoice']:checked");
-      if (selected) {
-        currentRole = selected.value;
-        localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
-      }
-      if (staffTokenInput && currentRole !== "citizen") {
-        const tok = staffTokenInput.value.trim();
-        if (tok) {
-          sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
-          localStorage.setItem(STAFF_TOKEN_KEY, tok);
+      let nextRole = selected ? selected.value : currentRole;
+      const tok = staffTokenInput ? staffTokenInput.value.trim() : "";
+      const rejectToken = (message) => {
+        if (staffTokenInput) {
+          staffTokenInput.setCustomValidity(message);
+          staffTokenInput.reportValidity();
+          staffTokenInput.focus();
         }
+      };
+      if (nextRole !== "citizen" && !tok) {
+        rejectToken("Enter a staff token before selecting a staff role.");
+        return;
       }
+
+      if (nextRole !== "citizen") {
+        // The badge must reflect what the server granted, not the radio button.
+        let session = null;
+        try {
+          const resp = await fetch("/auth/session", {
+            headers: { "Authorization": `Bearer ${tok}` },
+            cache: "no-store",
+          });
+          session = resp.ok ? await resp.json() : null;
+        } catch (_error) {
+          session = null;
+        }
+        if (!session || !session.authenticated) {
+          rejectToken("The server rejected this staff token. You remain in citizen mode.");
+          return;
+        }
+        nextRole = session.role === "admin" ? "administrator" : "field_worker";
+      }
+
+      if (staffTokenInput) staffTokenInput.setCustomValidity("");
+      currentRole = nextRole;
+      localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+      if (currentRole === "citizen") {
+        sessionStorage.removeItem(STAFF_TOKEN_KEY);
+      } else {
+        sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
+      }
+      if (staffTokenInput) staffTokenInput.value = "";
       updateRoleUI();
+      resetConversationContextForRole();
       closeRoleModal();
       announceToScreenReader(`Role switched to ${currentRole}`);
     });
@@ -339,18 +485,96 @@ document.addEventListener("DOMContentLoaded", () => {
   updateRoleUI();
 
   // ── 4. Conversation History Management (localStorage) ──
+  function safeCitizenAssistantData(data) {
+    const sourceLabels = Array.isArray(data && data.sources)
+      ? data.sources.map((source) => {
+          if (typeof source === "string") return source.trim();
+          if (source && source.title) return String(source.title).trim();
+          if (source && source.source) return String(source.source).trim();
+          return "";
+        }).filter((source) => source && !source.includes("\\") && !source.includes("/") && !source.toLowerCase().includes("chunk"))
+      : [];
+    const metadata = data && data.metadata ? data.metadata : {};
+    return {
+      answer: data && typeof data.answer === "string" ? data.answer : "",
+      sources: Array.from(new Set(sourceLabels)).slice(0, 5),
+      metadata: {
+        route: metadata.route || null,
+        data_provenance: metadata.data_provenance || null,
+      },
+    };
+  }
+
+  function safeCitizenConversation(conv) {
+    const messages = Array.isArray(conv.messages) ? conv.messages.map((message) => {
+      if (message.role === "user") {
+        return {
+          role: "user",
+          text: typeof message.text === "string" ? message.text : "",
+          media: {
+            photoDataUrl: null,
+            photoName: message.media && message.media.photoName ? String(message.media.photoName) : null,
+            hasGps: Boolean(message.media && message.media.hasGps),
+            gpsCoords: null,
+          },
+          timestamp: message.timestamp,
+        };
+      }
+      if (message.role === "assistant") {
+        return { role: "assistant", data: safeCitizenAssistantData(message.data), timestamp: message.timestamp };
+      }
+      if (message.role === "report") {
+        const report = message.report || {};
+        return {
+          role: "report",
+          report: {
+            report_id: report.report_id || null,
+            created_at: report.created_at || null,
+            ai_visual_assessment: report.ai_visual_assessment || null,
+            ai_risk_score: report.ai_risk_score || null,
+            status: report.status || null,
+            language: report.language || null,
+          },
+          timestamp: message.timestamp,
+        };
+      }
+      return null;
+    }).filter(Boolean) : [];
+    return {
+      id: conv.id,
+      title: conv.title || "New Conversation",
+      createdAt: conv.createdAt,
+      access_mode: "citizen",
+      messages,
+    };
+  }
+
   function loadConversationsFromStorage() {
+    if (currentRole !== "citizen") {
+      conversations = [];
+      return;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      conversations = raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      conversations = Array.isArray(parsed)
+        ? parsed.filter((conv) => conv && conv.access_mode === "citizen").map(safeCitizenConversation)
+        : [];
+      // Purge legacy/unlabelled or over-broad records instead of assuming they are public-safe.
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
     } catch (e) {
       conversations = [];
+      localStorage.removeItem(STORAGE_KEY);
     }
   }
 
   function saveConversationsToStorage() {
+    if (currentRole !== "citizen") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      const publicConversations = conversations
+        .filter((conv) => conv && conv.access_mode === "citizen")
+        .map(safeCitizenConversation);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(publicConversations));
     } catch (e) {
       console.warn("Failed to save conversations to storage:", e);
     }
@@ -402,6 +626,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function selectConversation(id) {
+    closeReportWorkflow();
     const conv = conversations.find((c) => c.id === id);
     if (!conv) return;
 
@@ -414,6 +639,7 @@ document.addEventListener("DOMContentLoaded", () => {
         welcomeBanner.style.display = "block";
         chatStream.appendChild(welcomeBanner);
       }
+      chatStream.scrollTop = 0;
     } else {
       if (welcomeBanner) welcomeBanner.style.display = "none";
       conv.messages.forEach((msg) => {
@@ -425,15 +651,18 @@ document.addEventListener("DOMContentLoaded", () => {
           appendCitizenReportCardDOM(msg.report);
         }
       });
+      scrollToBottom();
     }
-    scrollToBottom();
   }
 
   function startNewConversation() {
+    closeReportWorkflow();
     const newConv = {
       id: "conv_" + Date.now(),
+      serverConversationId: null,
       title: "New Conversation",
       createdAt: new Date().toISOString(),
+      access_mode: currentRole === "citizen" ? "citizen" : "staff",
       messages: [],
     };
     conversations.unshift(newConv);
@@ -487,17 +716,61 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!conv) return;
 
     if (role === "user") {
-      conv.messages.push({ role: "user", text: payload.text, media: payload.media, timestamp: Date.now() });
+      const media = payload.media || {};
+      conv.messages.push({
+        role: "user",
+        text: payload.text,
+        media: {
+          photoDataUrl: null,
+          photoName: media.photoName || null,
+          hasGps: Boolean(media.hasGps),
+          gpsCoords: null,
+        },
+        timestamp: Date.now(),
+      });
       if (conv.title === "New Conversation" && payload.text) {
         conv.title = payload.text.slice(0, 32) + (payload.text.length > 32 ? "..." : "");
       }
     } else if (role === "assistant") {
-      conv.messages.push({ role: "assistant", data: payload.data, timestamp: Date.now() });
+      conv.messages.push({
+        role: "assistant",
+        data: currentRole === "citizen" ? safeCitizenAssistantData(payload.data) : payload.data,
+        timestamp: Date.now(),
+      });
     } else if (role === "report") {
       conv.messages.push({ role: "report", report: payload.report, timestamp: Date.now() });
     }
     saveConversationsToStorage();
     renderConversationList();
+  }
+
+  function resetConversationContextForRole() {
+    // A response authorized for the previous role must never append into the
+    // replacement conversation. Invalidate its request id before clearing or
+    // restoring any public chat state; the completion path then becomes inert.
+    activeRequestId++;
+    if (isRequestPending) {
+      finishRequest();
+    }
+    conversations = [];
+    activeConversationId = null;
+    chatStream.innerHTML = "";
+    loadConversationsFromStorage();
+    if (conversations.length > 0) {
+      activeConversationId = conversations[0].id;
+      renderConversationList();
+      selectConversation(activeConversationId);
+    } else {
+      startNewConversation();
+    }
+  }
+
+  function invalidateChatStaffSession() {
+    sessionStorage.removeItem(STAFF_TOKEN_KEY);
+    currentRole = "citizen";
+    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+    updateRoleUI();
+    resetConversationContextForRole();
   }
 
   // ── 5. Auto-Expanding Input & Character Counter ──
@@ -885,6 +1158,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const chip = e.target.closest(".chip-btn");
     if (chip) {
       if (isRequestPending) return;
+      if (chip.getAttribute("data-action") === "report") {
+        focusReportInput();
+        return;
+      }
       const query = chip.getAttribute("data-query");
       if (query) {
         questionInput.value = query;
@@ -894,31 +1171,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // ── 11. Intent-Aware Routing & Lifecycle Helpers ──
-  function isReportIntent(query, hasPhoto, hasGps) {
-    const trimmed = (query || "").trim();
-
-    // 1. No text at all: bare attachments indicate a citizen report
-    if (!trimmed) return (hasPhoto || hasGps);
-
-    // 2. Explicit reporting prefixes (English / Marathi / Hindi)
-    const reportPrefixRegex = /^(report|reporting|complaint|hotspot|तक्रार|शिकायत)\s*[:\-]/i;
-    if (reportPrefixRegex.test(trimmed)) return true;
-
-    // 3. Report / complaint / breeding site keywords in user text
-    const reportKeywordRegex = /\b(report\s+hotspot|report\s+breeding|stagnant\s+water|water\s+accumulation|larval\s+site|breeding\s+site|mosquito\s+swarms?|fogging\s+needed|spray\s+needed|open\s+drain|blocked\s+gutter|open\s+tank|discarded\s+tire|discarded\s+tyre|larvae\s+found)\b/i;
-    const reportRegionalRegex = /(तक्रार|पाणी\s*साचले|डासांची\s*पैदास|अळ्या|गटार\s*तुंबले|कचरा|फवारणी\s*करा|शिकायत|जलजमाव|मच्छर\s*पैदा|गंदगी)/i;
-
-    if (reportKeywordRegex.test(trimmed) || reportRegionalRegex.test(trimmed)) {
-      return true;
-    }
-
-    return false;
-  }
-
+  // ── 11. Explicit Workflow & Lifecycle Helpers ──
   function startRequest() {
     isRequestPending = true;
     if (sendBtn) sendBtn.disabled = true;
+    reportSubmitBtn.disabled = true;
+    cancelReportBtn.disabled = true;
     if (questionInput) questionInput.disabled = true;
     if (voiceBtn) voiceBtn.disabled = true;
     if (photoBtn) photoBtn.disabled = true;
@@ -933,6 +1191,8 @@ document.addEventListener("DOMContentLoaded", () => {
     isRequestPending = false;
     activeAbortController = null;
     if (sendBtn) sendBtn.disabled = false;
+    reportSubmitBtn.disabled = false;
+    cancelReportBtn.disabled = false;
     if (questionInput) {
       questionInput.disabled = false;
       questionInput.focus();
@@ -947,7 +1207,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ── 12. Form Submission & Shared Request Lifecycle ──
-  askForm.addEventListener("submit", async (e) => {
+  // Chat Send/Enter always asks. Only the dedicated report button can mutate.
+  askForm.addEventListener("submit", (e) => submitMessage(e, false));
+  reportSubmitBtn.addEventListener("click", (e) => submitMessage(e, true));
+
+  async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
     const hasPhoto = !!attachedPhotoFile;
@@ -955,6 +1219,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!query && !hasPhoto && !hasGps) return;
     if (isRequestPending) return;
+
+    const shouldRouteToReports = explicitReport === true;
+    if (!shouldRouteToReports && !query) {
+      announceToScreenReader("Type a chat question, or use Submit citizen report to send attachments.");
+      questionInput.focus();
+      return;
+    }
+    if (!shouldRouteToReports && currentRole !== "citizen" && !getStaffToken()) {
+      openRoleModal();
+      if (staffTokenInput) {
+        staffTokenInput.setCustomValidity("Enter a staff token before sending a staff chat request.");
+        staffTokenInput.reportValidity();
+        staffTokenInput.focus();
+      }
+      announceToScreenReader("A staff token is required before sending a staff chat request.");
+      return;
+    }
 
     if (isRecordingVoice) {
       stopVoiceRecording();
@@ -965,6 +1246,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     activeAbortController = new AbortController();
     const currentRequestId = ++activeRequestId;
+    const submittedConversationId = activeConversationId;
     const signal = activeAbortController.signal;
 
     startRequest();
@@ -972,8 +1254,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (welcomeBanner) {
       welcomeBanner.style.display = "none";
     }
-
-    const shouldRouteToReports = isReportIntent(query, hasPhoto, hasGps);
 
     const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
     const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
@@ -1000,16 +1280,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const loadingId = appendLoadingIndicator(loadingFlow);
 
+    const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
     const timeoutId = setTimeout(() => {
       if (activeAbortController) {
         activeAbortController.abort();
       }
-    }, 35000);
+    }, requestTimeoutMs);
 
     try {
       if (shouldRouteToReports) {
         const formData = new FormData();
         if (query) formData.append("user_query", query);
+        formData.append("language", langSelect ? langSelect.value : "auto");
         if (hasPhoto) formData.append("photo", attachedPhotoFile);
         if (hasGps) {
           formData.append("latitude", attachedGpsLocation.latitude);
@@ -1040,30 +1322,39 @@ document.addEventListener("DOMContentLoaded", () => {
         clearAttachedPhoto();
         clearAttachedGps();
       } else {
+        const activeConversation = conversations.find((conv) => conv.id === submittedConversationId);
         const response = await fetch("/ask", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: buildAskHeaders(),
           body: JSON.stringify({
             question: query,
             language: langSelect ? langSelect.value : "auto",
+            ...(activeConversation && activeConversation.serverConversationId
+              ? { conversation_id: activeConversation.serverConversationId } : {}),
           }),
           signal: signal,
         });
 
         clearTimeout(timeoutId);
 
-        if (currentRequestId !== activeRequestId) return;
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
         removeLoadingIndicator(loadingId);
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
           const detailMsg = errorData.detail || `Server error (${response.status})`;
+          if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
+            invalidateChatStaffSession();
+          }
           appendAssistantError(detailMsg, query);
         } else {
           const data = await response.json();
+          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+          if (activeConversation && typeof data.conversation_id === "string") {
+            activeConversation.serverConversationId = data.conversation_id;
+          }
           appendAssistantMessageDOM(data);
           recordMessageInActiveConversation("assistant", { data: data });
         }
@@ -1076,16 +1367,17 @@ document.addEventListener("DOMContentLoaded", () => {
       if (currentRequestId !== activeRequestId) return;
       removeLoadingIndicator(loadingId);
       if (err.name === "AbortError") {
-        appendAssistantError("Request timed out after 35 seconds. Local LLM may be busy.", query);
+        appendAssistantError(`Request timed out after ${requestTimeoutMs / 1000} seconds. Local LLM may be busy.`, query);
       } else {
         appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
       }
     } finally {
       if (currentRequestId === activeRequestId) {
         finishRequest();
+        closeReportWorkflow();
       }
     }
-  });
+  }
 
   // ── 13. DOM Append Functions ──
   function appendUserMessageDOM(text, media = {}) {
@@ -1097,14 +1389,14 @@ document.addEventListener("DOMContentLoaded", () => {
       mediaHTML += `
         <div class="user-attached-media">
           <img class="user-photo-thumb" src="${escapeHtml(media.photoDataUrl)}" alt="Attached hotspot photo" />
-          ${media.photoName ? `<span class="user-media-label">📸 ${escapeHtml(media.photoName)}</span>` : ""}
+          ${media.photoName ? `<span class="user-media-label">Attached photo · ${escapeHtml(media.photoName)}</span>` : ""}
         </div>
       `;
     }
     if (media.hasGps && media.gpsCoords) {
       mediaHTML += `
         <div class="user-gps-pill">
-          📍 GPS: ${media.gpsCoords.latitude.toFixed(4)}°, ${media.gpsCoords.longitude.toFixed(4)}°
+          Location: ${media.gpsCoords.latitude.toFixed(4)}°, ${media.gpsCoords.longitude.toFixed(4)}°
         </div>
       `;
     }
@@ -1121,9 +1413,9 @@ document.addEventListener("DOMContentLoaded", () => {
     row.className = "msg-row assistant";
     row.id = id;
 
-    let loadingText = "Querying vector store & structured database...";
+    let loadingText = "Preparing an answer...";
     if (flowType === "vision") {
-      loadingText = "Analyzing photo with local vision AI & logging unverified report...";
+      loadingText = "Reviewing the photo and submitting an unverified report...";
     } else if (flowType === "report") {
       loadingText = "Submitting citizen report for vector control officer verification...";
     }
@@ -1176,7 +1468,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     bubble.innerHTML = `
       <div class="route-badge-row">
-        <span class="route-pill hybrid">📸 CITIZEN HOTSPOT REPORT</span>
+        <span class="route-pill hybrid">CITIZEN HOTSPOT REPORT</span>
         <span class="report-badge ${statusBadgeClass}">STATUS: ${escapeHtml(statusText)}</span>
       </div>
 
@@ -1199,7 +1491,7 @@ document.addEventListener("DOMContentLoaded", () => {
           ${gpsHTML}
         </div>
         <div class="report-disclaimer">
-          ⚠️ <strong>Public Health Invariant:</strong> This AI visual assessment is unverified citizen input. It is stored separately, is never counted as confirmed surveillance, and can only become official municipal record once a Nashik vector control officer verifies it. (This prototype holds no official NMC surveillance data — its ward figures are demo values.)
+          <strong>Important:</strong> This AI visual assessment is unverified citizen input. It is stored separately, is never counted as confirmed surveillance, and can only become official municipal record once a Nashik vector control officer verifies it. (This prototype holds no official NMC surveillance data — its ward figures are demo values.)
         </div>
       </div>
     `;
@@ -1220,7 +1512,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (infoModal) {
       infoModal.classList.remove("hidden");
       if (closeModalBtn) closeModalBtn.focus();
-      announceToScreenReader("System Architecture and Capabilities dialog opened.");
+      announceToScreenReader("About ARSHA dialog opened.");
     }
   }
 
@@ -1445,10 +1737,35 @@ document.addEventListener("DOMContentLoaded", () => {
       ? `<div class="demo-note"><span class="route-pill structured">Demo data</span><span>${escapeHtml(note)}</span></div>`
       : "";
 
+    let evidenceHTML = "";
+    if (data && Array.isArray(data.sources) && data.sources.length > 0) {
+      const cleanList = data.sources
+        .map((s) => {
+          if (typeof s === "string") return s.trim();
+          if (s && s.title) return String(s.title).trim();
+          if (s && s.source) return String(s.source).trim();
+          return "";
+        })
+        .filter((s) => s.length > 0 && !s.includes("\\") && !s.includes("/") && !s.toLowerCase().includes("chunk"));
+
+      if (cleanList.length > 0) {
+        const uniqueItems = Array.from(new Set(cleanList)).slice(0, 5);
+        evidenceHTML = `
+          <details class="evidence-details">
+            <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+            <ul class="evidence-list">
+              ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
+            </ul>
+          </details>
+        `;
+      }
+    }
+
     row.innerHTML = `
       <div class="msg-bubble">
         ${demoHTML}
         <div class="formatted-answer">${formattedAnswer}</div>
+        ${evidenceHTML}
       </div>
     `;
 
@@ -1488,14 +1805,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Non-blocking, in-chat replacement for native browser dialogs (voice / photo / GPS warnings).
   function appendAssistantWarning(message) {
-    appendAssistantNotice("system", "⚠️ NOTICE", `<p>${escapeHtml(message)}</p>`);
+    appendAssistantNotice("system", "NOTICE", `<p>${escapeHtml(message)}</p>`);
     announceToScreenReader(message);
   }
 
   function appendAssistantError(errorMsg, originalQuery) {
     const bubble = appendAssistantNotice(
       "error",
-      "⚠️ ERROR",
+      "ERROR",
       `<p><strong>Unable to process query:</strong> ${escapeHtml(errorMsg)}</p>`,
       "#f87171"
     );
@@ -1504,7 +1821,7 @@ document.addEventListener("DOMContentLoaded", () => {
     retryBtn.className = "chip-btn";
     retryBtn.style.cssText = "margin-top: 10px; border-color: #f87171; color: #f87171;";
     retryBtn.dataset.query = originalQuery;
-    retryBtn.textContent = "🔄 Retry Query";
+    retryBtn.textContent = "Retry query";
     bubble.appendChild(retryBtn);
 
     scrollToBottom();

@@ -11,11 +11,13 @@ Environment Variables:
     OLLAMA_BASE_URL  — Ollama server URL (default local only when unset/blank:
                        http://localhost:11434). Set this to a reachable remote
                        Ollama endpoint in production (Render does not host Ollama).
-    OLLAMA_TIMEOUT   — Request timeout in seconds (default: 120)
+    OLLAMA_TIMEOUT   — Request timeout in seconds (default: 50)
+    OLLAMA_NUM_CTX   — Context window sent with every request (default: 8192)
 """
 
 import os
 import time
+from dataclasses import dataclass
 from typing import Dict, Any, Optional
 
 import requests
@@ -42,7 +44,42 @@ def _resolve_ollama_base_url() -> str:
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 OLLAMA_BASE_URL = _resolve_ollama_base_url()
-OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))
+OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "50"))
+
+
+@dataclass(frozen=True)
+class TextModelProfile:
+    """Runtime text-model settings; business routes depend only on generate()."""
+
+    provider: str
+    model: str
+    base_url: str
+    timeout: float
+    keep_alive: str
+    max_output_tokens: int
+    context_tokens: int
+    temperature: float
+    ask_deadline_seconds: float
+
+    @classmethod
+    def from_env(cls) -> "TextModelProfile":
+        provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+        if provider != "ollama":
+            raise ValueError(f"Unsupported text LLM provider: {provider}")
+        return cls(
+            provider=provider,
+            model=os.getenv("OLLAMA_MODEL", OLLAMA_MODEL).strip() or OLLAMA_MODEL,
+            base_url=_resolve_ollama_base_url(),
+            timeout=float(os.getenv("OLLAMA_TIMEOUT", str(OLLAMA_TIMEOUT))),
+            keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "60m").strip() or "60m",
+            # Logged answers peak at ~384 tokens; the cap only stops runaway generations.
+            max_output_tokens=int(os.getenv("OLLAMA_MAX_OUTPUT_TOKENS", "512")),
+            # Sent explicitly: Ollama's 4096 default silently drops the start of the
+            # prompt (the grounding rules) and RAG prompts already reach ~3,700 tokens.
+            context_tokens=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
+            temperature=float(os.getenv("OLLAMA_TEMPERATURE", "0.1")),
+            ask_deadline_seconds=float(os.getenv("ASK_INFERENCE_BUDGET_SECONDS", "55")),
+        )
 
 
 class OllamaLLM:
@@ -54,10 +91,12 @@ class OllamaLLM:
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
     ):
-        self.model = model or OLLAMA_MODEL
-        resolved = (base_url if base_url is not None else OLLAMA_BASE_URL) or ""
+        profile = TextModelProfile.from_env()
+        self.profile = profile
+        self.model = model or profile.model
+        resolved = (base_url if base_url is not None else profile.base_url) or ""
         self.base_url = resolved.strip().rstrip("/")
-        self.timeout = timeout or OLLAMA_TIMEOUT
+        self.timeout = timeout if timeout is not None else profile.timeout
         self.generate_url = f"{self.base_url}/api/generate" if self.base_url else ""
 
     def is_available(self) -> bool:
@@ -72,18 +111,29 @@ class OllamaLLM:
             if resp.status_code != 200:
                 return False
             models = resp.json().get("models", [])
-            model_names = [m.get("name", "") for m in models]
-            # Check if our model (or a prefix match) is available
-            return any(
-                self.model in name or name.startswith(self.model.split(":")[0])
-                for name in model_names
-            )
+            # Exact tag match only: llama3.2:1b must not satisfy llama3.2:3b.
+            # Ollama treats an untagged name as ":latest".
+            def canonical(name: str) -> str:
+                name = name.strip()
+                return name if ":" in name else f"{name}:latest"
+
+            wanted = canonical(self.model)
+            return any(canonical(m.get("name", "")) == wanted for m in models)
         except requests.ConnectionError:
             return False
         except Exception:
             return False
 
     def generate(self, prompt: str) -> Dict[str, Any]:
+        from src.request_timing import current
+
+        result = self._generate(prompt)
+        trace = current()
+        if trace is not None:
+            trace.generation(result)
+        return result
+
+    def _generate(self, prompt: str) -> Dict[str, Any]:
         """
         Send a prompt to Ollama and return the response.
 
@@ -107,6 +157,10 @@ class OllamaLLM:
             "error": None,
             "prompt_tokens": None,
             "completion_tokens": None,
+            "load_duration_ms": None,
+            "prompt_eval_duration_ms": None,
+            "eval_duration_ms": None,
+            "tokens_per_second": None,
         }
 
         payload = {
@@ -114,11 +168,13 @@ class OllamaLLM:
             "prompt": prompt,
             "stream": False,
             "options": {
-                "temperature": 0.1,       # Low temperature for factual grounding
+                "temperature": self.profile.temperature,
                 "top_p": 0.9,
-                "num_predict": 1024,       # Max tokens to generate
+                "num_predict": self.profile.max_output_tokens,
+                "num_ctx": self.profile.context_tokens,
                 "repeat_penalty": 1.1,
             },
+            "keep_alive": self.profile.keep_alive,
         }
 
         if not self.base_url or not self.generate_url:
@@ -128,20 +184,30 @@ class OllamaLLM:
             )
             return result
 
+        effective_timeout = self.timeout
+        from src.request_timing import current as current_timing
+        trace = current_timing()
+        if trace is not None:
+            remaining = self.profile.ask_deadline_seconds - (time.perf_counter() - trace.started)
+            if remaining <= 0:
+                result["error"] = "Request inference time budget exhausted."
+                return result
+            effective_timeout = min(effective_timeout, remaining)
+
+        start_time = time.perf_counter()
         try:
-            start_time = time.time()
             resp = requests.post(
                 self.generate_url,
                 json=payload,
-                timeout=self.timeout,
+                timeout=effective_timeout,
             )
-            latency_ms = (time.time() - start_time) * 1000
+            latency_ms = (time.perf_counter() - start_time) * 1000
 
             result["latency_ms"] = latency_ms
 
             if resp.status_code != 200:
                 result["error"] = (
-                    f"Ollama returned HTTP {resp.status_code}: {resp.text[:500]}"
+                    f"Ollama returned HTTP {resp.status_code}"
                 )
                 return result
 
@@ -149,19 +215,29 @@ class OllamaLLM:
             result["response"] = data.get("response", "").strip()
             result["prompt_tokens"] = data.get("prompt_eval_count")
             result["completion_tokens"] = data.get("eval_count")
+            for key in ("load_duration", "prompt_eval_duration", "eval_duration"):
+                value = data.get(key)
+                result[key + "_ms"] = round(value / 1_000_000, 2) if isinstance(value, (int, float)) else None
+            if result["completion_tokens"] and data.get("eval_duration"):
+                result["tokens_per_second"] = round(
+                    result["completion_tokens"] * 1_000_000_000 / data["eval_duration"], 2
+                )
             result["success"] = True
 
         except requests.ConnectionError:
             result["error"] = (
-                f"Cannot connect to Ollama at {self.base_url}. "
+                "Cannot connect to Ollama. "
                 "Set OLLAMA_BASE_URL to a reachable Ollama service."
             )
         except requests.Timeout:
             result["error"] = (
-                f"Ollama request timed out after {self.timeout}s. "
+                f"Ollama request timed out after {effective_timeout:.1f}s. "
                 "The model may be loading or the prompt may be too long."
             )
         except Exception as e:
-            result["error"] = f"Unexpected error during generation: {str(e)}"
+            result["error"] = f"Unexpected error during generation ({type(e).__name__})"
+        finally:
+            if not result["latency_ms"]:
+                result["latency_ms"] = (time.perf_counter() - start_time) * 1000
 
         return result

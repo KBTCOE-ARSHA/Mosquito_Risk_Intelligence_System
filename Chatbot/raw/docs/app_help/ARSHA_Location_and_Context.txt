@@ -1,0 +1,8 @@
+# Location-aware chat
+For a nearby-risk question, a compatible client may include latitude, longitude and an optional bounded radius in the /ask request. Without structured location, ARSHA asks for location or a named ward/zone; it does not infer GPS from IP, account details or free text. The current demo hotspot records have no usable coordinates, so current nearby hotspot ranking is unavailable. ARSHA does not relabel synthetic demo records as current official NMC proximity data.
+
+## Chat context and report location
+The server keeps a small, expiring, identity-bound conversation hint to resolve limited follow-up questions. It does not store precise chat GPS, report records, answers or document chunks in that conversation store. A proximity follow-up requires location again and rechecks current identity and provider authorization. Browser display history is separate from server conversation hints. A citizen report is different: if coordinates are submitted with the report form, rounded coordinates are intentionally persisted with that report for the review workflow. Chat timing traces contain request metadata, not chat location coordinates.
+
+## Access and limitations
+An invalid or expired staff credential is not treated as a citizen grant. Access can be denied when the current role, permission or assigned zone does not permit a protected resource. A request's role, scope, language, location or conversation identifier cannot change server authorization. The current application has no authoritative NMC boundary or published coordinate-bearing official hotspot feed, so it cannot provide live official nearby hotspot claims.

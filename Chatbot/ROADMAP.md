@@ -4,11 +4,15 @@
 - Phase 2: Local LLM Grounding & Audit [COMPLETED]
 - Phase 3: Rule-based Query Routing & Structured SQL Path [COMPLETED]
 - Phase 3.4: Evaluation & Observability Framework [COMPLETED]
-- Phase 4: Field UI & FastAPI Wrapper [IN PROGRESS]
+- Phase 4: Field UI & FastAPI Wrapper [COMPLETED]
 - Phase 5: On-Device Model Fine-Tuning [FUTURE REVISIT]
 - Phase 5.1: Demo GIS View — synthetic schematic geometry [COMPLETED]
 - Phase 5.2: Provenance & Answer Integrity [COMPLETED]
 - Phase 5.5: Authoritative NMC GIS Proof of Concept [BLOCKED — external]
+- Phase 7: Citizen reports, human review, hotspot candidates, operational hotspots and GIS [COMPLETED]
+- Prototype stabilization (TASKS.md §16, items 1–12) [see TASKS.md for status]
+
+`TASKS.md` is the authoritative task ledger; this file is a phase summary only.
 
 Phase 5.1 ships schematic demo tiles only. It is **not** NMC ward geometry and does not
 advance Phase 5.5 (see `dataset/gis/README.md`).

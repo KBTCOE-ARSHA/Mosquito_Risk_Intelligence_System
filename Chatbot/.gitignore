@@ -33,5 +33,15 @@ data/structured/
 .idea/
 .DS_Store
 
+# Browser test dependencies and artifacts
+node_modules/
+test-results/
+playwright-report/
+
 # Generated evaluation run output
 eval/reports/
+.pytest_tmp/
+
+# Local verification dependencies and machine-specific test config
+.test-deps/
+playwright.regression.config.js

@@ -1,4 +1,4 @@
-"""Post-fix end-to-end smoke tests for the Mosquito RAG Nashik UI."""
+"""Post-fix end-to-end smoke tests for the ARSHA UI."""
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -7,34 +7,19 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-mock_main = MagicMock()
+from fastapi.testclient import TestClient
+from src.api import app
+import src.api as api_mod
+
+# Provide a temporary dummy pipeline so that smoke checks don't spin up heavy models
+_orig_pipeline = api_mod._pipeline
 mock_pipeline = MagicMock()
 mock_pipeline.answer.return_value = {
     "answer": "Test answer",
     "sources": [],
     "metadata": {"route": "rag", "model": "test"},
 }
-mock_main.RAGPipeline.return_value = mock_pipeline
-sys.modules["src.main"] = mock_main
-
-for mod in [
-    "src.llm", "src.vectorstore",
-    "langchain", "langchain_community", "chromadb", "pinecone",
-    "sentence_transformers", "rank_bm25",
-]:
-    sys.modules.setdefault(mod, MagicMock())
-
-# Stub only a mock this module installed itself. Another test module may already
-# have imported the real src.vectorstore, and mutating that module would leak a
-# fake Pinecone key into every later test in the session.
-_vectorstore = sys.modules["src.vectorstore"]
-if isinstance(_vectorstore, MagicMock):
-    _vectorstore.PINECONE_API_KEY = "fake"
-    _vectorstore.PINECONE_INDEX_NAME = "fake-index"
-    _vectorstore.get_vectorstore = MagicMock()
-
-from fastapi.testclient import TestClient
-from src.api import app  # noqa: E402
+api_mod._pipeline = mock_pipeline
 
 client = TestClient(app, raise_server_exceptions=False)
 passed = 0
@@ -61,6 +46,8 @@ check("askForm present", "askForm" in body)
 check("questionInput present", "questionInput" in body)
 check("statusIndicator present", "statusIndicator" in body)
 check("welcomeBanner present", "welcomeBanner" in body)
+check("ARSHA is the primary UI brand", "ARSHA" in body)
+check("obsolete Mosquito RAG UI brand is absent", "Mosquito RAG" not in body)
 check("infoModal present", "infoModal" in body)
 check("chip-btn sample queries present", "chip-btn" in body)
 check("langSelect present in UI HTML", "langSelect" in body)
@@ -88,7 +75,7 @@ check("dashboard has reports section", "reportsSection" in r.text)
 check("dashboard has candidates section", "candidatesSection" in r.text)
 check("dashboard has GIS section", "gisSection" in r.text)
 check("dashboard has operational map SVG", "operationalMapSvg" in r.text)
-check("dashboard has operational GIS disclaimer", "INTERNAL OPERATIONAL DATA — NOT OFFICIAL NMC SURVEILLANCE" in r.text)
+check("dashboard has authoritative operational GIS boundary", "This staff map displays only explicitly promoted records" in r.text)
 check("dashboard has candidate operational disclaimer", "Hotspot candidates are internal operational triage objects" in r.text)
 check("dashboard has candidate filter buttons", 'data-candidate-status="pending_operational_review"' in r.text)
 check("dashboard has candidate proposal box template", "candidate-proposal-box" in r.text)
@@ -97,6 +84,8 @@ check("dashboard JS includes decideCandidate", "decideCandidate(" in r.text)
 check("dashboard JS includes toggleCandidateEvents", "toggleCandidateEvents(" in r.text)
 check("dashboard JS includes renderCandidateCard", "renderCandidateCard(" in r.text)
 check("dashboard JS includes loadGisData", "loadGisData(" in r.text)
+check("dashboard GIS uses authoritative endpoint", "/operational/hotspots/gis?limit=200" in r.text)
+check("dashboard GIS consumes hotspot records", "data.hotspots || []" in r.text)
 check("dashboard JS includes renderOperationalMap", "renderOperationalMap(" in r.text)
 check("dashboard JS includes renderCandidateInspector", "renderCandidateInspector(" in r.text)
 check("dashboard JS includes renderUnmappedItem", "renderUnmappedItem(" in r.text)
@@ -167,5 +156,6 @@ check("/ask rejects missing field (422)", r.status_code == 422, str(r.status_cod
 print()
 print(f"{'=' * 50}")
 print(f"Results: {passed} PASSED, {failed} FAILED")
+api_mod._pipeline = _orig_pipeline
 if failed > 0:
     sys.exit(1)

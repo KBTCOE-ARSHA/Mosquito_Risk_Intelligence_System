@@ -1,0 +1,34 @@
+# Nashik Municipal Corporation Environment Status Report 2019-20: Table 7.3 Details of Patients in Nashik city (vector-borne extract)
+Source: Nashik Municipal Corporation (NMC), Environment Department. The table is credited "Sources - Health Department, NMC".
+URL: https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2019-2020.pdf
+Published/updated: report year 2019-20; exact publication date not stated
+Retrieved: 2026-09-28
+Licence: NMC Website Policy (https://nmc.gov.in/home/getfrontpage/237): content is owned by Nashik Municipal Corporation; the source must be acknowledged as "Nashik Municipal Corporation"; not for commercial use.
+Scope note: CITY-WIDE annual patient and death counts for NMC for 2018-19 and 2019-20 as stated in ESR 2019-20, plus awareness activities. NO ward-level data, hotspot list or larval indices. The 2019-20 values conflict with ESR 2020-21 (see the note below).
+
+## Table 7.3 - Details of Patients (dengue, malaria, chikungunya cases and deaths) in Nashik city, Nashik Municipal Corporation (NMC) Environmental Status Report (ESR 2019-20; vector-relevant rows)
+| Source | Condition/Disease | No. of Patients 2018-19 | No. of Patients 2019-20 | No. of Deaths 2018-19 | No. of Deaths 2019-20 |
+- Malaria in Nashik city (NMC Environmental Status Report 2019-20, source category: Mosquito): No. of Patients 2018-19 = 2; No. of Patients 2019-20 = 0; No. of Deaths 2018-19 = 0; No. of Deaths 2019-20 = 0
+- Dengue in Nashik city (NMC Environmental Status Report 2019-20, source category: Mosquito): No. of Patients 2018-19 = 1124; No. of Patients 2019-20 = 62; No. of Deaths 2018-19 = 2; No. of Deaths 2019-20 = 0
+- Chicken Guinea [chikungunya] in Nashik city (NMC Environmental Status Report 2019-20, source category: Air [as classified in the source]): No. of Patients 2018-19 = 2; No. of Patients 2019-20 = 7; No. of Deaths 2018-19 = 0; No. of Deaths 2019-20 = 0
+(Other rows are omitted. The same page states "Registered Private Hospital - 571 number and Medical stores are 1156 numbers respectively.")
+Note: ESR 2020-21 reports 2019-20 as 1460 dengue patients and 2 dengue deaths. That differs from the 62 patients and 0 deaths here.
+
+## 7.3.2 Vector borne diseases: dengue (text as published)
+"Dengue and dengue hemorrhagic fevers could be prevented by following good practices like managing water containers and avoiding accumulation and stagnation of freshwater in and around houses. Significant number of dengue patients was found in 2018-19 which gradually decreased in 2019-20. As per table 7.3 two deaths occurred in 2018-19 and zero death occurred in 2019-20."
+
+## Table 7.4 - Various Camps Organized in Nashik City (ESR 2019-20; Source: Health Department, Nashik Municipal Corporation)
+| Public awareness programs - Action taken about the awareness of Swine Flu through 8 hospitals of Nashik Municipal Corporation | Number |
+| 1. Hope volunteer training program | 3 |
+| 2. Workshop on the occasion of World Malaria Day | 01 |
+| 3. Rally on the occasion of World Malaria Day | 05 |
+| 4. World Health Day Workshop | 1 |
+| 5. Counseling about pest related illness in school | 20 |
+
+## Preventive measures (as listed in ESR 2019-20)
+1. Proper management of the water resources would ultimately lead to clean and healthier environment.
+2. Disinfecting of the city's water supply.
+3. Chemical spraying and fumigation of the breeding sites.
+4. Direct surveys by visiting the patient's home, collecting blood samples and providing medication.
+5. Indirect surveys by examining the blood samples of the patients suffering from fever and visiting the primary health care centers, women and child hospitals and other government hospitals.
+6. Awareness to the public about disinfection of the water using house method like boiling and filtration.

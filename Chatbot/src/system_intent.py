@@ -7,6 +7,7 @@ Intercepts system-level meta queries (help, capabilities, version, document list
 without calling retriever, vector store, structured database, or LLM.
 
 Categories:
+  - CONVERSATIONAL: Greetings, thanks, and brief social turns.
   - SYSTEM_INFO: System meta-requests (capabilities, docs, version, help, covered topics).
   - DOMAIN_QUERY: Domain knowledge queries (biology, guidelines, vector control).
   - STRUCTURED_QUERY: Statistical and surveillance data queries (ward cases, hotspots).
@@ -23,8 +24,14 @@ from src.query_router import route_query
 
 # Keywords and exact phrases for system meta queries
 SYSTEM_EXACT_TERMS = {
+    "what is arsha", "who is arsha", "how can you help me", "what can i ask you",
+    "what can this chatbot do", "what can arsha do",
+    "arsha क्या कर सकता है", "arsha क्या कर सकती है",
+    "arsha काय करू शकते", "arsha काय करू शकतो",
+    "तू काय करू शकतोस", "तुम्ही काय करू शकता", "आप क्या कर सकते हैं",
+    "तू कशी मदत करू शकतोस", "आप मेरी मदद कैसे कर सकते हैं", "arsha काय आहे", "arsha क्या है",
     "help", "about", "version", "credits", "repository", "documentation",
-    "docs", "capabilities", "features", "commands", "hi", "hello", "hey",
+    "docs", "capabilities", "features", "commands",
     "menu", "info", "manual", "usage", "supported questions", "example questions",
     "sample questions", "what can you do", "what can this do", "what do you do",
     "what do you know", "what information do you have", "what info do you have",
@@ -35,7 +42,10 @@ SYSTEM_EXACT_TERMS = {
     "which mosquito species do you know", "what mosquito species do you know",
     "what statistics can you provide", "what stats can you provide", "what statistics do you have",
     "what can i ask", "how to use", "system info", "system version", "current version",
-    "model info", "available documents", "supported diseases", "supported species",
+    "model info", "what model are you running", "which model are you running",
+    "what model do you use", "what system is this", "which system is this",
+    "which sources do you use", "what sources do you use",
+    "available documents", "supported diseases", "supported species",
     "supported statistics", "knowledge sources", "sources list"
 }
 
@@ -46,6 +56,23 @@ SYSTEM_PATTERNS = [
     r"^\s*(list|show|display|tell\s+me)\s+(all\s+)?(capabilities|features|documents|docs|sources|diseases|species|statistics|stats|topics|commands|questions)\s*\??\s*$",
     r"^\s*(how\s+to\s+use|usage\s+guide|user\s+manual|help\s+me|about\s+this\s+system|system\s+capabilities)\s*\??\s*$",
     r"^\s*(version|credits|repository|documentation)\s*\??\s*$",
+    r"^\s*(what|which)\s+(system|assistant|chatbot)\s+is\s+this\s*\??\s*$",
+    r"^\s*(what|which)\s+(model|sources?)\s+(are\s+you\s+running|do\s+you\s+use)\s*\??\s*$",
+]
+
+CONVERSATIONAL_EXACT_TERMS = {
+    "hi", "hello", "hey", "hiya", "how are you", "how are you doing",
+    "thanks", "thank you", "thank you very much", "good morning",
+    "good afternoon", "good evening", "good night", "what's up", "whats up",
+    "नमस्ते", "नमस्कार", "हाय", "धन्यवाद", "शुक्रिया", "सुप्रभात",
+    "शुभ सकाळ", "शुभ संध्याकाळ",
+}
+
+CONVERSATIONAL_PATTERNS = [
+    r"^(?:h+i+|hello+|he+y+|hiya)(?:\s+there)?$",
+    r"^(?:how\s+are\s+you|how(?:'s|\s+is)\s+it\s+going)$",
+    r"^(?:thanks|thank\s+you)(?:\s+(?:very\s+much|so\s+much))?$",
+    r"^good\s+(?:morning|afternoon|evening|night)$",
 ]
 
 # Patterns that indicate domain or structured specifics (override system classification)
@@ -54,7 +81,10 @@ SPECIFIC_DOMAIN_MARKERS = [
     r"container\s+index", r"pupal\s+index", r"hotspot", r"cases\s+in",
     r"symptom", r"treatment", r"dosage", r"temephos", r"fogging",
     r"larvicide", r"protocol\s+for", r"how\s+to\s+(treat|prevent|control|spray|apply)",
-    r"difference\s+between", r"comparison\s+between"
+    r"difference\s+between", r"comparison\s+between",
+    r"\bmosquito(es)?\b", r"\b(dengue|malaria|chikungunya|zika)\b",
+    r"\b(breed|breeds|breeding|reproduce|reproduction|habitat|habitats)\b",
+    r"\b(larva|larvae|pupae|vector|vectors)\b",
 ]
 
 
@@ -84,7 +114,11 @@ def is_system_intent(query: str) -> bool:
     # 2. Key phrases in short query (use word-boundary matching to prevent
     #    substring false positives like "hi" matching inside "nashik")
     if len(q_words) <= 12:
-        domain_exclusions = {"ward", "treatment", "symptom", "cases", "dosage", "formula", "mayor", "weather", "forecast"}
+        domain_exclusions = {
+            "ward", "treatment", "symptom", "cases", "dosage", "formula",
+            "mayor", "weather", "forecast", "mosquito", "mosquitoes",
+            "dengue", "malaria", "breeding", "reproduce", "larvae",
+        }
         if not any(k in q_clean for k in domain_exclusions):
             for term in SYSTEM_EXACT_TERMS:
                 # Multi-word terms can safely use substring matching;
@@ -108,10 +142,21 @@ def is_system_intent(query: str) -> bool:
     return False
 
 
+def is_conversational_intent(query: str) -> bool:
+    """Detect a pure greeting/social turn without capturing a substantive question."""
+    if not query or not isinstance(query, str):
+        return False
+
+    q_clean = re.sub(r"[!?.,]+$", "", query.strip().lower()).strip()
+    if q_clean in CONVERSATIONAL_EXACT_TERMS:
+        return True
+    return any(re.fullmatch(pattern, q_clean) is not None for pattern in CONVERSATIONAL_PATTERNS)
+
+
 class SystemIntentClassifier:
     """
     Sub-millisecond System Intent Layer Classifier.
-    Decides whether a query is SYSTEM_INFO, DOMAIN_QUERY, or STRUCTURED_QUERY.
+    Decides whether a query is CONVERSATIONAL, SYSTEM_INFO, DOMAIN_QUERY, or STRUCTURED_QUERY.
     """
 
     def __init__(self):
@@ -124,6 +169,7 @@ class SystemIntentClassifier:
         Returns:
             Tuple of (intent_category, execution_time_ms)
             where intent_category is one of:
+              - 'CONVERSATIONAL'
               - 'SYSTEM_INFO'
               - 'DOMAIN_QUERY'
               - 'STRUCTURED_QUERY'
@@ -132,7 +178,11 @@ class SystemIntentClassifier:
 
         if not isinstance(query, str) or not query.strip():
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
-            return "SYSTEM_INFO", round(elapsed_ms, 3)
+            return "CONVERSATIONAL", round(elapsed_ms, 3)
+
+        if is_conversational_intent(query):
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            return "CONVERSATIONAL", round(elapsed_ms, 3)
 
         if is_system_intent(query):
             elapsed_ms = (time.perf_counter() - t0) * 1000.0

@@ -4,7 +4,7 @@ import pytest
 
 from langchain_core.documents import Document
 
-from src.hybrid_retriever import HybridRetriever
+from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 from src.reranker import CrossEncoderReranker
 from src.retrieval_diagnostics import append_structured_source, document_identity
 
@@ -49,9 +49,39 @@ def _reranker():
     return reranker
 
 
+def test_concurrent_reranks_never_overlap_on_the_cpu():
+    """Overlapping predict() calls oversubscribe the cores and slow every request."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    active, peak, guard = 0, 0, threading.Lock()
+
+    class SlowModel:
+        def predict(self, pairs):
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.05)
+            with guard:
+                active -= 1
+            return [0.0] * len(pairs)
+
+    reranker = CrossEncoderReranker.__new__(CrossEncoderReranker)
+    reranker.model = SlowModel()
+    docs = [Document(page_content="chunk", metadata={"chunk_id": 1})]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: reranker.rerank("q", docs), range(4)))
+
+    assert peak == 1
+    assert all(len(ranked) == 1 for ranked, _ in results)
+
+
 def test_dense_diagnostics_have_stable_ids_ranks_and_existing_scores():
     diagnostics = {}
-    _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics)
+    _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics, user_context=UNFILTERED_OFFLINE_EVALUATION)
 
     assert [item["rank"] for item in diagnostics["dense"]] == [1, 2, 3]
     assert [item["id"] for item in diagnostics["dense"]] == [
@@ -62,7 +92,7 @@ def test_dense_diagnostics_have_stable_ids_ranks_and_existing_scores():
 
 def test_bm25_diagnostics_have_stable_ids_ranks_and_existing_scores():
     diagnostics = {}
-    _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics)
+    _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics, user_context=UNFILTERED_OFFLINE_EVALUATION)
 
     assert [item["rank"] for item in diagnostics["bm25"]] == [1, 2, 3]
     assert len({item["id"] for item in diagnostics["bm25"]}) == 3
@@ -71,7 +101,7 @@ def test_bm25_diagnostics_have_stable_ids_ranks_and_existing_scores():
 
 def test_rrf_diagnostics_preserve_document_identity():
     diagnostics = {}
-    results = _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics)
+    results = _retriever().search("temephos container", top_k=3, fetch_k=3, diagnostics=diagnostics, user_context=UNFILTERED_OFFLINE_EVALUATION)
 
     assert [item["rank"] for item in diagnostics["rrf"]] == [1, 2, 3]
     assert [item["id"] for item in diagnostics["rrf"]] == _ids(results)
@@ -93,11 +123,11 @@ def test_reranker_diagnostics_preserve_identity_for_all_candidates():
 @pytest.mark.parametrize("query", ["temephos", "outbreak", "mosquito"])
 def test_diagnostic_path_preserves_final_document_order(query):
     retriever = _retriever()
-    normal_candidates = retriever.search(query, top_k=3, fetch_k=3)
+    normal_candidates = retriever.search(query, top_k=3, fetch_k=3, user_context=UNFILTERED_OFFLINE_EVALUATION)
     normal, _ = _reranker().rerank(query, [item[0] for item in normal_candidates], top_k=2)
 
     diagnostics = {}
-    instrumented_candidates = retriever.search(query, top_k=3, fetch_k=3, diagnostics=diagnostics)
+    instrumented_candidates = retriever.search(query, top_k=3, fetch_k=3, diagnostics=diagnostics, user_context=UNFILTERED_OFFLINE_EVALUATION)
     instrumented, _ = _reranker().rerank(
         query,
         [item[0] for item in instrumented_candidates],
@@ -112,7 +142,7 @@ def test_diagnostic_path_preserves_final_document_order(query):
 
 def test_diagnostics_are_absent_in_the_normal_retriever_path():
     # The normal return contract is unchanged: only ranked (Document, score) pairs.
-    result = _retriever().search("temephos container", top_k=3, fetch_k=3)
+    result = _retriever().search("temephos container", top_k=3, fetch_k=3, user_context=UNFILTERED_OFFLINE_EVALUATION)
     assert isinstance(result, list)
     assert all(isinstance(item, tuple) and len(item) == 3 for item in result)
 

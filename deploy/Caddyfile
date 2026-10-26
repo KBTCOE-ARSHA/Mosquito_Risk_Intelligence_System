@@ -1,0 +1,37 @@
+# One public origin for the whole ARSHA application.
+# ARSHA_HOST: e.g. 203-0-113-7.sslip.io or arsha.example.org (automatic Let's Encrypt).
+# The three handle blocks have disjoint matchers, so their evaluation order does not matter.
+{$ARSHA_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
+
+	# Dashboard API calls (same contract as the Vite dev proxy: /api prefix stripped).
+	handle /api/* {
+		uri strip_prefix /api
+		# FastAPI schema/docs are not public.
+		@apidocs path /docs /docs/* /redoc /redoc/* /openapi.json
+		respond @apidocs 404
+		reverse_proxy app:8000
+	}
+
+	# Chatbot UI, staff review dashboard and the root-relative routes they call.
+	# /docs, /redoc and /openapi.json are deliberately absent (they fall through to the SPA).
+	@backend path /ui /dashboard /static/* /ask /auth/* /reports /reports/* /hotspot-candidates /hotspot-candidates/* /operational/* /public/* /hotspots /health /health/*
+	handle @backend {
+		reverse_proxy app:8000
+	}
+
+	# React dashboard (SPA fallback).
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

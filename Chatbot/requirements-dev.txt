@@ -1,0 +1,4 @@
+# Offline test suite dependencies (pytest + FastAPI TestClient).
+-r requirements.txt
+pytest>=8.0
+httpx>=0.27

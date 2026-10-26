@@ -54,3 +54,11 @@ npm test
 Fresh checks on 23 October 2026 passed typecheck, lint, build and all 28 normal regression tests. Tests use ports 5187/5188, blank/invalid map keys and mocked LunchBox responses. The two servers have separate dependency caches. Live Google checks are separate: `npm test -- --config playwright.live.config.ts`.
 
 These local checks do not establish backend persistence, physical-device readiness, model performance or end-to-end operational acceptance. See [checkpoints](Documentation/IMPLEMENTATION_CHECKPOINTS.md) for dated validation limits. Keep credentials, generated output and original scientific data out of browser-served `frontend/public/`.
+# Mosquito Risk Intelligence System — ARSHA prototype
+
+The working prototype lives in [`Chatbot/`](Chatbot/README.md): the ARSHA citizen assistant,
+citizen reporting, the staff verification dashboard, and the human-governed hotspot workflow
+(FastAPI + SQLite + local Ollama).
+
+Start with [`Chatbot/README.md`](Chatbot/README.md) for setup, bootstrap and tests.
+`Chatbot/TASKS.md` is the task ledger. The other top-level folders are empty placeholders.

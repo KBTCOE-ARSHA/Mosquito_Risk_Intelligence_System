@@ -156,7 +156,7 @@ def _prepare_image_base64(image_bytes: bytes) -> str:
             img.save(buffer, format="JPEG", quality=85)
             return base64.b64encode(buffer.getvalue()).decode("utf-8")
     except Exception as exc:
-        logger.warning("Image optimization failed; using raw bytes for encoding: %s", exc)
+        logger.warning("Image optimization failed; using raw bytes for encoding (type=%s)", type(exc).__name__)
         return base64.b64encode(image_bytes).decode("utf-8")
 
 
@@ -207,8 +207,8 @@ class VisionAssessmentClient:
         try:
             b64_img = _prepare_image_base64(image_bytes)
         except Exception as exc:
-            logger.warning("Failed to prepare image for vision model: %s", exc)
-            return self._fallback_result(error=f"Image decoding failed: {exc}")
+            logger.warning("Failed to prepare image for vision model (type=%s)", type(exc).__name__)
+            return self._fallback_result(error="Image decoding failed")
 
         prompt = VISION_SYSTEM_PROMPT
         if user_notes:
@@ -236,9 +236,8 @@ class VisionAssessmentClient:
             )
             if resp.status_code != 200:
                 logger.warning(
-                    "Ollama vision request returned status %s: %s",
+                    "Ollama vision request returned status %s",
                     resp.status_code,
-                    resp.text[:200],
                 )
                 return self._fallback_result(error=f"HTTP {resp.status_code}")
 
@@ -247,14 +246,14 @@ class VisionAssessmentClient:
             return self._parse_and_validate_response(raw_text)
 
         except requests.ConnectionError:
-            logger.info("Ollama vision service unreachable at %s; fallback to indeterminate.", self.base_url)
+            logger.info("Ollama vision service unreachable; fallback to indeterminate.")
             return self._fallback_result(error="Connection error")
         except requests.Timeout:
             logger.warning("Ollama vision request timed out after %ss; fallback to indeterminate.", self.timeout)
             return self._fallback_result(error="Timeout")
         except Exception as exc:
-            logger.warning("Unexpected error in vision assessment: %s", exc)
-            return self._fallback_result(error=str(exc))
+            logger.warning("Unexpected error in vision assessment (type=%s)", type(exc).__name__)
+            return self._fallback_result(error="Vision assessment failed")
 
     def _parse_and_validate_response(self, raw_text: str) -> VisionAssessmentResult:
         """Parse and strictly validate the model's JSON response against allowed enums."""

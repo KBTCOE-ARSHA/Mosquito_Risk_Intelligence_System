@@ -1,0 +1,119 @@
+# Dengue (NCVBDC disease pages)
+Source: National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India
+URL: https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=1&sublinkid=5776&lid=3690
+Published/updated: NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated
+Retrieved: 2026-09-28
+Licence: Government of India public information (NCVBDC, MoHFW)
+
+## What is Dengue
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=535&lid=3710
+Dengue is a fast emerging, outbreak-prone, and mosquito-borne viral fever. The incidence of Dengue is increasing in recent years with   repeated outbreaks from many States and newer areas. At present, except Ladakh all the States and Union Territories are reporting Dengue cases
+Dengue is a viral disease
+It is transmitted by the infective bite of Aedes Aegypti mosquito
+Man develops disease after 5-6 days of being bitten by an infective mosquito
+Dengue Fever is a severe, flu-like illness
+Person suspected of having symptoms of dengue fever must see a doctor at once
+
+## Signs and Symptoms of Dengue Fever
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=436&lid=3711
+Abrupt onset of high fever
+Severe frontal headache
+Pain behind the eyes which worsens with eye movement
+Muscle and joint pains
+Loss of sense of taste and appetite
+Measles-like rash over chest and upper limbs
+Nausea and vomiting
+Severe Dengue Symptoms of may be like
+Frequent vomiting with or without blood
+Bleeding from nose, mouth & gums and skin rashes
+Sleepiness and restlessness
+Patient feels thirsty and mouth becomes dry
+Rapid weak pulse
+Difficulty in breathing
+
+## Period of Communicability
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=440&lid=3717
+The female Ae. aegypti usually becomes infected with the dengue virus when it takes a blood meal from a person during the acute febrile (viremia) phase of dengue illness.
+After an extrinsic incubation period of 8 to 10 days, the mosquito becomes infected. The virus is transmitted when the infected female mosquito bites and injects its saliva into the wound of the person bitten. The cycle of dengue continues by this process. Dengue begins abruptly after an intrinsic incubation period of 4 to 7 days (range 3—14 days). There is also evidence of vertical transmission of dengue virus from infected female mosquitoes to the next generation.
+
+## Age and Sex Group Affected
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=441&lid=3718
+All age and sex groups bitten by an infected mosquito can get Dengue.
+
+## Vector of Dengue Fever
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=449&lid=3719
+VECTOR OF DENGUE
+Aedes mosquitoes are a vector of dengue fever.
+It is a small mosquito, black with white stripes and is approximately 3-5 mm in size.
+It takes about 7 to 8 days to develop the virus in its body and transmit the disease
+Feeding Habit
+Day biter
+Mainly feeds on human beings in domestic and peri domestic situations.
+Bites repeatedly and multi person feeder per blood meal.
+Resting Habit
+Rests in the domestic and peridomestic situations
+Rests in the dark corners of the houses, on hanging objects like clothes, umbrella, etc. or under the furniture
+Breeding Habits and places
+Aedes mosquito breeds in any type of man-made containers or storage containers having even a small quantity of water.
+Eggs of Aedes can live without water for more than one year.
+Favourite Breeding Places
+Desert coolers, Drums, Jars, Pots, Buckets, Flower vases, Plant saucers, Tanks, Cisterns, Bottles, Tins, Tyres, Roof gutters, Refrigerator drip pans, Cement blocks, Cemetery urns, Bamboo stumps, Coconut shells, Tree holes and many more places where rainwater collects or is stored.
+
+## Vector Control Measures
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=448&lid=3722
+PERSONAL PROPHALATIC MEASURES
+Use of mosquito repellent creams, liquids, coils, mats etc.
+Wearing of full sleeve shirts and full pants with socks
+Use of bednets for sleeping infants and young children during day time to prevent mosquito bite
+BIOLOGICAL CONTROL
+Use of larvivorous fishes in ornamental tanks, fountains, etc.
+Use of biocides
+CHEMICAL CONTROL
+Use of chemical larvicides like abate in big breeding containers
+Aerosol space spray during day time
+ENVIRONMENTAL MANAGEMENT & SOURCE REDUCTION METHODS
+Detection & elimination of mosquito breeding sources
+Management of roof tops, porticos and sunshades
+Proper covering of stored water
+Reliable water supply
+Observation of weekly dry day
+HEALTH EDUCATION
+Impart knowledge to common people regarding the disease and vector through various media sources like T.v., Radio, Cinema slides, etc.
+COMMUNITY PARTICIPATION
+Sensitilizing and involving the community for detection of Aedes breeding places and their elimination
+
+## Management of Dengue Case
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=446&lid=3723
+Early reporting and diagnosis of the suspected dengue fever
+Management of dengue fever is symptomatic & supportive
+In severe dengue cases, the following treatment is recommended
+Replacement of plasma losses
+Correction of electrolyte and metabolic disturbances
+Blood transfusion
+Follow the guidelines available at National Guidelines for Clinical Management of Dengue Fever 2023
+
+## Do's and Don'ts
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=442&lid=3724
+Remove water from coolers and other small containers at least once in a week
+Use aerosol during day time to prevent the bites of mosquitoes
+Do not wear clothes that expose arms and legs
+Children should not be allowed to play in shorts and half sleeved clothes
+Use mosquito nets or mosquito repellents while sleeping during day time
+Stagnant water in drains, garbage and coolers more than a week is alarm for dengue
+
+## Laboratory Diagnosis
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=445&lid=3725
+Follow the guidelines available at National Guidelines for Clinical Management of Dengue Fever 2023
+
+## GoI Initiatives for Dengue and Chikungunya
+Section source: https://ncvbdc.mohfw.gov.in/index4.php?lang=1&level=0&linkid=444&lid=3726
+Government of India has taken various steps for prevention and control of Dengue and Chikungunya in the country as detailed below:
+Developed guidelines and operational manuals for technical guidance to the States and other stakeholders for effective implementation of programme. All guidelines are available in Guidelines tab.
+Established Sentinel Surveillance Hospitals with laboratory support for augmentation of diagnostic facility for Dengue in endemic State(s) in 2007 which has been increased to 869 in 2025. All these are linked with 27 Apex Referral Laboratories with advanced diagnostic facilities for back up support.
+Ensuring the functional diagnostic facility (SSH/ARL) and availability of kits is the responsibility of the respective State Programme Officers, NVBDCP. Provided technical Guidelines for prevention and control, case management & effective community participation to the States for implementation.
+To maintain the uniformity and standard of diagnostics IgM MAC ELISA test kits are provided through National Institute of Virology (NIV), Pune to the in identified SSHs on receipt of requirement from the respective states. Cost is borne by GOI.
+Since 2007, every year in the 1st quarter NCVBDC prepares the tentative allocation of test kits based on the previous epidemiological situation of Dengue and Chikungunya in the states and communicate to both NIV, Pune and States. Buffer stocks are also maintained to meet any exigency.
+Trainings are imparted for capacity building of programme managers on implementation of National guidelines for prevention and control of Dengue and Chikungunya and to deal with outbreak or upsurge situations.
+Monitoring of disease situation for detection of any impending outbreak at initial stage and to contain further spread by timely implementation of preventive measures.
+Advisories were issued to sensitize the States for preparedness to deal with any future outbreak.
+Under National Health Mission, budgetary support is provided to the States/UTs for Dengue and Chikungunya control activities.

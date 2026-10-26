@@ -10,7 +10,8 @@ Public API (all backends):
     EMBEDDING_MODEL_NAME     → str, the active embedding model
 
 PineconeVectorStore public methods:
-    similarity_search_with_score(query, k)  → List[Tuple[Document, float]]
+    similarity_search_with_score(query, k, corpus_domain=None)
+        → List[Tuple[Document, float]]
     list_all_documents()                    → List[Document]
     count()                                 → int
 """
@@ -22,6 +23,8 @@ from dotenv import load_dotenv
 
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.documents import Document
+
+from src.corpus_metadata import GovernedDocument
 
 load_dotenv()
 
@@ -38,6 +41,14 @@ PINECONE_REGION = os.getenv("PINECONE_REGION", "us-east-1")
 # ── ChromaDB fallback paths (temporary, for migration) ──
 ENHANCED_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma_enhanced"
 BASE_CHROMA_DIR = PROJECT_ROOT / "data" / "processed" / "chroma"
+
+
+def _validated_vector_metadata(metadata: dict) -> dict:
+    """Return a flat, backend-safe copy of a complete governance contract."""
+    governed = GovernedDocument.from_index_metadata(dict(metadata or {}))
+    result = dict(metadata or {})
+    result.update(governed.to_index_metadata())
+    return result
 
 
 def _get_embedding_model():
@@ -86,18 +97,17 @@ class PineconeVectorStore:
     # ── Public API ──────────────────────────────────────────────────
 
     def similarity_search_with_score(
-        self, query: str, k: int = 4
+        self, query: str, k: int = 4, corpus_domain: str | None = None
     ) -> List[Tuple[Document, float]]:
         """Return top-k documents with cosine distance scores (0=identical, 2=opposite)."""
         query_vector = self._embeddings.embed_query(query)
-        result = self._index.query(
-            vector=query_vector,
-            top_k=k,
-            include_metadata=True,
-        )
+        query_args = {"vector": query_vector, "top_k": k, "include_metadata": True}
+        if corpus_domain is not None:
+            query_args["filter"] = {"corpus_domain": {"$eq": corpus_domain}}
+        result = self._index.query(**query_args)
         docs = []
         for match in result.get("matches", []):
-            meta = match.get("metadata", {}) or {}
+            meta = dict(match.get("metadata", {}) or {})
             text = meta.pop("text", "")
             score = match.get("score", 0.0)  # cosine similarity (higher = better)
             distance = 1.0 - score  # convert to distance (lower = better)
@@ -120,7 +130,7 @@ class PineconeVectorStore:
                 fetched = self._index.fetch(ids=vector_ids)
                 vectors = fetched.get("vectors", {})
                 for vid, vec_data in vectors.items():
-                    meta = vec_data.get("metadata", {}) or {}
+                    meta = dict(vec_data.get("metadata", {}) or {})
                     text = meta.pop("text", "")
                     all_docs.append(Document(page_content=text, metadata=meta))
             # Pinecone SDK v5: pagination token is at result.pagination.next
@@ -141,7 +151,7 @@ class PineconeVectorStore:
         """Batch-upsert vectors with metadata."""
         vectors = []
         for i in range(len(ids)):
-            meta = (metadatas[i] or {}).copy()
+            meta = _validated_vector_metadata(metadatas[i])
             meta["text"] = texts[i]
             vectors.append({"id": ids[i], "values": embeddings[i], "metadata": meta})
         self._index.upsert(vectors=vectors)
@@ -181,11 +191,12 @@ class _ChromaBackendCompat:
     backend_name = "ChromaDB compatibility shim"
 
     def __init__(self, chroma_store):
+        # The Chroma store embeds queries itself; a second model here was never used.
         self._store = chroma_store
-        self._embeddings = _get_embedding_model()
 
-    def similarity_search_with_score(self, query, k=4):
-        return self._store.similarity_search_with_score(query, k=k)
+    def similarity_search_with_score(self, query, k=4, corpus_domain: str | None = None):
+        kwargs = {"filter": {"corpus_domain": corpus_domain}} if corpus_domain is not None else {}
+        return self._store.similarity_search_with_score(query, k=k, **kwargs)
 
     def list_all_documents(self):
         collection = getattr(self._store, "_collection", None)
@@ -202,6 +213,19 @@ class _ChromaBackendCompat:
         ):
             docs.append(Document(page_content=text, metadata=meta or {}))
         return docs
+
+    def upsert_from_documents(self, documents: List[Document], ids: Optional[List[str]] = None):
+        """Validate governed metadata before adding documents to Chroma."""
+        validated = [
+            Document(
+                page_content=doc.page_content,
+                metadata=_validated_vector_metadata(doc.metadata),
+            )
+            for doc in documents
+        ]
+        if ids is None:
+            ids = [f"doc_{i}" for i in range(len(validated))]
+        return self._store.add_documents(documents=validated, ids=ids)
 
     def count(self):
         collection = getattr(self._store, "_collection", None)

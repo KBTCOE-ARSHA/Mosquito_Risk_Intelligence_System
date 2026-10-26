@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnablePassthrough
 
 load_dotenv()
 
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+from src.llm import TextModelProfile
 
 RAG_PROMPT_TEMPLATE = """You are an assistant for Nashik government officials addressing mosquito control, species info, and hotspots.
 Use the following context to answer the question. If you do not know the answer, state that clearly.
@@ -26,7 +26,7 @@ Answer:"""
 
 def build_rag_chain(retriever):
     """Builds and returns a LangChain RAG pipeline."""
-    llm = Ollama(model=OLLAMA_MODEL)
+    llm = Ollama(model=TextModelProfile.from_env().model)
     prompt = PromptTemplate.from_template(RAG_PROMPT_TEMPLATE)
     
     chain = (

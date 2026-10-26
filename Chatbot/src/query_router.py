@@ -84,6 +84,12 @@ GEO_SCOPING = [
     "ward", "wards", "zone", "zones", "district",
     "municipal", "municipality",
     "panchavati", "nashik east", "nashik west", "cidco", "satpur", "nashik road",
+    # The city itself scopes a question to local records: "what are mosquito
+    # hotspots in Nashik" asks for data, not for the definition of a hotspot.
+    "nashik",
+    # Proximity is location scoping too — "nearby hotspots" is a lookup.
+    "nearby", "near me", "near my", "nearest", "closest", "around me",
+    "around here", "in my area", "my location",
 ]
 
 TEMPORAL_SCOPING = [
@@ -125,6 +131,8 @@ NEUTRAL_VOCAB = [
     "measures", "chemical", "chemicals", "who", "nvbdcp", "government",
     "ministry", "bites", "bite", "temephos", "larvicide", "larvicides",
     "insecticide", "insecticides", "fogging", "spray", "spraying",
+    "source reduction", "stagnant water", "standing water", "repellent",
+    "repellents", "bed net", "bed nets",
 ]
 
 
@@ -172,7 +180,7 @@ def _is_pure_definition(query_lower: str) -> bool:
         "meaning of ", "formula for ", "protocol for ", "what triggers ", "what trigger "
     )
     if any(stripped.startswith(p) for p in procedural_prefixes):
-        if any(term in stripped for term in ("calculated", "calculate", "conducted", "conduct", "measured", "defined", "surveyed", "sample size", "methodology", "protocol", "procedure", "guideline", "standard", "affect", "coordinate", "direct", "fogging", "emergency", "outbreak", "trigger", "triggers")):
+        if any(term in stripped for term in ("calculated", "calculate", "conducted", "conduct", "measured", "defined", "surveyed", "sample size", "methodology", "protocol", "procedure", "guideline", "standard", "affect", "coordinate", "direct", "fogging", "emergency", "outbreak", "trigger", "triggers", "identified", "identify", "determined", "determine", "classified", "classify")):
             if not _contains_data_marker(stripped) and not re.search(r"\bward\s+\d+\b", stripped) and not _contains_any(stripped, TEMPORAL_SCOPING):
                 return True
 
@@ -180,6 +188,13 @@ def _is_pure_definition(query_lower: str) -> bool:
     for prefix in ("define ", "meaning of "):
         if stripped.startswith(prefix):
             return True
+    # "Explain/Describe <concept>" without data, place or time scoping is a definition.
+    for prefix in ("explain ", "describe "):
+        if stripped.startswith(prefix):
+            remainder = stripped[len(prefix):]
+            if not (_contains_data_marker(remainder) or _contains_any(remainder, GEO_SCOPING)
+                    or _contains_any(remainder, TEMPORAL_SCOPING)):
+                return True
 
     # 3. Difference and comparison queries
     if " difference between " in f" {stripped} " or " comparison between " in f" {stripped} " or " size comparison " in stripped:

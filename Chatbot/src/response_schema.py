@@ -4,7 +4,7 @@ Mosquito RAG Nashik
 
 Canonical data structure returned by all pipeline routes.
 Provides a single source of truth for response shape, ensuring
-consistent keys across RAG, Structured, Hybrid, System, Error,
+consistent keys across Conversational, General, RAG, Structured, Hybrid, System, Error,
 and Refusal responses.
 
 Design:
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
 from src.provenance import (
+    GENERAL_MODEL_KNOWLEDGE,
     REFERENCE_GUIDELINE_CORPUS,
     SYNTHETIC_DEMO_SURVEILLANCE_DATABASE,
     SYSTEM_CAPABILITIES_METADATA,
@@ -77,6 +78,14 @@ class ResponseMetadata:
     intent_ms: Optional[float] = None
     retrieval_performed: Optional[bool] = None
     language: Optional[str] = None
+    answer_mode: Optional[str] = None
+    grounded: Optional[bool] = None
+    # DataOutcome value: what the authorized data source could answer.
+    data_outcome: Optional[str] = None
+    verification_result: Optional[str] = None
+    generation_attempts: Optional[int] = None
+    retry_reason: Optional[str] = None
+    localized_recovery: Optional[str] = None
     # Data provenance (Phase 5.2) — set from response_type by UnifiedResponse.
     data_provenance: Optional[str] = None
 
@@ -117,6 +126,20 @@ class ResponseMetadata:
             result["retrieval_performed"] = self.retrieval_performed
         if self.language is not None:
             result["language"] = self.language
+        if self.answer_mode is not None:
+            result["answer_mode"] = self.answer_mode
+        if self.grounded is not None:
+            result["grounded"] = self.grounded
+        if self.data_outcome is not None:
+            result["data_outcome"] = self.data_outcome
+        if self.verification_result is not None:
+            result["verification_result"] = self.verification_result
+        if self.generation_attempts is not None:
+            result["generation_attempts"] = self.generation_attempts
+        if self.retry_reason is not None:
+            result["retry_reason"] = self.retry_reason
+        if self.localized_recovery is not None:
+            result["localized_recovery"] = self.localized_recovery
         if self.data_provenance is not None:
             result["data_provenance"] = self.data_provenance
         return result
@@ -127,7 +150,9 @@ class ResponseMetadata:
 # ──────────────────────────────────────────────────────────────────────
 
 # Valid response type identifiers
-RESPONSE_TYPES = {"rag", "structured", "hybrid", "system", "error", "refusal"}
+RESPONSE_TYPES = {
+    "conversational", "general", "rag", "structured", "hybrid", "system", "error", "refusal"
+}
 
 # Standard refusal text (matches prompt_builder guardrail)
 REFUSAL_ANSWER = "I don't have enough information in the provided documents."
@@ -150,6 +175,7 @@ PROVENANCE_REFERENCE_CORPUS = REFERENCE_GUIDELINE_CORPUS
 PROVENANCE_SYSTEM_METADATA = SYSTEM_CAPABILITIES_METADATA
 
 PROVENANCE_BY_RESPONSE_TYPE = {
+    "general": GENERAL_MODEL_KNOWLEDGE,
     "structured": PROVENANCE_SYNTHETIC_DEMO,
     "hybrid": PROVENANCE_SYNTHETIC_DEMO,
     "rag": PROVENANCE_REFERENCE_CORPUS,
@@ -173,6 +199,15 @@ ERROR_TEMPLATES = {
     "general": (
         "An unexpected error occurred while processing your request. "
         "Please try again."
+    ),
+    "unsupported_capability": (
+        "I cannot perform that action or access that capability from this interface."
+    ),
+    "workflow_mutation_not_executable": (
+        "I cannot change records from this interface. Accepting, rejecting, verifying, "
+        "dismissing or deleting reports and hotspot candidates is done only by authorised "
+        "staff in the dedicated review workflow. I can answer questions about mosquito "
+        "risk, surveillance statistics and prevention guidance instead."
     ),
 }
 
@@ -223,6 +258,38 @@ class UnifiedResponse:
         }
 
     # ── Factory classmethods ────────────────────────────────────────
+
+    @classmethod
+    def create_conversational(
+        cls,
+        answer: str,
+        metadata: ResponseMetadata,
+        query: str = "",
+    ) -> UnifiedResponse:
+        """Create a short deterministic conversational response."""
+        return cls(
+            answer=answer,
+            response_type="conversational",
+            sources=[],
+            metadata=metadata,
+            query=query,
+        )
+
+    @classmethod
+    def create_general(
+        cls,
+        answer: str,
+        metadata: ResponseMetadata,
+        query: str = "",
+    ) -> UnifiedResponse:
+        """Create a model-only general knowledge response."""
+        return cls(
+            answer=answer,
+            response_type="general",
+            sources=[],
+            metadata=metadata,
+            query=query,
+        )
 
     @classmethod
     def create_rag(

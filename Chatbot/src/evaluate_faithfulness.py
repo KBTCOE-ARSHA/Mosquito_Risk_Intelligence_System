@@ -50,13 +50,14 @@ if str(PROJECT_ROOT) not in sys.path:
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from src.hybrid_retriever import HybridRetriever
+from src.hybrid_retriever import HybridRetriever, UNFILTERED_OFFLINE_EVALUATION
 from src.reranker import CrossEncoderReranker
 from src.parent_child_retriever import ParentChildRetriever
 from src.vectorstore import get_vectorstore
 from src.prompt_builder import PromptBuilder
 from src.llm import OllamaLLM
 from src.answer_formatter import AnswerFormatter
+from src.auth import ANONYMOUS_USER
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 REPORTS_DIR.mkdir(exist_ok=True)
@@ -315,7 +316,7 @@ def run_evaluation():
         q_start = time.time()
 
         # Stage 1: Hybrid retrieval
-        hybrid_results = hybrid_retriever.search(query=question, top_k=15, fetch_k=20)
+        hybrid_results = hybrid_retriever.search(query=question, top_k=15, fetch_k=20, user_context=UNFILTERED_OFFLINE_EVALUATION)
         candidate_docs = [doc for doc, _, _ in hybrid_results]
 
         # Stage 2: Rerank
@@ -323,7 +324,11 @@ def run_evaluation():
         reranked_docs = [doc for doc, _ in reranked]
 
         # Stage 3: Parent-child expansion
-        expanded_docs = parent_child.expand_context(retrieved_docs=reranked_docs, window_size=1)
+        expanded_docs = parent_child.expand_context(
+            retrieved_docs=reranked_docs,
+            window_size=1,
+            user_context=ANONYMOUS_USER,
+        )
 
         # Stage 4: Build prompt
         prompt, prompt_meta = prompt_builder.build(question=question, chunks=expanded_docs)

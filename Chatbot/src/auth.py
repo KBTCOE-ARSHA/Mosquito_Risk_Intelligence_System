@@ -12,20 +12,14 @@ may they access?"
 
 Authentication mechanism
 ~~~~~~~~~~~~~~~~~~~~~~~~
-This module resolves identity from bearer tokens configured via environment variables.
-This is explicitly **not production-grade** — it is the smallest mechanism that can
-demonstrate proper server-side RBAC locally.  When NMC provides an identity system
-(AD/LDAP/OIDC), only ``resolve_user()`` needs to change; the Role/Permission model and
-all downstream authorization checks remain unmodified.
-
-The tokens are:
-
-    ADMIN_TOKEN        — grants ``Role.ADMIN``
-    FIELD_WORKER_TOKEN — grants ``Role.FIELD_WORKER``
-    (no token / invalid) — defaults to ``Role.COMMUNITY``
-
-The legacy ``REPORTS_ADMIN_TOKEN`` / ``X-Reports-Admin-Token`` header is still accepted
-for backward compatibility and maps to ``Role.ADMIN``.
+``AuthProvider`` resolves request credentials into a normalized ``AuthResult`` and
+``UserContext``. The active local adapter looks up hashed prototype staff tokens in
+the staff store. A configured trusted parent verifier replaces that adapter for
+identity resolution; its transport and verification contract remain external.
+Missing credentials on public routes produce an anonymous community context.
+Supplied invalid or expired credentials are separate failure states and never
+silently become anonymous at the API boundary. The legacy
+``X-Reports-Admin-Token`` header remains accepted for prototype compatibility.
 
 Design invariants
 ~~~~~~~~~~~~~~~~~
@@ -50,7 +44,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Dict, FrozenSet, Optional, Set, Union
+from typing import Dict, FrozenSet, Optional, Protocol, Set, Union
 
 from dotenv import load_dotenv
 from pathlib import Path
@@ -94,6 +88,7 @@ class Permission(Enum):
 
     # ── Admin capabilities ──
     REVIEW_HOTSPOT_CANDIDATE = "review_hotspot_candidate"
+    PROMOTE_HOTSPOT_CANDIDATE = "promote_hotspot_candidate"
     MANAGE_REPORTS = "manage_reports"
     VIEW_SENSITIVE_DATA = "view_sensitive_data"
     MANAGE_USERS = "manage_users"
@@ -108,6 +103,7 @@ class DataClassification(Enum):
     OPERATIONAL = "operational"
     SENSITIVE = "sensitive"
     AUTHORITATIVE = "authoritative"
+    UNKNOWN = "unknown"
 
 
 # ── Role -> Permissions mapping ───────────────────────────────────────────────
@@ -131,6 +127,7 @@ _FIELD_WORKER_PERMISSIONS: Set[Permission] = _COMMUNITY_PERMISSIONS | {
 
 _ADMIN_PERMISSIONS: Set[Permission] = _FIELD_WORKER_PERMISSIONS | {
     Permission.REVIEW_HOTSPOT_CANDIDATE,
+    Permission.PROMOTE_HOTSPOT_CANDIDATE,
     Permission.MANAGE_REPORTS,
     Permission.VIEW_SENSITIVE_DATA,
     Permission.MANAGE_USERS,
@@ -177,6 +174,9 @@ class UserContext:
     authenticated: bool = False
     display_name: Optional[str] = None
     scope_zones: Optional[FrozenSet[str]] = None
+    actor_type: str = "human"
+    session_id: Optional[str] = None
+    expires_at: Optional[datetime] = None
 
     def has_permission(self, permission: Permission) -> bool:
         """Check whether this user holds *permission*."""
@@ -205,7 +205,10 @@ class UserContext:
             return True
         if zone is None:
             return False
-        return zone in self.scope_zones
+        try:
+            return zone in self.scope_zones
+        except (TypeError, AttributeError):
+            return False
 
 
 class PermissionDeniedError(Exception):
@@ -219,7 +222,33 @@ ANONYMOUS_USER = UserContext(
     user_id="anonymous",
     permissions=frozenset(ROLE_PERMISSIONS[Role.COMMUNITY]),
     authenticated=False,
+    actor_type="community",
 )
+
+
+class AuthState(str, Enum):
+    ANONYMOUS = "anonymous"
+    AUTHENTICATED = "authenticated"
+    INVALID = "invalid"
+    EXPIRED = "expired"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class AuthResult:
+    user: UserContext
+    state: AuthState
+    credential_supplied: bool
+
+
+class AuthProvider(Protocol):
+    """Resolve request credentials into a server-derived identity state."""
+
+    def resolve(
+        self, authorization: Optional[str], legacy_token: Optional[str],
+        db_path: Optional[Path | str] = None,
+    ) -> AuthResult:
+        ...
 
 
 # ── Staff identity database initialization & resolution (Phase 7G) ────────────
@@ -269,6 +298,9 @@ def init_staff_db(db_path: Optional[Path | str] = None) -> None:
 
 def is_staff_configured(db_path: Optional[Path | str] = None) -> bool:
     """Return True if at least one active staff user is provisioned in the database."""
+    from src.identity_provider import parent_identity_configured
+    if parent_identity_configured():
+        return True
     target_path = _get_reports_db_path(db_path)
     if not target_path.is_file():
         return False
@@ -359,10 +391,57 @@ def _resolve_from_token(token: str, db_path: Optional[Path | str] = None) -> Opt
                 authenticated=True,
                 display_name=row["name"],
                 scope_zones=scope_zones,
+                actor_type="human",
             )
     except sqlite3.Error as exc:
         logger.warning("Failed to query staff_users table: %s", exc)
         return None
+
+
+class LocalTokenAuthProvider:
+    """Active prototype adapter: hashed-token lookup in the existing staff store."""
+
+    def resolve(
+        self, authorization: Optional[str], legacy_token: Optional[str],
+        db_path: Optional[Path | str] = None,
+    ) -> AuthResult:
+        supplied = bool(authorization or legacy_token)
+        if not supplied:
+            return AuthResult(ANONYMOUS_USER, AuthState.ANONYMOUS, False)
+
+        # Preserve the existing bearer-first, legacy-header-second lookup.
+        if authorization:
+            token = authorization[7:] if authorization.lower().startswith("bearer ") else authorization
+            token = token.strip()
+            if token:
+                user = _resolve_from_token(token, db_path=db_path)
+                if user is not None:
+                    return AuthResult(user, AuthState.AUTHENTICATED, True)
+            logger.warning("Unrecognized or revoked bearer token presented")
+
+        if legacy_token:
+            token = legacy_token.strip()
+            if token:
+                user = _resolve_from_token(token, db_path=db_path)
+                if user is not None:
+                    return AuthResult(user, AuthState.AUTHENTICATED, True)
+            logger.warning("Unrecognized or revoked legacy token presented")
+
+        return AuthResult(ANONYMOUS_USER, AuthState.INVALID, True)
+
+
+_local_auth_provider: AuthProvider = LocalTokenAuthProvider()
+
+
+def resolve_auth_result(
+    authorization: Optional[str] = None,
+    legacy_token: Optional[str] = None,
+    db_path: Optional[Path | str] = None,
+) -> AuthResult:
+    """Select the configured server-side provider; never use browser role/scope."""
+    from src.identity_provider import ParentAppAuthProvider, parent_identity_configured
+    provider: AuthProvider = ParentAppAuthProvider() if parent_identity_configured() else _local_auth_provider
+    return provider.resolve(authorization, legacy_token, db_path)
 
 
 def resolve_user_from_headers(
@@ -370,33 +449,6 @@ def resolve_user_from_headers(
     legacy_token: Optional[str] = None,
     db_path: Optional[Path | str] = None,
 ) -> tuple[UserContext, bool]:
-    """
-    Determine caller's ``UserContext`` and whether a token was supplied.
-    Returns (user_context, token_was_supplied).
-    """
-    token_supplied = False
-
-    # Try Authorization header (Bearer scheme)
-    if authorization:
-        token_supplied = True
-        token = authorization
-        if token.lower().startswith("bearer "):
-            token = token[7:]
-        token = token.strip()
-        if token:
-            user = _resolve_from_token(token, db_path=db_path)
-            if user is not None:
-                return user, True
-            logger.warning("Unrecognized or revoked bearer token presented; treating as anonymous")
-
-    # Try legacy header
-    if legacy_token:
-        token_supplied = True
-        token = legacy_token.strip()
-        if token:
-            user = _resolve_from_token(token, db_path=db_path)
-            if user is not None:
-                return user, True
-            logger.warning("Unrecognized or revoked legacy token presented; treating as anonymous")
-
-    return ANONYMOUS_USER, token_supplied
+    """Backward-compatible tuple view of the server-derived auth result."""
+    result = resolve_auth_result(authorization, legacy_token, db_path)
+    return result.user, result.credential_supplied

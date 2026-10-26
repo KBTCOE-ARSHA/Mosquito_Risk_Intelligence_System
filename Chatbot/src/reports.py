@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Set
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from src.provenance import SourceType, VerificationStatus
 from src.vision import VisionAssessmentClient, VisionAssessmentResult
@@ -37,7 +37,11 @@ ALLOWED_IMAGE_MIME_TYPES = {
     "image/png": "PNG",
     "image/webp": "WEBP",
 }
-ALLOWED_REPORT_STATUSES = {"pending_verification", "verified", "dismissed"}
+# Human review decisions. ``dismissed`` is the legacy disposition and stays valid
+# so existing rows, clients and audit history keep their meaning; new reviews
+# record the specific decision instead.
+HUMAN_REVIEW_DECISIONS = {"verified", "rejected", "needs_inspection", "duplicate"}
+ALLOWED_REPORT_STATUSES = {"pending_verification", "dismissed"} | HUMAN_REVIEW_DECISIONS
 
 # Phase 7D — verification state model.
 #
@@ -48,15 +52,24 @@ REPORT_STATUS_TO_VERIFICATION = {
     "pending_verification": VerificationStatus.PENDING_VERIFICATION,
     "verified": VerificationStatus.HUMAN_VERIFIED,
     "dismissed": VerificationStatus.UNVERIFIED,
+    "rejected": VerificationStatus.UNVERIFIED,
+    "duplicate": VerificationStatus.UNVERIFIED,
+    # A field inspection was requested: no final human determination exists yet.
+    "needs_inspection": VerificationStatus.PENDING_VERIFICATION,
 }
 
 # Valid status transitions. `dismissed` is a terminal disposition (not a
 # verification state); re-opening a dismissed report is a deliberate, audited
 # transition that routes through `pending_verification`.
 VALID_TRANSITIONS = {
-    "pending_verification": {"verified", "dismissed"},
+    "pending_verification": {"verified", "rejected", "needs_inspection", "duplicate", "dismissed"},
+    # Inspection is an intermediate human decision; the inspector then decides.
+    "needs_inspection": {"verified", "rejected", "duplicate", "dismissed", "pending_verification"},
+    "verified": {"rejected", "dismissed", "pending_verification"},
+    # Terminal dispositions re-open only through pending_verification.
+    "rejected": {"pending_verification"},
+    "duplicate": {"pending_verification"},
     "dismissed": {"pending_verification"},
-    "verified": {"dismissed", "pending_verification"},
 }
 
 # Audit event types. Kept distinct from verification status so an event records
@@ -65,6 +78,11 @@ EVENT_SUBMITTED = "submitted"
 EVENT_VERIFIED = "verified"
 EVENT_DISMISSED = "dismissed"
 EVENT_REOPENED = "reopened"
+EVENT_REJECTED = "rejected"
+EVENT_NEEDS_INSPECTION = "needs_inspection"
+EVENT_DUPLICATE = "duplicate"
+EVENT_JURISDICTION_ASSIGNED = "jurisdiction_assigned"
+EVENT_JURISDICTION_REASSIGNED = "jurisdiction_reassigned"
 
 _STORED_IMAGE_NAME = re.compile(r"^rpt_[0-9a-f]{12}\.(?:jpg|png|webp)$")
 
@@ -73,8 +91,84 @@ class ReportValidationError(ValueError):
     """Raised when a citizen report does not meet the public input contract."""
 
 
+class ReportConflictError(ReportValidationError):
+    """Raised when a reviewer acted on a report state that is no longer current."""
+
+
+class ReportAuthorityError(ReportValidationError):
+    """Raised when a report state change is attempted without a human staff actor.
+
+    This is a fail-closed guard local to the domain helper. ``PolicyEngine`` remains
+    the authorization authority; this only ensures a direct in-process call cannot
+    write an audit row that falsely asserts a human verification.
+    """
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _citizen_reports_ddl(table: str) -> str:
+    statuses = ", ".join(f"'{status}'" for status in sorted(ALLOWED_REPORT_STATUSES))
+    return f"""
+        CREATE TABLE IF NOT EXISTS {table} (
+            report_id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            updated_at TEXT,
+            user_query TEXT,
+            image_filename TEXT,
+            latitude REAL,
+            longitude REAL,
+            location_accuracy REAL,
+            detected_zone TEXT,
+            zone_source TEXT,
+            assigned_at TEXT,
+            assigned_by TEXT,
+            ai_visual_assessment TEXT,
+            ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
+            ai_assessment_snapshot TEXT,
+            status TEXT NOT NULL DEFAULT 'pending_verification'
+                CHECK(status IN ({statuses})),
+            language TEXT NOT NULL DEFAULT 'en',
+            admin_notes TEXT,
+            verified_at TEXT,
+            verified_by TEXT,
+            reviewed_at TEXT,
+            reviewed_by TEXT
+        );
+    """
+
+
+def _migrate_status_check_constraint(conn: sqlite3.Connection) -> None:
+    """Widen the status CHECK on an existing store without losing a row.
+
+    SQLite cannot alter a CHECK constraint, so a store created before the human
+    review decisions existed is rebuilt: every row is copied into a table with
+    the current constraint, then the tables are swapped. It runs in one
+    transaction, so a failure leaves the original table untouched. A store
+    already on the current vocabulary is left alone.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'citizen_reports'"
+    ).fetchone()
+    if row is None or all(f"'{status}'" in row[0] for status in ALLOWED_REPORT_STATUSES):
+        return
+
+    columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(citizen_reports)"))
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TABLE IF EXISTS citizen_reports_migrating")
+        conn.execute(_citizen_reports_ddl("citizen_reports_migrating"))
+        conn.execute(
+            f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
+        )
+        conn.execute("DROP TABLE citizen_reports")
+        conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def init_reports_db() -> None:
@@ -84,34 +178,15 @@ def init_reports_db() -> None:
 
     with sqlite3.connect(REPORTS_DB_PATH) as conn:
         cursor = conn.cursor()
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS citizen_reports (
-                report_id TEXT PRIMARY KEY,
-                created_at TEXT NOT NULL,
-                updated_at TEXT,
-                user_query TEXT,
-                image_filename TEXT,
-                latitude REAL,
-                longitude REAL,
-                location_accuracy REAL,
-                detected_zone TEXT,
-                ai_visual_assessment TEXT,
-                ai_risk_score TEXT CHECK(ai_risk_score IN ('High', 'Medium', 'Low', 'Indeterminate')),
-                ai_assessment_snapshot TEXT,
-                status TEXT NOT NULL DEFAULT 'pending_verification'
-                    CHECK(status IN ('pending_verification', 'verified', 'dismissed')),
-                language TEXT NOT NULL DEFAULT 'en',
-                admin_notes TEXT,
-                verified_at TEXT,
-                verified_by TEXT
-            );
-            """
-        )
+        cursor.execute(_citizen_reports_ddl("citizen_reports"))
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
-        for column in ("updated_at", "verified_at", "verified_by", "ai_assessment_snapshot"):
+        for column in (
+            "updated_at", "verified_at", "verified_by", "ai_assessment_snapshot",
+            "reviewed_at", "reviewed_by", "zone_source", "assigned_at", "assigned_by",
+        ):
             if column not in existing_columns:
                 cursor.execute(f"ALTER TABLE citizen_reports ADD COLUMN {column} TEXT")
+        _migrate_status_check_constraint(conn)
         cursor.execute("UPDATE citizen_reports SET updated_at = created_at WHERE updated_at IS NULL")
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_citizen_reports_status_created "
@@ -177,7 +252,14 @@ def validate_image_bytes(image_bytes: bytes, extension: str) -> str:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 detected_format = image.format
                 image.load()
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning, OSError, UnidentifiedImageError, ValueError) as exc:
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        OSError,
+        SyntaxError,
+        UnidentifiedImageError,
+        ValueError,
+    ) as exc:
         raise ReportValidationError("Photo is not a valid supported image.") from exc
 
     expected_extension = ALLOWED_IMAGE_FORMATS.get(detected_format or "")
@@ -265,7 +347,7 @@ def assess_visual_evidence(
             result = client.assess_image(image_bytes=image_bytes, user_notes=user_query)
             return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=True)
         except Exception as exc:
-            logger.warning("Vision client execution failed: %s", exc)
+            logger.warning("Vision client execution failed (type=%s)", type(exc).__name__)
             result = VisionAssessmentResult(
                 assessment="indeterminate",
                 risk="Indeterminate",
@@ -277,7 +359,7 @@ def assess_visual_evidence(
                     "awaiting manual inspection by a Nashik vector control officer."
                 ),
                 success=False,
-                error=str(exc),
+                error="Vision client execution failed",
             )
             return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
 
@@ -323,6 +405,19 @@ def save_report(
     if image_bytes:
         extension = image_extension or ""
         approved_extension = validate_image_bytes(image_bytes, extension)
+        # Validation does not remove metadata. Re-encode only decoded pixels,
+        # applying orientation first so browser-visible rotation is preserved.
+        with Image.open(io.BytesIO(image_bytes)) as original:
+            oriented = ImageOps.exif_transpose(original)
+            mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
+            pixels = oriented.convert(mode)
+            clean = Image.new(mode, pixels.size)
+            clean.paste(pixels)
+            output = io.BytesIO()
+            clean.save(output, format={".jpg": "JPEG", ".png": "PNG", ".webp": "WEBP"}[approved_extension])
+            image_bytes = output.getvalue()
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise ReportValidationError("Processed photo file size exceeds 5MB limit.")
         image_path = _safe_upload_path(report_id, approved_extension)
         image_filename = image_path.name
 
@@ -425,6 +520,7 @@ def get_report_scope_data(report_id: str) -> Optional[Dict[str, Any]]:
 def list_reports(
     status_filter: Optional[str] = None,
     scope_zones: Optional[FrozenSet[str] | Set[str]] = None,
+    include_unassigned: bool = False,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
     """List reports for an already-authorized staff caller, filtered by scope if restricted."""
@@ -439,10 +535,13 @@ def list_reports(
 
     if scope_zones is not None:
         if not scope_zones:
-            clauses.append("1 = 0")
+            clauses.append("detected_zone IS NULL" if include_unassigned else "1 = 0")
         else:
             placeholders = ",".join("?" for _ in scope_zones)
-            clauses.append(f"detected_zone IN ({placeholders})")
+            zone_clause = f"detected_zone IN ({placeholders})"
+            if include_unassigned:
+                zone_clause = f"({zone_clause} OR detected_zone IS NULL)"
+            clauses.append(zone_clause)
             params.extend(list(scope_zones))
 
     if clauses:
@@ -454,6 +553,113 @@ def list_reports(
         conn.row_factory = sqlite3.Row
         rows = conn.execute(query, tuple(params)).fetchall()
     return [_report_row_to_dict(row) for row in rows]
+
+
+def list_assignable_jurisdictions() -> List[str]:
+    """Return configured staff jurisdiction names without inferring geographic boundaries."""
+    init_reports_db()
+    zones: set[str] = set()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT scope_zones FROM staff_users WHERE is_active = 1 AND scope_zones IS NOT NULL"
+        ).fetchall()
+    for (raw_scope,) in rows:
+        try:
+            parsed = json.loads(raw_scope)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(parsed, list):
+            continue
+        for zone in parsed:
+            if isinstance(zone, str) and zone.strip():
+                zones.add(zone.strip())
+    return sorted(zones)
+
+
+def assign_report_jurisdiction(
+    report_id: str,
+    zone: str,
+    *,
+    assigned_by: str,
+    actor_type: str,
+    expected_zone: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Apply an explicit human jurisdiction assignment with provenance and audit."""
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise ReportAuthorityError("Jurisdiction assignment requires a human staff actor.")
+    if not isinstance(assigned_by, str) or not assigned_by.strip():
+        raise ReportAuthorityError("Jurisdiction assignment requires an attributable actor identity.")
+    if not isinstance(zone, str) or not zone.strip() or len(zone.strip()) > 100:
+        raise ReportValidationError("A valid jurisdiction zone is required.")
+    normalized_zone = zone.strip()
+    if expected_zone is not None:
+        if not isinstance(expected_zone, str) or not expected_zone.strip() or len(expected_zone.strip()) > 100:
+            raise ReportValidationError("Invalid expected jurisdiction zone.")
+        expected_zone = expected_zone.strip()
+
+    valid_zones = set(list_assignable_jurisdictions())
+    if normalized_zone not in valid_zones:
+        raise ReportValidationError("Jurisdiction zone is not configured for an active staff scope.")
+
+    assigned_at = _utc_now()
+    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        current = conn.execute(
+            "SELECT detected_zone, status FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+        if current is None:
+            return None
+        previous_zone = current["detected_zone"]
+        if previous_zone != expected_zone:
+            raise ReportConflictError(
+                "Report jurisdiction changed since it was reviewed; reload before assigning."
+            )
+        if previous_zone == normalized_zone:
+            raise ReportValidationError("Report is already assigned to that jurisdiction.")
+
+        if expected_zone is None:
+            cursor = conn.execute(
+                """
+                UPDATE citizen_reports
+                SET detected_zone = ?, zone_source = 'human_assigned', assigned_at = ?,
+                    assigned_by = ?, updated_at = ?
+                WHERE report_id = ? AND detected_zone IS NULL
+                """,
+                (normalized_zone, assigned_at, assigned_by, assigned_at, report_id),
+            )
+        else:
+            cursor = conn.execute(
+                """
+                UPDATE citizen_reports
+                SET detected_zone = ?, zone_source = 'human_assigned', assigned_at = ?,
+                    assigned_by = ?, updated_at = ?
+                WHERE report_id = ? AND detected_zone = ?
+                """,
+                (normalized_zone, assigned_at, assigned_by, assigned_at, report_id, expected_zone),
+            )
+        if cursor.rowcount == 0:
+            raise ReportConflictError(
+                "Report jurisdiction changed concurrently; reload before assigning."
+            )
+
+        _record_event(
+            conn,
+            report_id=report_id,
+            event_type=(
+                EVENT_JURISDICTION_REASSIGNED if previous_zone is not None
+                else EVENT_JURISDICTION_ASSIGNED
+            ),
+            previous_status=current["status"],
+            new_status=current["status"],
+            actor_type="staff",
+            actor_id=assigned_by,
+            reason=f"Jurisdiction assigned to {normalized_zone}",
+            timestamp=assigned_at,
+        )
+        row = conn.execute(
+            "SELECT * FROM citizen_reports WHERE report_id = ?", (report_id,)
+        ).fetchone()
+    return _report_row_to_dict(row)
 
 
 def get_report_image_path(report_id: str) -> Optional[Path]:
@@ -514,21 +720,47 @@ def update_report_status(
     new_status: str,
     admin_notes: Optional[str] = None,
     verified_by: Optional[str] = None,
+    *,
+    actor_type: str,
+    expected_status: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Apply an authorized staff review state; never write to ``hotspots.db``.
 
     A state change is rejected unless it is an allowed transition from the report's
     current status, and every accepted change is recorded as an audit event in the same
     transaction. The original AI assessment snapshot is never overwritten by this path.
+
+    ``actor_type`` is required and must be ``"human"``. Report verification is a
+    human-authority action, so this helper refuses before opening a transaction
+    rather than trusting that an endpoint-level policy check ran. ``verified_by``
+    must carry a real identity — a missing actor refuses the write instead of
+    fabricating attribution.
+
+    ``expected_status`` is the status the reviewer was looking at. When given and
+    no longer current, the decision is refused with ``ReportConflictError`` so a
+    stale screen cannot overwrite another reviewer's decision. Every decision
+    records the reviewer and time in ``reviewed_by``/``reviewed_at``.
     """
+    # Fail closed before any DB work: no actor context, no state change.
+    if not isinstance(actor_type, str) or actor_type != "human":
+        raise ReportAuthorityError(
+            "Report verification requires a human staff actor."
+        )
+    if not isinstance(verified_by, str) or not verified_by.strip():
+        raise ReportAuthorityError(
+            "Report verification requires an attributable actor identity."
+        )
+
     init_reports_db()
     if new_status not in ALLOWED_REPORT_STATUSES:
         raise ReportValidationError("Invalid report status.")
     if admin_notes is not None and len(admin_notes) > 2000:
         raise ReportValidationError("Admin notes must be 2000 characters or fewer.")
 
-    actor_type = "staff"
-    actor_id = verified_by if verified_by else "unknown"
+    # The audit column vocabulary is {citizen, staff} — a different axis from the
+    # {human, ai_agent} guard above, which proves a human authored this transition.
+    audit_actor_type = "staff"
+    actor_id = verified_by
 
     updated_at = _utc_now()
     verified_at = updated_at if new_status == "verified" else None
@@ -541,6 +773,10 @@ def update_report_status(
             return None
 
         previous_status = current["status"]
+        if expected_status is not None and expected_status != previous_status:
+            raise ReportConflictError(
+                f"Report is now '{previous_status}', not '{expected_status}'; reload before deciding."
+            )
         if previous_status == new_status:
             raise ReportValidationError(
                 f"Report is already '{new_status}'; no transition to record."
@@ -553,6 +789,9 @@ def update_report_status(
 
         event_type = {
             "verified": EVENT_VERIFIED,
+            "rejected": EVENT_REJECTED,
+            "needs_inspection": EVENT_NEEDS_INSPECTION,
+            "duplicate": EVENT_DUPLICATE,
             "dismissed": EVENT_DISMISSED,
             "pending_verification": EVENT_REOPENED,
         }[new_status]
@@ -562,12 +801,14 @@ def update_report_status(
         cursor = conn.execute(
             """
             UPDATE citizen_reports
-            SET status = ?, admin_notes = ?, updated_at = ?, verified_at = ?, verified_by = ?
+            SET status = ?, admin_notes = ?, updated_at = ?, verified_at = ?, verified_by = ?,
+                reviewed_at = ?, reviewed_by = ?
             WHERE report_id = ? AND status = ?
             """,
             (
                 new_status, admin_notes, updated_at, verified_at,
-                verified_by if verified_at else None, report_id, previous_status,
+                verified_by if verified_at else None,
+                updated_at, verified_by, report_id, previous_status,
             ),
         )
         if cursor.rowcount == 0:
@@ -581,7 +822,7 @@ def update_report_status(
             event_type=event_type,
             previous_status=previous_status,
             new_status=new_status,
-            actor_type=actor_type,
+            actor_type=audit_actor_type,
             actor_id=actor_id,
             reason=admin_notes,
             timestamp=updated_at,

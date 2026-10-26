@@ -1,0 +1,39 @@
+# Contact - Nashik Municipal Corporation (health-related contacts, six divisional offices and public helplines)
+Source: Nashik Municipal Corporation (NMC)
+URL: https://nmc.gov.in/home/getfrontpage/7/191/E
+Published/updated: page timestamp shown "31-10-2025 11:01:13" (label not stated). The helpline numbers come from the NMC homepage https://nmc.gov.in/ (also fetched 2026-09-28), whose footer reads "Last updated on 9 March 2025".
+Retrieved: 2026-09-28
+Licence: NMC Website Policy (https://nmc.gov.in/home/getfrontpage/237): content is owned by Nashik Municipal Corporation; the source must be acknowledged as "Nashik Municipal Corporation"; not for commercial use.
+Scope note: Official NMC contact details for the Medical & Health Department and the six divisional (ward) offices, plus the general helplines on the NMC homepage. The page lists NO dedicated dengue or malaria helpline and NO Malaria Department phone number. Numbers are as published; verify them before giving them to citizens.
+
+## NMC head office and public helplines (from https://nmc.gov.in/)
+- Address: Rajiv Gandhi Bhavan, Sharanpur Road, Nashik. Phone: 0253 - 2575631 / 2 / 3 / 4
+- Helpline No.: 14420
+- Grievance: +91-7030300300 (Marathi label on the homepage: "एनएमसी तक्रार निवारण हेल्पलाइन", i.e. NMC grievance redressal helpline)
+- Toll Free NMC: 1800 233 1982
+- Smart street light complaints: 1800 2677 953 (Marathi label "स्मार्ट स्ट्रीट लाईट तक्रार")
+- Online grievance portal linked from the homepage: https://grievance.nmcutilities.in/
+
+## Medical & Health Department (as listed on the Contact page)
+| Designation | Department | Phone (Off.) | Email |
+| Director | Solid Waste Management Department | 2572062 | dir_swm@nmc.gov.in |
+| Medical Superintendent | (Medical & Health Department) | 2222534/2317292 | med_sup@nmc.gov.in |
+
+Note: on the NMC website the Health Department's mosquito-control and Malaria Department description sits on the "Solid Waste Management" department page (https://nmc.gov.in/home/getfrontpage/11/11/M).
+
+## Divisional offices (विभागीय कार्यालय): the six NMC divisions
+| Division | Address (as listed) | Email | Phone |
+| Satpur | Satpur Road, Satpur, Nashik | do_satpur@nmc.gov.in | +91 253 2350367 |
+| CIDCO (New Nashik) | CIDCO, Nashik | do_newnashik@nmc.gov.in | +91 253 2390768 |
+| Nashik (East) | Nashik (East), Nashik | do_nashikeast@nmc.gov.in | +91 253 2597982 |
+| Nashik (West) | Nashik (West), Nashik | do_nashikwest@nmc.gov.in | +91 253 2582348 |
+| Nashik Road | Nashik Road, Nashik | do_nashikroad@nmc.gov.in | +91 253 2460234 |
+| Panchavati | Panchavati, Nashik | do_panchavati@nmc.gov.in | +91 253 2513490 |
+
+The same page names the Public Works divisions as Panchavati, Nashik West, New Nashik, Nashik East, Satpur and Nashik Road, and uses "New Nashik (Cidco) Division" as the name of the CIDCO division.
+
+## Other contacts on the same page that may matter for vector-control coordination
+| Designation | Department | Phone (Off.) | Email |
+| Chief Fire Officer | Disaster Management Department | 2509766/2590871 | cfo@nmc.gov.in |
+| Garden Superintendent | Garden & Tree Authority Department | 222536/2312753 | garden_sup@nmc.gov.in |
+| Public Relation Officer | Public Relation Department | 2222456/2222495 | pro@nmc.gov.in |

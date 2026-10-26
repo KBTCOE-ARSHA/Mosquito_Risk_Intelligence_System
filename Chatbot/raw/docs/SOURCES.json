@@ -1,0 +1,685 @@
+[
+  {
+    "file": "ARSHA_Nashik_Public_Data_Availability.txt",
+    "title": "ARSHA project note (unofficial): public availability of Nashik mosquito-borne disease data",
+    "organization": "ARSHA project (unofficial note)",
+    "authority": "ARSHA project maintainers",
+    "url": "",
+    "published": "2026-09-28",
+    "retrieved": "2026-09-28",
+    "licence": "Project-authored text",
+    "doc_type": "Project note",
+    "topics": [
+      "Nashik",
+      "data availability",
+      "hotspots"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "CDC_Culex_Mosquitoes.txt",
+    "title": "CDC: About Culex Mosquitoes",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/about/culex-mosquitoes.html",
+    "published": "Last updated September 3, 2025; last reviewed September 3, 2025",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "Culex",
+      "life cycle",
+      "West Nile",
+      "breeding sites",
+      "larvae"
+    ]
+  },
+  {
+    "file": "CDC_Dengue_Symptoms_Testing.txt",
+    "title": "CDC: Symptoms of Dengue and Testing",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/dengue/signs-symptoms/index.html",
+    "published": "Last updated August 7, 2025; last reviewed May 22, 2025",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "dengue",
+      "symptoms",
+      "warning signs",
+      "severe dengue",
+      "testing"
+    ]
+  },
+  {
+    "file": "CDC_Insecticide_Resistance.txt",
+    "title": "CDC: Resistance and Efficacy Testing",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/php/insecticide-resistance/index.html",
+    "published": "Last updated March 26, 2026; last reviewed March 26, 2026",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "insecticide resistance",
+      "resistance testing",
+      "vector control",
+      "CDC bottle bioassay"
+    ]
+  },
+  {
+    "file": "CDC_Mosquito_Control_At_Home.txt",
+    "title": "CDC: Mosquito Control at Home",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/mosquito-control/mosquito-control-at-home.html",
+    "published": "Last updated April 16, 2024; last reviewed April 16, 2024",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "source reduction",
+      "breeding sites",
+      "standing water",
+      "household prevention"
+    ]
+  },
+  {
+    "file": "CDC_Mosquito_Life_Cycle_Aedes.txt",
+    "title": "CDC: Life Cycle of Aedes Mosquitoes",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/about/life-cycle-of-aedes-mosquitoes.html",
+    "published": "Last updated April 16, 2024; last reviewed April 16, 2024",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "Aedes aegypti",
+      "Aedes albopictus",
+      "life cycle",
+      "breeding sites",
+      "larvae"
+    ]
+  },
+  {
+    "file": "CDC_Mosquito_Life_Cycle_Anopheles.txt",
+    "title": "CDC: Life Cycle of Anopheles Mosquitoes",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/about/life-cycle-of-anopheles-mosquitoes.html",
+    "published": "Last updated May 14, 2024; last reviewed May 14, 2024",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "Anopheles",
+      "life cycle",
+      "malaria vector",
+      "breeding sites",
+      "larvae"
+    ]
+  },
+  {
+    "file": "CDC_Preventing_Mosquito_Bites.txt",
+    "title": "CDC: Preventing Mosquito Bites",
+    "organization": "CDC",
+    "authority": "U.S. Centers for Disease Control and Prevention",
+    "url": "https://www.cdc.gov/mosquitoes/prevention/index.html",
+    "published": "Last updated August 28, 2024; last reviewed August 28, 2024",
+    "retrieved": "2026-09-28",
+    "licence": "CDC public domain (US Government work); attribution requested, no endorsement implied",
+    "doc_type": "Guidance",
+    "topics": [
+      "bite prevention",
+      "repellents",
+      "protective clothing",
+      "household prevention"
+    ]
+  },
+  {
+    "file": "ICMR_NIMR_Insecticide_Resistance_Malaria_Vectors_India_2022.txt",
+    "title": "ICMR-NIMR: Insecticide resistance status of malaria vectors in the malaria endemic states of India: implications and way forward for malaria elimination",
+    "organization": "ICMR-NIMR",
+    "authority": "ICMR-National Institute of Malaria Research (NIMR) and Indian Council of Medical Research, Department of Health Research, Government of India",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9732330/",
+    "published": "Heliyon 2022 Nov 26;8(12):e11902, doi:10.1016/j.heliyon.2022.e11902 (ICMR-commissioned multicentric study, 2017-2019)",
+    "retrieved": "2026-09-28",
+    "licence": "CC BY 4.0 (open access article); authors from ICMR-NIMR, ICMR, NVBDCP, ICGEB",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "insecticide resistance",
+      "An. culicifacies",
+      "Maharashtra",
+      "Gadchiroli",
+      "DDT",
+      "malathion",
+      "pyrethroids",
+      "resistance management"
+    ]
+  },
+  {
+    "file": "NCVBDC_Chikungunya_Facts.txt",
+    "title": "NCVBDC: Facts about the Chikungunya",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=2&sublinkid=5968&lid=3764",
+    "published": "NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "chikungunya",
+      "symptoms",
+      "Aedes aegypti",
+      "diagnosis",
+      "prevention",
+      "temephos",
+      "larvivorous fish"
+    ]
+  },
+  {
+    "file": "NCVBDC_Compendium_Entomological_Surveillance_Vector_Control.txt",
+    "title": "NCVBDC: Compendium on Entomological Surveillance & Vector Control in India",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/Compendium-Entomological-Surveillance&Vector-Control-India.pdf",
+    "published": "not stated (NVBDCP compendium; content cites 2016 documents)",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Guideline",
+    "topics": [
+      "entomological surveillance",
+      "house index",
+      "container index",
+      "Breteau index",
+      "larval source management",
+      "temephos",
+      "Bti",
+      "IRS",
+      "fogging",
+      "insecticide resistance",
+      "IVM"
+    ]
+  },
+  {
+    "file": "NCVBDC_Dengue_Overview.txt",
+    "title": "NCVBDC: Dengue (NCVBDC disease pages)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=1&sublinkid=5776&lid=3690",
+    "published": "NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "dengue",
+      "symptoms",
+      "Aedes aegypti",
+      "vector control",
+      "case management",
+      "prevention",
+      "sentinel surveillance"
+    ]
+  },
+  {
+    "file": "NCVBDC_Insecticide_Formulations_Dosage_2022.txt",
+    "title": "NCVBDC: Insecticides - Formulations and Dosage (IRS and Larvicide)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/Doc/tech-specification/Insecticides-Formulations_Dosage(IRS%20and%20Larvicide).pdf",
+    "published": "Updated on 09.12.2022",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Guideline",
+    "topics": [
+      "insecticides",
+      "IRS",
+      "fogging",
+      "space spray",
+      "larvicides",
+      "temephos",
+      "Bti",
+      "malathion",
+      "dosage"
+    ]
+  },
+  {
+    "file": "NCVBDC_Malaria_Overview.txt",
+    "title": "NCVBDC: Malaria (NCVBDC disease pages)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/index1.php?lang=1&level=1&sublinkid=5784&lid=3689",
+    "published": "NCVBDC website footer shows 'Updated On : September 28, 2026' (site-wide); page-level date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "malaria",
+      "symptoms",
+      "severe malaria",
+      "Anopheles culicifacies",
+      "vectors",
+      "control strategies",
+      "NSP 2023-27"
+    ]
+  },
+  {
+    "file": "NCVBDC_Malaria_Treatment_Policy_MPHW_Module_2025.txt",
+    "title": "NCVBDC: Malaria Training Module for MPHW 2025 (treatment and transmission sections)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/Doc/Malaria-Training-Module-MPHW-2025.pdf",
+    "published": "2025",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Manual",
+    "topics": [
+      "malaria",
+      "treatment policy",
+      "ACT-SP",
+      "ACT-AL",
+      "primaquine",
+      "chloroquine",
+      "severe malaria"
+    ]
+  },
+  {
+    "file": "NCVBDC_Mosquito_Control_Guidelines.txt",
+    "title": "ARSHA project summary (unofficial): mosquito species, breeding and larval control",
+    "organization": "ARSHA project (unofficial summary)",
+    "authority": "ARSHA project maintainers",
+    "url": "",
+    "published": "2026-08-31",
+    "retrieved": "",
+    "licence": "Project-authored text",
+    "doc_type": "Project summary",
+    "topics": [],
+    "note": "ARSHA project summary written for this prototype from NCVBDC/WHO guidance; not an official NCVBDC, WHO or NMC document"
+  },
+  {
+    "file": "NCVBDC_National_Framework_Malaria_Elimination_2016_2030.txt",
+    "title": "NCVBDC: National Framework for Malaria Elimination in India 2016-2030 (selected sections)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/National-framework-for-malaria-elimination-in-India-2016%E2%80%932030.pdf",
+    "published": "2016 (Framework period 2016-2030)",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Guideline",
+    "topics": [
+      "malaria",
+      "elimination",
+      "Anopheles vectors",
+      "An. culicifacies",
+      "An. stephensi",
+      "insecticide resistance",
+      "transmission season"
+    ]
+  },
+  {
+    "file": "NCVBDC_NSP_Malaria_2023_27_Vector_Control.txt",
+    "title": "NCVBDC: National Strategic Plan for Malaria Elimination 2023-27 (selected sections)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/Doc/National-Strategic-Plan-Malaria-2023-27.pdf",
+    "published": "2023 (plan period 2023-2027)",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Guideline",
+    "topics": [
+      "malaria",
+      "vector control",
+      "IRS",
+      "LLIN",
+      "larval source management",
+      "insecticide resistance",
+      "treatment",
+      "entomological surveillance"
+    ]
+  },
+  {
+    "file": "NCVBDC_Statewise_Chikungunya_Cases.txt",
+    "title": "NCVBDC: Chikungunya Cases in the Country (2021-2026, provisional till 30th April 2026)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/63661226801781154716.pdf",
+    "published": "2026 figures provisional till 30th April 2026 (as stated in table)",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Statistics",
+    "topics": [
+      "chikungunya",
+      "statistics",
+      "state-wise",
+      "Maharashtra",
+      "cases"
+    ]
+  },
+  {
+    "file": "NCVBDC_Statewise_Dengue_Cases.txt",
+    "title": "NCVBDC: Dengue Cases and Deaths in the Country (2021-2026, provisional till 30th April 2026)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/Doc/Dengue-Cases-deaths-2021-2026-till-April.pdf",
+    "published": "2026 figures provisional till 30th April 2026 (as stated in table)",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Statistics",
+    "topics": [
+      "dengue",
+      "statistics",
+      "state-wise",
+      "Maharashtra",
+      "cases",
+      "deaths"
+    ]
+  },
+  {
+    "file": "NCVBDC_Statewise_Malaria_Situation.txt",
+    "title": "NCVBDC: Malaria Situation in India from 2022 (state-wise, 2026 upto July)",
+    "organization": "NCVBDC",
+    "authority": "National Center for Vector Borne Diseases Control (NCVBDC), Directorate General of Health Services, Ministry of Health & Family Welfare, Government of India",
+    "url": "https://ncvbdc.mohfw.gov.in/WriteReadData/l892s/44132297901787558433.pdf",
+    "published": "2026 column 'Upto July' (as stated in table); exact release date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "Government of India public information (NCVBDC, MoHFW)",
+    "doc_type": "Statistics",
+    "topics": [
+      "malaria",
+      "statistics",
+      "state-wise",
+      "Maharashtra",
+      "Pf",
+      "deaths"
+    ]
+  },
+  {
+    "file": "NCVBDC_Surveillance_and_Outbreak_SOP.txt",
+    "title": "ARSHA project summary (unofficial): surveillance indices and outbreak response",
+    "organization": "ARSHA project (unofficial summary)",
+    "authority": "ARSHA project maintainers",
+    "url": "",
+    "published": "2026-08-31",
+    "retrieved": "",
+    "licence": "Project-authored text",
+    "doc_type": "Project summary",
+    "topics": [],
+    "note": "ARSHA project summary written for this prototype from NCVBDC/WHO guidance; not an official NCVBDC, WHO or NMC document"
+  },
+  {
+    "file": "ncvbdc_who_supplementary_manuals.txt",
+    "title": "ARSHA project summary (unofficial): supplementary vector-control procedures",
+    "organization": "ARSHA project (unofficial summary)",
+    "authority": "ARSHA project maintainers",
+    "url": "",
+    "published": "2026-08-31",
+    "retrieved": "",
+    "licence": "Project-authored text",
+    "doc_type": "Project summary",
+    "topics": [],
+    "note": "ARSHA project summary written for this prototype from NCVBDC/WHO guidance; not an official NCVBDC, WHO or NMC document"
+  },
+  {
+    "file": "NMC_Nashik_Contacts_Health_and_Divisional_Offices.txt",
+    "title": "NMC: Contact - Nashik Municipal Corporation (health-related contacts, six divisional offices and public helplines)",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC)",
+    "url": "https://nmc.gov.in/home/getfrontpage/7/191/E",
+    "published": "page timestamp 31-10-2025 11:01:13; homepage footer \"Last updated on 9 March 2025\"",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Contact directory",
+    "topics": [
+      "helplines",
+      "divisional offices",
+      "Medical & Health Department",
+      "contacts",
+      "six divisions"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_ESR_2019-20_Health_Vector_Diseases.txt",
+    "title": "NMC: Nashik Municipal Corporation Environment Status Report 2019-20: Table 7.3 Details of Patients in Nashik city (vector-borne extract)",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC), Environment Department (data: Health Department, NMC)",
+    "url": "https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2019-2020.pdf",
+    "published": "report year 2019-20; publication date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Environmental Status Report extract",
+    "topics": [
+      "dengue",
+      "malaria",
+      "chikungunya",
+      "case counts",
+      "deaths",
+      "awareness camps",
+      "World Malaria Day",
+      "prevention"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_ESR_2020-21_Health_Vector_Diseases.txt",
+    "title": "NMC: Nashik Municipal Corporation Environment Status Report 2020-21: Table 7.3 Details of Patients in Nashik city (vector-borne extract)",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC), Environment Department (data: Health Department, NMC)",
+    "url": "https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2020-2021.pdf",
+    "published": "report year 2020-21; publication date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Environmental Status Report extract",
+    "topics": [
+      "dengue",
+      "malaria",
+      "chikungunya",
+      "case counts",
+      "deaths",
+      "awareness camps",
+      "World Malaria Day"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_ESR_2021-22_Health_Vector_Diseases.txt",
+    "title": "NMC: Nashik Municipal Corporation Environment Status Report 2021-22: Table 7.3 Details of Patients in Nashik city (vector-borne extract)",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC), Environment Department (data: Health Department, NMC)",
+    "url": "https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2021-2022.pdf",
+    "published": "report year 2021-22; publication date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Environmental Status Report extract",
+    "topics": [
+      "dengue",
+      "malaria",
+      "chikungunya",
+      "case counts",
+      "deaths"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_ESR_2022-23_Health_Vector_Diseases.txt",
+    "title": "NMC: Nashik Municipal Corporation Environmental Status Report Year 2022-2023: Chapter 7 Health & Environment (vector-borne disease extract) and city profile",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC), Environment Department (data: Health Department, NMC)",
+    "url": "https://nmc.gov.in/assets/admin/upload/environment_esr_report/NMC_ESR_2022-2023.pdf",
+    "published": "report year 2022-2023; publication date not stated",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Environmental Status Report extract",
+    "topics": [
+      "dengue",
+      "malaria",
+      "chikungunya",
+      "case counts",
+      "deaths",
+      "city profile",
+      "wards",
+      "ward offices",
+      "health facilities",
+      "prevention"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_Fogging_Schedule_July2023.txt",
+    "title": "NMC: धुर फवारणी मासिक शेडयुल्ड जुलै २०२३ (Monthly fogging schedule, July 2023) - Nashik Municipal Corporation",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC) (schedule prepared by contracted firm)",
+    "url": "https://nmc.gov.in/assets/admin/upload/download/%E0%A4%A7%E0%A5%81%E0%A4%B0_%E0%A4%AB%E0%A4%B5%E0%A4%BE%E0%A4%B0%E0%A4%A3%E0%A5%80_%E0%A4%AE%E0%A4%BE%E0%A4%B8%E0%A4%BF%E0%A4%95_%E0%A4%B6%E0%A5%87%E0%A4%A1%E0%A4%AF%E0%A5%81%E0%A4%B2%E0%A5%8D%E0%A4%A1_%E0%A4%9C%E0%A5%81%E0%A4%B2%E0%A5%88_%E0%A5%A8%E0%A5%A6%E0%A5%A8%E0%A5%A9_.pdf",
+    "published": "2023-06-30 (posted date on NMC news page)",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Operational schedule (PDF, Marathi), structured extract",
+    "topics": [
+      "fogging",
+      "schedule",
+      "prabhag",
+      "ward",
+      "divisions",
+      "July 2023"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "NMC_Nashik_Health_Dept_Mosquito_Control.txt",
+    "title": "NMC: घनकचरा व्यवस्थापन विभाग (Solid Waste Management Department) - Nashik Municipal Corporation: mosquito and vector-borne disease control and Malaria Department",
+    "organization": "NMC",
+    "authority": "Nashik Municipal Corporation (NMC), Health Department",
+    "url": "https://nmc.gov.in/home/getfrontpage/11/11/M",
+    "published": "page timestamp 02-09-2026 18:14:56 (content cites figures up to 2010)",
+    "retrieved": "2026-09-28",
+    "licence": "NMC Website Policy: content owned by Nashik Municipal Corporation; acknowledge source as \"Nashik Municipal Corporation\"; not for commercial use",
+    "doc_type": "Official department web page (Marathi) with English translation",
+    "topics": [
+      "mosquito control",
+      "Malaria Department",
+      "dengue",
+      "chikungunya",
+      "Aedes aegypti",
+      "citizen advice",
+      "dry day",
+      "fogging",
+      "larviciding",
+      "guppy fish",
+      "six divisions"
+    ],
+    "jurisdiction": "Nashik"
+  },
+  {
+    "file": "PMC_Dengue_Forecast_Maharashtra_Cities_Nashik.txt",
+    "title": "PMC: Forecasting Dengue Hotspots Associated With Variation in Meteorological Parameters Using Regression and Time Series Models",
+    "organization": "PMC",
+    "authority": "Patil S, Pandya S; Frontiers in Public Health 2021;9:798034 (PMC8661059)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8661059/",
+    "published": "2021-11-26",
+    "retrieved": "2026-09-28",
+    "licence": "CC BY 4.0",
+    "doc_type": "Peer-reviewed research article (extract)",
+    "topics": [
+      "dengue",
+      "forecasting",
+      "climate",
+      "humidity",
+      "temperature",
+      "seasonality",
+      "Nashik",
+      "NVBDCP data 2009-2019"
+    ],
+    "jurisdiction": "Maharashtra"
+  },
+  {
+    "file": "WHO_Factsheet_Chikungunya.txt",
+    "title": "WHO: Chikungunya",
+    "organization": "WHO",
+    "authority": "World Health Organization",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/chikungunya",
+    "published": "14 April 2025",
+    "retrieved": "2026-09-28",
+    "licence": "© World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted in this source record; attribution required",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "chikungunya",
+      "Aedes",
+      "symptoms",
+      "prevention",
+      "vector control"
+    ]
+  },
+  {
+    "file": "WHO_Factsheet_Dengue.txt",
+    "title": "WHO: Dengue",
+    "organization": "WHO",
+    "authority": "World Health Organization",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/dengue-and-severe-dengue",
+    "published": "21 August 2025",
+    "retrieved": "2026-09-28",
+    "licence": "© World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted in this source record; attribution required",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "dengue",
+      "severe dengue",
+      "symptoms",
+      "transmission",
+      "Aedes",
+      "prevention",
+      "vector control"
+    ]
+  },
+  {
+    "file": "WHO_Factsheet_Malaria.txt",
+    "title": "WHO: Malaria",
+    "organization": "WHO",
+    "authority": "World Health Organization",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/malaria",
+    "published": "4 December 2025",
+    "retrieved": "2026-09-28",
+    "licence": "© World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted in this source record; attribution required",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "malaria",
+      "Anopheles",
+      "symptoms",
+      "prevention",
+      "vector control",
+      "insecticide resistance"
+    ]
+  },
+  {
+    "file": "WHO_Factsheet_Vector_Borne_Diseases.txt",
+    "title": "WHO: Vector-borne diseases",
+    "organization": "WHO",
+    "authority": "World Health Organization",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/vector-borne-diseases",
+    "published": "26 September 2024",
+    "retrieved": "2026-09-28",
+    "licence": "© World Health Organization; reuse is subject to WHO copyright, licensing and permissions terms; no page-specific CC licence asserted in this source record; attribution required",
+    "doc_type": "Fact sheet",
+    "topics": [
+      "vector-borne diseases",
+      "mosquitoes",
+      "dengue",
+      "malaria",
+      "vector control"
+    ]
+  },
+  {
+    "file": "WHO_Integrated_Vector_Management.txt",
+    "title": "ARSHA project summary (unofficial): integrated vector management",
+    "organization": "ARSHA project (unofficial summary)",
+    "authority": "ARSHA project maintainers",
+    "url": "",
+    "published": "2026-08-31",
+    "retrieved": "",
+    "licence": "Project-authored text",
+    "doc_type": "Project summary",
+    "topics": [],
+    "note": "ARSHA project summary written for this prototype from NCVBDC/WHO guidance; not an official NCVBDC, WHO or NMC document"
+  }
+]

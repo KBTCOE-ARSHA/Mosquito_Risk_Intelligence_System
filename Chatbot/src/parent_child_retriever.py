@@ -11,6 +11,10 @@ from typing import Iterable, List
 from pathlib import Path
 from langchain_core.documents import Document
 
+from src.access_policy import CorpusAccessDecision, evaluate_access
+from src.application_help import document_domain
+from src.auth import UserContext
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -32,31 +36,63 @@ class ParentChildRetriever:
                 cid = meta["chunk_id"]
                 self._all_docs_by_id[cid] = doc
 
-    def expand_context(self, retrieved_docs: List[Document], window_size: int = 1) -> List[Document]:
+    def expand_context(
+        self,
+        retrieved_docs: List[Document],
+        window_size: int = 1,
+        *,
+        user_context: UserContext,
+        corpus_domain: str | None = None,
+    ) -> List[Document]:
         """
-        Given a list of retrieved documents, attaches adjacent sibling chunks [chunk_id-1, chunk_id, chunk_id+1]
-        if they belong to the same document.
+        Attach adjacent sibling chunks only after authorizing every seed and sibling.
+
+        Authorization before merging is essential: merged text inherits the seed
+        metadata, so post-merge filtering alone cannot detect a restricted sibling.
         """
         expanded = []
         seen_chunk_ids = set()
 
         for doc in retrieved_docs:
+            decision, _ = evaluate_access(user_context, doc.metadata or {})
+            if (decision is not CorpusAccessDecision.ALLOW or
+                    (corpus_domain is not None and
+                     document_domain(doc.metadata) != corpus_domain)):
+                continue
+
             cid = doc.metadata.get("chunk_id")
             doc_name = doc.metadata.get("doc_name")
+            source = doc.metadata.get("source")
 
-            if cid is None or cid in seen_chunk_ids:
+            if cid is None:
                 if doc.page_content not in [d.page_content for d in expanded]:
                     expanded.append(doc)
+                continue
+            # Neighbouring seeds share windows; a chunk already merged into the
+            # context must not be sent to the model a second time.
+            if (source, cid) in seen_chunk_ids:
                 continue
 
             # Fetch surrounding window
             window_chunks = []
             for delta in range(-window_size, window_size + 1):
                 target_cid = cid + delta
+                if (source, target_cid) in seen_chunk_ids:
+                    continue
                 if target_cid in self._all_docs_by_id:
                     cand = self._all_docs_by_id[target_cid]
-                    if cand.metadata.get("doc_name") == doc_name:
+                    sibling_decision, _ = evaluate_access(user_context, cand.metadata or {})
+                    if (
+                        cand.metadata.get("doc_name") == doc_name
+                        and cand.metadata.get("source") == source
+                        and (corpus_domain is None or
+                             document_domain(cand.metadata) == corpus_domain)
+                        and sibling_decision is CorpusAccessDecision.ALLOW
+                    ):
                         window_chunks.append(cand)
+
+            if not window_chunks:
+                continue
 
             # Sort window chunks by chunk_id
             window_chunks.sort(key=lambda x: x.metadata.get("chunk_id", 0))
@@ -70,6 +106,6 @@ class ParentChildRetriever:
             expanded_doc = Document(page_content=merged_content, metadata=merged_meta)
             expanded.append(expanded_doc)
             for c in window_chunks:
-                seen_chunk_ids.add(c.metadata.get("chunk_id"))
+                seen_chunk_ids.add((source, c.metadata.get("chunk_id")))
 
         return expanded

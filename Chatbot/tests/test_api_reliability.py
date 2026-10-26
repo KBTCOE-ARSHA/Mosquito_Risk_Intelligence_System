@@ -34,7 +34,13 @@ def test_ask_returns_the_existing_pipeline_response(monkeypatch):
         response = client.post("/ask", json={"question": "Where do Aedes breed?"})
 
     assert response.status_code == 200
-    assert response.json() == _successful_result()
+    payload = response.json()
+    expected = _successful_result()
+    assert {key: payload[key] for key in expected} == expected
+    assert set(payload) == set(expected) | {"conversation_id", "conversation_reset", "context_used"}
+    assert isinstance(payload["conversation_id"], str) and payload["conversation_id"]
+    assert payload["conversation_reset"] is False
+    assert payload["context_used"] is False
     pipeline.answer.assert_called_once()
     assert pipeline.answer.call_args.args[0] == "Where do Aedes breed?"
     assert pipeline.answer.call_args.kwargs.get("language") == "auto"
@@ -111,6 +117,83 @@ def test_live_health_remains_responsive_while_ask_runs_blocking_work(monkeypatch
     assert live_response.json()["status"] == "alive"
     assert live_latency < 0.20
     assert ask_response.status_code == 200
+
+
+def test_live_health_remains_responsive_while_readiness_loads_the_store(monkeypatch):
+    """The first /health/ready builds the embedding model; it must not freeze the event loop."""
+    def slow_retrieval():
+        time.sleep(0.35)
+        return {"ok": True, "backend": "fake", "pinecone_configured": False, "index": None,
+                "vector_count": 1, "error": None}
+
+    monkeypatch.setattr(api, "_check_retrieval", slow_retrieval)
+    monkeypatch.setattr(api, "_check_ollama", lambda: {"ok": True, "model": "m", "error": None})
+
+    async def exercise_routes():
+        transport = httpx.ASGITransport(app=api.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            started_at = time.perf_counter()
+            ready_task = asyncio.create_task(client.get("/health/ready"))
+            await asyncio.sleep(0)
+            live_response = await client.get("/health/live")
+            live_latency = time.perf_counter() - started_at
+            return live_response, live_latency, await ready_task
+
+    live_response, live_latency, ready_response = asyncio.run(exercise_routes())
+
+    assert live_response.status_code == 200
+    assert live_latency < 0.20
+    assert ready_response.status_code == 200
+
+
+def test_server_startup_preloads_the_pipeline_without_blocking(monkeypatch):
+    """The first question must not pay 71-158 s of model loading behind a 60 s browser timeout."""
+    import threading
+
+    building, release = threading.Event(), threading.Event()
+
+    def slow_build():
+        building.set()
+        release.wait(5)
+
+    monkeypatch.setattr(api, "_get_pipeline", slow_build)
+
+    monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "0")
+    with TestClient(api.app):
+        assert not building.wait(0.2), "test processes must be able to opt out"
+
+    monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "1")
+    started = time.perf_counter()
+    try:
+        with TestClient(api.app) as client:
+            startup_seconds = time.perf_counter() - started
+            assert building.wait(2), "startup must begin building the pipeline"
+            assert client.get("/health/live").status_code == 200
+    finally:
+        release.set()
+    assert startup_seconds < 1.0, "startup must not wait for the build"
+
+
+def test_concurrent_readiness_probes_build_the_store_once(monkeypatch):
+    """Probes run in worker threads; concurrent Chroma construction raised ValueError live."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(api, "_pipeline", None)
+    monkeypatch.setattr(api, "_health_store", None)
+    monkeypatch.setattr(api, "PINECONE_API_KEY", "")
+    calls = []
+
+    def slow_store():
+        calls.append(1)
+        time.sleep(0.1)
+        return _FakeStore("ChromaDB compatibility shim", 682)
+
+    monkeypatch.setattr(api, "get_vectorstore", slow_store)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(lambda _: api._check_retrieval(), range(3)))
+
+    assert len(calls) == 1
+    assert all(result["ok"] for result in results)
 
 
 def test_readiness_checks_do_not_return_exception_or_endpoint_details(monkeypatch):
@@ -267,6 +350,37 @@ def test_readiness_reuses_a_loaded_pipeline_store_instead_of_rebuilding_one(monk
     assert detail["ok"] is True
     assert detail["vector_count"] == 1652
     factory.assert_not_called()
+
+
+def test_pipeline_reuses_the_store_a_readiness_probe_already_built(monkeypatch):
+    """Each store loads the embedding model (~15 s); probe-then-ask must load it once."""
+    import src.main
+
+    probe_store = _FakeStore("ChromaDB compatibility shim", 682)
+    monkeypatch.setattr(api, "_pipeline", None)
+    monkeypatch.setattr(api, "_health_store", probe_store)
+    built_with = {}
+
+    class RecordingPipeline:
+        def __init__(self, **kwargs):
+            built_with.update(kwargs)
+
+    monkeypatch.setattr(src.main, "RAGPipeline", RecordingPipeline)
+
+    api._get_pipeline()
+
+    assert built_with["vectorstore"] is probe_store
+
+
+def test_chroma_wrapper_does_not_load_a_second_embedding_model(monkeypatch):
+    import src.vectorstore
+
+    monkeypatch.setattr(
+        src.vectorstore, "_get_embedding_model",
+        MagicMock(side_effect=AssertionError("Chroma already embeds queries")),
+    )
+
+    src.vectorstore._ChromaBackendCompat(MagicMock())
 
 
 def test_readiness_does_not_rebuild_the_store_on_every_poll(monkeypatch):

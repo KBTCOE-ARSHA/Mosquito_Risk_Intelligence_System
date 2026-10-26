@@ -115,7 +115,7 @@ def test_community_cannot_create_list_or_read_candidates(client, field_headers):
     assert client.post("/hotspot-candidates", json=body).status_code == 401
     assert client.get("/hotspot-candidates").status_code == 401
     assert client.get(f"/hotspot-candidates/{candidate['candidate_id']}").status_code == 401
-    assert client.get("/hotspot-candidates", headers={"Authorization": "Bearer invalid"}).status_code == 403
+    assert client.get("/hotspot-candidates", headers={"Authorization": "Bearer invalid"}).status_code == 401
 
 
 def test_field_worker_can_create_only_from_a_human_verified_source(client, field_headers):
@@ -169,12 +169,14 @@ def test_explicit_permissions_separate_proposal_from_operational_decision(client
 
     assert client.post(
         decision_url, headers=field_headers,
-        json={"status": "accepted", "review_reason": "Field worker cannot accept."},
+        json={"status": "accepted", "review_reason": "Field worker cannot accept.",
+              "expected_status": "pending_operational_review"},
     ).status_code == 403
 
     accepted = client.post(
         decision_url, headers=admin_headers,
-        json={"status": "accepted", "review_reason": "Admin authorizes operational follow-up."},
+        json={"status": "accepted", "review_reason": "Admin authorizes operational follow-up.",
+              "expected_status": "pending_operational_review"},
     )
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "accepted"
@@ -188,17 +190,20 @@ def test_candidate_transitions_are_constrained_audited_and_reopenable(client, fi
 
     assert client.post(
         decision_url, headers=admin_headers,
-        json={"status": "closed", "review_reason": "Cannot close pending review."},
+        json={"status": "closed", "review_reason": "Cannot close pending review.",
+              "expected_status": "pending_operational_review"},
     ).status_code == 422
 
     rejected = client.post(
         decision_url, headers=admin_headers,
-        json={"status": "rejected", "review_reason": "Operational evidence insufficient."},
+        json={"status": "rejected", "review_reason": "Operational evidence insufficient.",
+              "expected_status": "pending_operational_review"},
     )
     assert rejected.status_code == 200
     reopened = client.post(
         decision_url, headers=admin_headers,
-        json={"status": "pending_operational_review", "review_reason": "New staff review requested."},
+        json={"status": "pending_operational_review", "review_reason": "New staff review requested.",
+              "expected_status": "rejected"},
     )
     assert reopened.status_code == 200
     assert reopened.json()["status"] == operations.PENDING_OPERATIONAL_REVIEW
@@ -209,6 +214,46 @@ def test_candidate_transitions_are_constrained_audited_and_reopenable(client, fi
         "candidate_created", "candidate_rejected", "candidate_reopened"
     ]
     assert events.json()["events"][-1]["reason"] == "New staff review requested."
+
+
+def test_stale_candidate_decision_is_rejected_without_mutation(client, field_headers, admin_headers):
+    candidate = _create_verified_candidate(client, field_headers)
+    decision_url = f"/hotspot-candidates/{candidate['candidate_id']}/decision"
+
+    rejected = client.post(
+        decision_url,
+        headers=admin_headers,
+        json={"status": "rejected", "review_reason": "Initial review rejected it.",
+              "expected_status": "pending_operational_review"},
+    )
+    assert rejected.status_code == 200
+    reopened = client.post(
+        decision_url,
+        headers=admin_headers,
+        json={"status": "pending_operational_review", "review_reason": "Fresh evidence arrived.",
+              "expected_status": "rejected"},
+    )
+    assert reopened.status_code == 200
+
+    stale = client.post(
+        decision_url,
+        headers=admin_headers,
+        json={"status": "accepted", "review_reason": "Decision from stale rejected view.",
+              "expected_status": "rejected"},
+    )
+
+    assert stale.status_code == 409
+    assert "reload" in stale.json()["detail"].lower()
+    stored = client.get(
+        f"/hotspot-candidates/{candidate['candidate_id']}", headers=admin_headers
+    ).json()
+    assert stored["status"] == "pending_operational_review"
+    events = client.get(
+        f"/hotspot-candidates/{candidate['candidate_id']}/events", headers=admin_headers
+    ).json()["events"]
+    assert [event["event_type"] for event in events] == [
+        "candidate_created", "candidate_rejected", "candidate_reopened"
+    ]
 
 
 def test_source_report_rechecked_before_candidate_decision(client, field_headers, admin_headers):
@@ -222,7 +267,8 @@ def test_source_report_rechecked_before_candidate_decision(client, field_headers
 
     blocked = client.post(
         f"/hotspot-candidates/{candidate_id}/decision", headers=admin_headers,
-        json={"status": "accepted", "review_reason": "Must recheck source."},
+        json={"status": "accepted", "review_reason": "Must recheck source.",
+              "expected_status": "pending_operational_review"},
     )
     assert blocked.status_code == 409
 
@@ -248,7 +294,8 @@ def test_candidate_id_guessing_does_not_bypass_authorization(client, field_heade
     assert client.get(f"/hotspot-candidates/{guessed_id}").status_code == 401
     assert client.post(
         f"/hotspot-candidates/{guessed_id}/decision",
-        json={"status": "accepted", "review_reason": "guess"},
+        json={"status": "accepted", "review_reason": "guess",
+              "expected_status": "pending_operational_review"},
     ).status_code == 401
 
 

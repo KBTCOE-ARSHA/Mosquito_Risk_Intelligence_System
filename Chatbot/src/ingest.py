@@ -14,6 +14,7 @@ Steps explained for beginners:
 """
 
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -23,11 +24,17 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 import uuid
 
+# Support the documented ``python src/ingest.py`` entry point.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.corpus_metadata import govern_documents_for_index
+
 # Load environment configuration
 load_dotenv()
 
 # Configuration paths
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _raw_env = os.getenv("RAW_DOCS_DIR")
 if _raw_env:
     _p = Path(_raw_env)
@@ -88,6 +95,7 @@ def chunk_documents(documents):
         is_separator_regex=False,
     )
     chunks = text_splitter.split_documents(documents)
+    govern_documents_for_index(chunks)
     print(f"  - Split into {len(chunks)} text chunks.")
     return chunks
 
@@ -98,6 +106,9 @@ def embed_and_store(chunks, persist_dir: str, model_name: str):
     Converts text chunks into numerical vectors using HuggingFace sentence-transformers
     and persists them. Uses Pinecone if PINECONE_API_KEY is set, otherwise ChromaDB.
     """
+    # Validate at the storage boundary too, so alternate callers cannot write
+    # partially governed chunks through either backend.
+    govern_documents_for_index(chunks)
     print(f"Step 3: Initializing embedding model '{model_name}' (CPU execution)...")
     embeddings = HuggingFaceEmbeddings(
         model_name=model_name,

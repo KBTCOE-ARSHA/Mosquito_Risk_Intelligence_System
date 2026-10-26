@@ -19,6 +19,7 @@ blob-report/
 coverage/
 
 # Local/generated project data
+/local/
 tmp/
 Drone_First_Flight/
 

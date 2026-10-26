@@ -224,6 +224,8 @@ def step2_quantitative_retrieval(questions):
 
     vs = get_vectorstore()
     retriever = HybridRetriever(vectorstore=vs)
+    # Offline validation has no caller identity; opt out of document filtering explicitly.
+    from src.hybrid_retriever import UNFILTERED_OFFLINE_EVALUATION
 
     rag_questions = [q for q in questions if q.get("expected_route") in ("rag", "hybrid") and not q.get("is_ood", False)]
 
@@ -239,7 +241,7 @@ def step2_quantitative_retrieval(questions):
             continue
 
         try:
-            search_results = retriever.search(text, top_k=5, fetch_k=20)
+            search_results = retriever.search(text, top_k=5, fetch_k=20, user_context=UNFILTERED_OFFLINE_EVALUATION)
             retrieved_chunks = [doc for doc, _, _ in search_results]
 
             # Calculate cosine similarities from dense search

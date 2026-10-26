@@ -8,7 +8,7 @@ src/query_router.py ──(Structured)──► src/db.py (SQLite hotspots)
     │
  (Unstructured)
     ▼
-src/hybrid_retriever.py (Pinecone + BM25)
+src/hybrid_retriever.py (Chroma or Pinecone + BM25)
     │
     ▼
 src/reranker.py (Cross-Encoder)
@@ -34,8 +34,8 @@ src/response_formatter.py (Presentation Layer)
   That database is **synthetic/demo data** seeded by `src/seed_db.py`, not authoritative
   NMC surveillance data (see `DATASET.md`). Citizen reports stay separate in
   `data/structured/reports.db`.
-- `src/api.py`: FastAPI wrapper exposing `/health/live`, `/health/ready`, and `/ask`; pipeline is lazy-loaded and readiness checks Pinecone (required) plus configured Ollama (reported).
-- `src/hybrid_retriever.py`: Combines dense Pinecone vector search (`all-MiniLM-L6-v2`) and sparse BM25.
+- `src/api.py`: FastAPI app serving the ARSHA UI (`/ui`), staff dashboard (`/dashboard`), `/ask`, citizen reports, hotspot candidates, operational GIS and health probes. The pipeline is lazy-loaded; `/health/ready` requires a non-empty retrieval index (local Chroma by default, Pinecone when `PINECONE_API_KEY` is set) and a reachable Ollama model.
+- `src/hybrid_retriever.py`: Combines dense vector search (`all-MiniLM-L6-v2`; local Chroma by default, optional Pinecone) and sparse BM25. Retrieved evidence is filtered by the caller's role before any prompt is built (`docs/AUTHORIZATION_AWARE_RETRIEVAL.md`).
 - `src/reranker.py`: Rescores top candidates using Cross-Encoder model.
 - `src/parent_child_retriever.py`: Swaps 500-char child chunks with 1500-char parent context.
 - `src/prompt_builder.py`: Constructs grounded prompt with strict refusal guardrails.
@@ -50,4 +50,6 @@ src/response_formatter.py (Presentation Layer)
 - `src/answer_formatter.py`: Legacy RAG source extraction; delegates display to `response_formatter.py`.
 - `src/auth.py`: Staff identity, RBAC authorization, token verification, and jurisdiction scope enforcement (`UserContext`).
 - `src/reports.py`: Citizen reports intake, multimodal vision screening snapshots, verification state machine, and audit log in `data/structured/reports.db`.
-- `src/operations.py`: Internal operational hotspot candidate triage store, audit events, and dynamic WGS84 GIS coordinate resolution in `data/structured/operations.db`.
+- `src/operations.py`: Hotspot candidates, human-only decisions and explicit promotion to operational hotspots (with a promotion-time jurisdiction snapshot), audit events, and staff GIS coordinates resolved from verified report GPS in `data/structured/operations.db`. Public operational GIS is fail-closed.
+- `src/policy_engine.py` / `src/access_policy.py`: Centralized server-side authorization decisions (role, permission, zone scope, classification).
+- `scripts/bootstrap.py`: Idempotent local setup and `--check` preflight; `scripts/seed_demo.py`: synthetic demo staff/reports/candidates.
