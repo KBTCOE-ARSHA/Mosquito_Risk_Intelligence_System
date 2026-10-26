@@ -1,35 +1,15 @@
-.findings-summary,.findings-filters,.findings-layer-controls,.finding-legend { display:flex; flex-wrap:wrap; gap:16px; padding:16px; align-items:center; }
-.findings-summary strong { color:#136b63; font-size:20px; }
-.findings-filters label,.finding-detail label { display:grid; gap:6px; font-size:13px; }
-.findings-page input:not([type=checkbox]),.findings-page select,.findings-page textarea { padding:10px; border:1px solid #cad6dc; border-radius:7px; min-width:0; max-width:100%; background:white; color:#253849; }
-.findings-filters input { width:280px; }
-.findings-workspace { display:grid; grid-template-columns:280px minmax(0,1fr); gap:16px; }
-.finding-list { padding:16px; max-height:730px; overflow:auto; }
-.finding-list h2 { font-size:17px; }
 .finding-row { width:100%; display:flex; gap:10px; text-align:left; padding:13px 8px; background:white; border:0; border-bottom:1px solid #e7edf0; cursor:pointer; border-radius:5px; color:#253849; }
 .finding-row[aria-pressed=true] { background:#e4f3f0; outline:2px solid #147d74; outline-offset:-2px; }
 .finding-row strong,.finding-row small { display:block; margin-bottom:5px; }
-.finding-row small { color:#65758a; font-size:11px; }
-.finding-dot,.finding-legend i { width:10px; height:10px; display:inline-block; border-radius:50%; flex-shrink:0; margin-top:4px; }
-.finding-map { overflow:hidden; min-width:0; }
-.finding-map-canvas { height:510px; position:relative; }
-.finding-map-canvas .google-map-shell { height:100%; }
-.findings-layer-controls { gap:10px 14px; font-size:12px; }
-.findings-layer-controls label { display:flex; align-items:center; gap:5px; }
-.findings-layer-controls small { width:100%; color:#65758a; }
-.finding-legend { font-size:11px; gap:10px; }
-.finding-legend span { display:flex; align-items:center; gap:5px; }
-.finding-caption { padding:0 16px 12px; font-size:12px; color:#65758a; }
-.finding-detail { padding:24px; scroll-margin:20px; }
-.finding-detail > button { float:right; }
-.finding-detail > .eyebrow { display:block; }
-.finding-caution { background:#fff5de; padding:12px; border-radius:6px; }
-.finding-detail form { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin:16px 0; }
-.finding-detail form label { flex:1 1 180px; }
-.finding-detail button { cursor:pointer; }
-.finding-evidence { display:flex; gap:12px; overflow:auto; padding:12px 0; }
-.finding-evidence img { max-width:270px; height:210px; object-fit:contain; background:#f1f4f6; border-radius:8px; }
-.finding-history { padding-left:20px; }
-.finding-history li { padding:8px; }
-.findings-message { padding:16px; }
-@media(max-width:780px) { .findings-workspace { grid-template-columns:1fr; } .finding-list { max-height:260px; } .finding-map-canvas { height:430px; } .findings-filters label { width:100%; } .findings-filters input { width:100%; } .finding-detail { padding:16px; } .finding-detail > button { float:none; margin-bottom:12px; } }
+.finding-row strong { font-size:12px; }.finding-row small { color:#65758a; font-size:10px; }
+.finding-dot { width:10px; height:10px; display:inline-block; border-radius:50%; flex-shrink:0; margin-top:4px; }
+.finding-status { padding:5px 8px; background:#fff4d9; color:#805d16; border-radius:20px; font-size:10px; font-weight:700; }
+.finding-evidence-section summary { cursor:pointer; font-size:12px; font-weight:700; color:#34465a; }
+.finding-evidence-section summary span { float:right; font-size:10px; color:#65758a; font-weight:400; }
+.finding-operations h3 { font-size:13px; }.finding-operations p,.finding-operations li { font-size:11px; line-height:1.5; }
+.finding-operations form { display:grid; gap:10px; margin:14px 0; }.finding-operations label { display:grid; gap:5px; font-size:11px; }
+.finding-operations input,.finding-operations select,.finding-operations textarea { padding:9px; border:1px solid #cad6dc; border-radius:7px; width:100%; min-width:0; background:white; color:#253849; font-size:12px; }
+.finding-operations button { cursor:pointer; }.finding-operations details { margin:12px 0; }
+.finding-evidence { display:flex; gap:10px; overflow:auto; padding:12px 0; }.finding-evidence img { width:240px; max-width:100%; height:180px; object-fit:contain; background:#f1f4f6; border-radius:8px; }.finding-evidence a { flex:0 0 240px; }
+.finding-history { padding-left:18px; }.finding-history li { padding:5px 0; }
+.finding-list-summary { font-size:11px; color:#65758a; line-height:1.5; }.finding-list-summary button { display:block; margin-top:8px; }

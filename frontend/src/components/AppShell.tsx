@@ -63,11 +63,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="eyebrow">Pilot operations</span>
             <strong>{isLunchBox ? 'KBTCOE · LunchBox observations' : 'Surveillance Operations Dashboard'}</strong>
           </div>
-          <div className="user-chip" aria-label={isLunchBox ? 'Private pilot access' : 'Current demo user'}>
+          <div className="user-chip" aria-label={isLunchBox ? 'Private pilot access' : isMap ? 'Map workspace' : 'Current demo user'}>
             <span>VD</span>
             <div>
-              <strong>{isLunchBox ? 'Private pilot' : 'Demo Coordinator'}</strong>
-              <small>{isLunchBox ? 'Operator access' : 'Health Officer role'}</small>
+              <strong>{isLunchBox ? 'Private pilot' : isMap ? 'Workspace' : 'Demo Coordinator'}</strong>
+              <small>{isLunchBox ? 'Operator access' : isMap ? 'Survey review' : 'Health Officer role'}</small>
             </div>
           </div>
         </header>

@@ -84,8 +84,9 @@ export function GoogleSurveillanceMap({ center = NASHIK_CENTER, zoom = DEFAULT_Z
       button.title = marker.name;
       button.setAttribute('aria-label', `${marker.id}: ${marker.name}`);
       button.textContent = marker.kind === 'lunchbox' ? 'L' : marker.kind === 'site' ? 'S' : '•';
-      const onClick = () => onSelect(marker.id);
+      const onClick = (event: MouseEvent) => { event.stopPropagation(); onSelect(marker.id); };
       button.addEventListener('click', onClick);
+      google.maps.OverlayView.preventMapHitsAndGesturesFrom(button);
       const pin = new markerLibrary.AdvancedMarkerElement({ map, position: marker.position, title: marker.name, content: button, zIndex: selectedId === marker.id ? 100 : 1 });
       return () => { button.removeEventListener('click', onClick); pin.map = null; };
     });

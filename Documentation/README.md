@@ -11,6 +11,7 @@ This index links to project guides and canonical module documentation. Last revi
 ## Application and operations
 
 - [Google Maps setup](GOOGLE_MAPS_SETUP.md).
+- [Aerial findings in the shared map](AERIAL_FINDINGS.md).
 - [GIS contracts](GEOSPATIAL_INTEGRATION.md), [ward provenance](WARD_BOUNDARIES.md), [drone map delivery](DRONE_MAP.md).
 - [LunchBox integration](LUNCHBOX_INTEGRATION.md), [Ubuntu storage operations](UBUNTU_STORAGE_PILOT.md).
 - [Implementation checkpoints](IMPLEMENTATION_CHECKPOINTS.md).

@@ -1,5 +1,7 @@
 # Real geospatial inputs
 
+26 October 2026: [Aerial findings](AERIAL_FINDINGS.md) now use the same `/sites` map, layers, list drawer and detail-card pattern. The bundled catalog has 21 conservative point locations and 37 groups awaiting location review. Private source references and evidence previews are separate from the browser catalog. Point placement is not footprint acceptance or independent positional-accuracy certification.
+
 The first-flight integration is now implemented: four real WebODM orthophotos have been reprojected and tiled at `frontend/public/drone`, with metadata loaded by the existing pipeline. See `DRONE_MAP.md` for the executed processing, controls, outputs and accuracy limits. The eventual pipeline design below remains applicable to future imagery.
 
 The repository includes a private storage/LunchBox backend, but it has no orthophoto processing service. Current imagery processing is an offline Python batch. Keep that processing outside React:

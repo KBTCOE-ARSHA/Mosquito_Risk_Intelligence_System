@@ -108,6 +108,10 @@ Status vocabulary:
 
 The latest detection candidate contains only one physical water feature and one physical pit feature in its default export. Keep all A/C overlapping scenes grouped, retain quality/coverage holds, and consult [the current report](../Aerial_Intelligence/Drone_First_Flight/datasets/releases/raw_detection_annotation_v1/Report.md) before planning training. See [project context](../PROJECT_CONTEXT.md) for current paths and artifact distinctions.
 
+### 26 October 2026 aerial findings increment
+
+The `/sites` workspace now defaults to the real aerial findings catalog, with its existing map, list drawer and right-hand detail card. Demo sites remain explicitly selectable. There is no second map page. See [AERIAL_FINDINGS.md](AERIAL_FINDINGS.md) for inventory, contracts and remaining gates. The local backend includes aerial case/migration code, but database integration, server migration/import, staff provisioning and real field operations remain unverified/unperformed. This does not mark M4–M6 or M10 complete.
+
 ## 3. Required lifecycle implementation (diagram 3)
 
 The diagram names **17 states**. The current `SiteStatus` union in `frontend/src/domain.ts` uses a smaller, different vocabulary. Reconcile that vocabulary before wiring operations. The following transitions transcribe the diagram; guards and permissions are proposed implementation requirements, not existing functionality.

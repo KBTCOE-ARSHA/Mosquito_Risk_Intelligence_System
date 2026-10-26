@@ -104,7 +104,6 @@ export function FindingOperations({ finding }: { finding: Finding }) {
     void load();
     return () => { controller.abort(); urls.forEach(url => URL.revokeObjectURL(url)); };
     // request uses the current in-memory token; all load dependencies are explicit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, finding.id, refresh]);
 
   async function mutate(work: () => Promise<void>) {
@@ -144,7 +143,7 @@ export function FindingOperations({ finding }: { finding: Finding }) {
       <button className="secondary-button" disabled={busy} onClick={() => setRefresh(r => r + 1)}>Refresh records</button>{user && <p>{user.name} · {user.role.replace('_',' ')}</p>}</div>}
     {busy && <p role="status">Loading or saving records…</p>}{error && <p role="alert">{error}</p>}
     {!token && <p>Connect to open evidence and work with site records.</p>}
-    {!!queue.length && <details><summary>Work queue ({queue.length})</summary><ul>{queue.map(item => <li key={item.finding_id}><Link to={`/findings?finding=${item.finding_id}`}>{item.label}</Link> · {item.state}{item.due_at && <> · Due {new Date(item.due_at).toLocaleString()}{Date.parse(item.due_at) < Date.now() ? ' · Overdue' : ''}</>}</li>)}</ul></details>}
+    {!!queue.length && <details><summary>Work queue ({queue.length})</summary><ul>{queue.map(item => <li key={item.finding_id}><Link to={`/sites?finding=${item.finding_id}`}>{item.label}</Link> · {item.state}{item.due_at && <> · Due {new Date(item.due_at).toLocaleString()}{Date.parse(item.due_at) < Date.now() ? ' · Overdue' : ''}</>}</li>)}</ul></details>}
     {detail && <><p>{detail.previews.length} evidence views</p><div className="finding-evidence">{previews.map((url,index) => <a href={url} target="_blank" rel="noreferrer" key={url}><img src={url} alt={`${finding.label}, evidence view ${index + 1}`} /></a>)}</div></>}
     {detail && !record && finding.position && user?.role !== 'field_worker' && <form onSubmit={link}>
       <label>Site<select name="site"><option value="">Create a new potential site</option>{nearby.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>

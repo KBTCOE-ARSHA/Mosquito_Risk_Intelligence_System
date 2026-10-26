@@ -1,6 +1,6 @@
 # IN-VBDM — project context
 
-**Last reconciled:** 23 October 2026, Asia/Calcutta.
+**Last reconciled:** 26 October 2026, Asia/Calcutta (aerial map UI; other sections retain their dated evidence).
 **Project:** Intelligent Vector-Borne Disease Monitoring; UI name: Mosquito Risk Intelligence.
 **Location:** Nashik, Maharashtra, India; initial aerial survey at KBTCOE.
 **Purpose of this file:** current project orientation, architecture, evidence baseline and remaining work. Contribution instructions are in [AGENTS.md](AGENTS.md).
@@ -30,7 +30,7 @@ The aerial and trap workstreams answer different questions. Drone imagery suppor
 | Capability | Current state | Practical limit |
 | --- | --- | --- |
 | Overview `/` | Demo summary, attention queue and activity | Uses six static demo sites and some hard-coded values; no live operational analytics |
-| Sites & Map `/sites` | Active Google Maps workspace with search, filters, list/detail selection and layers | Surveillance markers/statuses are demo; no create/edit/assign workflow |
+| Sites & Map `/sites` | One Google Maps workspace; defaults to real aerial findings, with demo sites available through the Records selector | 58 catalog groups; 21 mapped points, 37 awaiting location review. Backend case workflow code requires migration/import and integration validation before operational use |
 | Ward boundaries | 31 Nashik ward polygons, visible by default and selectable by exact number | Owner-approved for project use; this integration did not independently certify municipal accuracy |
 | Drone imagery | Real Areas A–D orthophotos rendered as 1,630 transparent XYZ tiles | Display readiness does not establish positional accuracy, complete selected-area coverage or detected mosquito sites |
 | KBTCOE · LunchBox `/lunchbox` | Reads registered campus/survey inventory, devices and observations from the private API | Requires operator token and backend connection; records remain unreviewed; no real field observations recorded in the documented pilot |
@@ -43,7 +43,7 @@ The aerial and trap workstreams answer different questions. Drone imagery suppor
 ### Routes and user-visible behavior
 
 - `/`: [OverviewPage.tsx](frontend/src/pages/OverviewPage.tsx), using [demoData.ts](frontend/src/data/demoData.ts).
-- `/sites`: [SitesPage.tsx](frontend/src/pages/SitesPage.tsx). Search covers demo sites, seven approximate local destinations and loaded wards. It does not call Places/Geocoding. The `site` query parameter preserves site selection.
+- `/sites`: [SitesPage.tsx](frontend/src/pages/SitesPage.tsx). Real findings use the existing map, drawer and detail-card layout. `finding` preserves feature selection; `site` preserves demo site selection; `records=demo` explicitly selects demo records. Search also covers local destinations and wards. There is no separate aerial map page. See [aerial findings integration](Documentation/AERIAL_FINDINGS.md).
 - `/lunchbox`: [LunchBoxPage.tsx](frontend/src/pages/LunchBoxPage.tsx). Refreshes every 30 seconds, displays the latest 100 observations, hides simulations by default, and retains the token only in component memory.
 - Unknown routes redirect to `/`. Surveys, Field Operations, Reports and Administration are marked planned, not routed products.
 
