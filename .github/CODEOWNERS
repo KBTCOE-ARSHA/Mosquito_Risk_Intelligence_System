@@ -5,10 +5,10 @@
 /Ground_Intelligence/       @KBTCOE-ARSHA/ground-team
 
 # Backend
-/Backend/                    @KBTCOE-ARSHA/backend-team
+/backend/                    @KBTCOE-ARSHA/backend-team
 
 # Dashboard
-/Dashboard/                  @KBTCOE-ARSHA/dashboard-team
+/frontend/                  @KBTCOE-ARSHA/dashboard-team
 
 # Chatbot
 /Chatbot/                    @KBTCOE-ARSHA/chatbot-team
