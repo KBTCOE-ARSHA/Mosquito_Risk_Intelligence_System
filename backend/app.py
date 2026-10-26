@@ -201,3 +201,6 @@ def download_evidence(evidence_id: UUID):
 
 from lunchbox import create_router
 app.include_router(create_router(connect, authorize, ROOT))
+
+from aerial_workflow import create_router as create_aerial_router
+app.include_router(create_aerial_router(connect))

@@ -16,7 +16,9 @@ const plannedItems = [
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const isLunchBox = useLocation().pathname === '/lunchbox';
+  const location = useLocation();
+  const isLunchBox = location.pathname === '/lunchbox';
+  const isMap = location.pathname === '/sites';
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -49,8 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-foot">
           <span className="demo-dot" />
           <div>
-            <strong>{isLunchBox ? 'KBTCOE private pilot' : 'Demo workspace'}</strong>
-            <span>{isLunchBox ? 'Ground review pending' : 'Seed data · not live NMC data'}</span>
+            <strong>{isLunchBox ? 'KBTCOE private pilot' : isMap ? 'Surveillance workspace' : 'Demo workspace'}</strong>
+            <span>{isLunchBox ? 'Ground review pending' : isMap ? 'Survey findings & site records' : 'Seed data · not live NMC data'}</span>
           </div>
         </div>
       </aside>

@@ -7,7 +7,8 @@ export interface MapMarker {
   id: string;
   name: string;
   position: Position;
-  kind: 'site' | 'hotspot' | 'lunchbox';
+  kind: 'site' | 'hotspot' | 'lunchbox' | 'finding';
+  color?: string;
   priority?: 'High' | 'Medium' | 'Low';
 }
 export interface LunchBoxLocation { id: string; name: string; position: Position; wardId?: string }
@@ -28,6 +29,7 @@ export interface SurveyLayer {
   message?: string;
 }
 export interface LayerVisibility {
+  findings?: boolean;
   baseMap: 'roadmap' | 'satellite';
   hotspots: boolean;
   lunchboxes: boolean;

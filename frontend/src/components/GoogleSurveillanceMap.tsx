@@ -76,11 +76,11 @@ export function GoogleSurveillanceMap({ center = NASHIK_CENTER, zoom = DEFAULT_Z
 
   useEffect(() => {
     if (!map || !markerLibrary) return;
-    const rendered = markers.filter(marker => isPosition(marker.position) && (marker.kind === 'lunchbox' ? layers.lunchboxes : marker.kind === 'hotspot' ? layers.hotspots : true)).map(marker => {
+    const rendered = markers.filter(marker => isPosition(marker.position) && (marker.kind === 'finding' ? layers.findings : marker.kind === 'lunchbox' ? layers.lunchboxes : marker.kind === 'hotspot' ? layers.hotspots : true)).map(marker => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `surveillance-marker ${marker.kind} ${selectedId === marker.id ? 'selected' : ''}`;
-      button.style.setProperty('--marker-color', marker.priority === 'High' ? '#c85353' : marker.priority === 'Medium' ? '#d28a2d' : marker.priority === 'Low' ? '#3b8270' : '#315d8a');
+      button.style.setProperty('--marker-color', marker.color ?? (marker.priority === 'High' ? '#c85353' : marker.priority === 'Medium' ? '#d28a2d' : marker.priority === 'Low' ? '#3b8270' : '#315d8a'));
       button.title = marker.name;
       button.setAttribute('aria-label', `${marker.id}: ${marker.name}`);
       button.textContent = marker.kind === 'lunchbox' ? 'L' : marker.kind === 'site' ? 'S' : '•';
@@ -90,7 +90,7 @@ export function GoogleSurveillanceMap({ center = NASHIK_CENTER, zoom = DEFAULT_Z
       return () => { button.removeEventListener('click', onClick); pin.map = null; };
     });
     return () => rendered.forEach(remove => remove());
-  }, [map, markerLibrary, markers, selectedId, onSelect, layers.hotspots, layers.lunchboxes]);
+  }, [map, markerLibrary, markers, selectedId, onSelect, layers.hotspots, layers.lunchboxes, layers.findings]);
 
   useEffect(() => {
     if (!map || !wards || !layers.wards) return;
