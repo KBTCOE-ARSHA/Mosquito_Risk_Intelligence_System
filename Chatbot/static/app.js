@@ -112,6 +112,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const ROLE_STORAGE_KEY = "mosquito_rag_role";
   const STAFF_TOKEN_KEY = "staff_bearer_token";
 
+  // Provenance label emitted by the backend for answers quoting the synthetic demo DB.
+  const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
+
   let conversations = [];
   let activeConversationId = null;
   let currentRole = localStorage.getItem(ROLE_STORAGE_KEY) || "citizen";
@@ -751,6 +754,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // restoring any public chat state; the completion path then becomes inert.
     activeRequestId++;
     if (isRequestPending) {
+      activeAbortController?.abort();
       finishRequest();
     }
     conversations = [];
@@ -1215,6 +1219,16 @@ document.addEventListener("DOMContentLoaded", () => {
   askForm.addEventListener("submit", (e) => submitMessage(e, false));
   reportSubmitBtn.addEventListener("click", (e) => submitMessage(e, true));
 
+  async function readResponseBody(response, signal) {
+    try {
+      return await response.json();
+    } catch (err) {
+      // Keep the HTTP error fallback for non-JSON bodies, but propagate timeouts.
+      if (response.ok || signal.aborted) throw err;
+      return {};
+    }
+  }
+
   async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
@@ -1248,50 +1262,47 @@ document.addEventListener("DOMContentLoaded", () => {
     if (activeAbortController) {
       activeAbortController.abort();
     }
-    activeAbortController = new AbortController();
+    const controller = new AbortController();
+    activeAbortController = controller;
     const currentRequestId = ++activeRequestId;
     const submittedConversationId = activeConversationId;
-    const signal = activeAbortController.signal;
-
-    startRequest();
-
-    if (welcomeBanner) {
-      welcomeBanner.style.display = "none";
-    }
-
-    const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
-    const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
-    const gpsInfo = hasGps && attachedGpsLocation ? { ...attachedGpsLocation } : null;
-
-    const userMsgText = query || (!hasPhoto && !hasGps ? "" : !hasPhoto ? "Reported hotspot location." : "");
-    const userMediaPayload = {
-      photoDataUrl,
-      photoName,
-      hasGps,
-      gpsCoords: gpsInfo,
-    };
-
-    appendUserMessageDOM(userMsgText, userMediaPayload);
-    recordMessageInActiveConversation("user", { text: userMsgText, media: userMediaPayload });
-
-    questionInput.value = "";
-    questionInput.style.height = "auto";
-    charCounter.textContent = "";
-
-    let loadingFlow = "ask";
-    if (shouldRouteToReports) {
-      loadingFlow = hasPhoto ? "vision" : "report";
-    }
-    const loadingId = appendLoadingIndicator(loadingFlow);
-
+    const signal = controller.signal;
     const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
-    const timeoutId = setTimeout(() => {
-      if (activeAbortController) {
-        activeAbortController.abort();
-      }
-    }, requestTimeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), requestTimeoutMs);
+    let loadingId;
 
     try {
+      startRequest();
+
+      if (welcomeBanner) {
+        welcomeBanner.style.display = "none";
+      }
+
+      const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
+      const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
+      const gpsInfo = hasGps && attachedGpsLocation ? { ...attachedGpsLocation } : null;
+
+      const userMsgText = query || (!hasPhoto && !hasGps ? "" : !hasPhoto ? "Reported hotspot location." : "");
+      const userMediaPayload = {
+        photoDataUrl,
+        photoName,
+        hasGps,
+        gpsCoords: gpsInfo,
+      };
+
+      appendUserMessageDOM(userMsgText, userMediaPayload);
+      recordMessageInActiveConversation("user", { text: userMsgText, media: userMediaPayload });
+
+      questionInput.value = "";
+      questionInput.style.height = "auto";
+      charCounter.textContent = "";
+
+      let loadingFlow = "ask";
+      if (shouldRouteToReports) {
+        loadingFlow = hasPhoto ? "vision" : "report";
+      }
+      loadingId = appendLoadingIndicator(loadingFlow);
+
       if (shouldRouteToReports) {
         const formData = new FormData();
         if (query) formData.append("user_query", query);
@@ -1310,17 +1321,13 @@ document.addEventListener("DOMContentLoaded", () => {
           signal: signal,
         });
 
-        clearTimeout(timeoutId);
-
+        if (currentRequestId !== activeRequestId) return;
+        const reportData = await readResponseBody(response, signal);
         if (currentRequestId !== activeRequestId) return;
 
-        removeLoadingIndicator(loadingId);
-
         if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          appendAssistantError(errData.detail || "Report submission failed.", query);
+          appendAssistantError(reportData.detail || "Report submission failed.", query);
         } else {
-          const reportData = await response.json();
           appendCitizenReportCardDOM(reportData);
           recordMessageInActiveConversation("report", { report: reportData });
         }
@@ -1341,23 +1348,17 @@ document.addEventListener("DOMContentLoaded", () => {
           signal: signal,
         });
 
-        clearTimeout(timeoutId);
-
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        const data = await readResponseBody(response, signal);
         if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
-        removeLoadingIndicator(loadingId);
-
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-          const detailMsg = errorData.detail || errorData.answer || `Server error (${response.status})`;
+          const detailMsg = data.detail || data.answer || `Server error (${response.status})`;
           if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
             invalidateChatStaffSession();
           }
           appendAssistantError(detailMsg, query);
         } else {
-          const data = await response.json();
-          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
           if (activeConversation && typeof data.conversation_id === "string") {
             activeConversation.serverConversationId = data.conversation_id;
           }
@@ -1369,16 +1370,18 @@ document.addEventListener("DOMContentLoaded", () => {
         if (hasGps) clearAttachedGps();
       }
     } catch (err) {
-      clearTimeout(timeoutId);
       if (currentRequestId !== activeRequestId) return;
-      removeLoadingIndicator(loadingId);
-      if (err.name === "AbortError") {
+      if (signal.aborted && shouldRouteToReports) {
+        appendAssistantWarning("Report confirmation timed out after 35 seconds. Your report may have been saved. Check with staff before submitting it again.");
+      } else if (signal.aborted) {
         appendAssistantError(`Request timed out after ${requestTimeoutMs / 1000} seconds. Local LLM may be busy.`, query);
       } else {
         appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
       }
     } finally {
+      clearTimeout(timeoutId);
       if (currentRequestId === activeRequestId) {
+        if (loadingId) removeLoadingIndicator(loadingId);
         finishRequest();
         closeReportWorkflow();
       }
@@ -1709,9 +1712,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     return clean.trim();
   }
-
-  // Provenance label emitted by the backend for answers quoting the synthetic demo DB.
-  const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
 
   // Provenance: ward/surveillance numbers come from the synthetic demo DB.
   // The backend declares this in metadata.data_provenance — the route is NOT
