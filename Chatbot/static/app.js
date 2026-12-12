@@ -341,6 +341,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (item.href) {
         const a = document.createElement("a");
         a.href = item.href;
+        a.target = "_top";
         a.className = "role-nav-link";
         a.textContent = item.label;
         li.appendChild(a);
@@ -1121,7 +1122,10 @@ document.addEventListener("DOMContentLoaded", () => {
           gpsBtn.setAttribute("aria-pressed", "true");
           if (gpsBadge) gpsBadge.classList.remove("hidden");
           if (gpsPreviewCard) {
-            gpsPreviewText.textContent = `GPS: ${attachedGpsLocation.latitude.toFixed(4)}°, ${attachedGpsLocation.longitude.toFixed(4)}° (±${Math.round(attachedGpsLocation.accuracy)}m)`;
+            const accuracyLabel = Number.isFinite(attachedGpsLocation.accuracy)
+              ? ` (±${Math.round(attachedGpsLocation.accuracy)}m)`
+              : "";
+            gpsPreviewText.textContent = `GPS: ${attachedGpsLocation.latitude.toFixed(4)}°, ${attachedGpsLocation.longitude.toFixed(4)}°${accuracyLabel}`;
             gpsPreviewCard.classList.remove("hidden");
           }
         },
@@ -1296,7 +1300,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (hasGps) {
           formData.append("latitude", attachedGpsLocation.latitude);
           formData.append("longitude", attachedGpsLocation.longitude);
-          formData.append("location_accuracy", attachedGpsLocation.accuracy);
+          if (Number.isFinite(attachedGpsLocation.accuracy)) {
+            formData.append("location_accuracy", attachedGpsLocation.accuracy);
+          }
         }
         const response = await fetch("/reports", {
           method: "POST",
@@ -1344,7 +1350,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-          const detailMsg = errorData.detail || `Server error (${response.status})`;
+          const detailMsg = errorData.detail || errorData.answer || `Server error (${response.status})`;
           if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
             invalidateChatStaffSession();
           }

@@ -16,6 +16,7 @@ PineconeVectorStore public methods:
     count()                                 → int
 """
 
+import logging
 import os
 from pathlib import Path
 from typing import List, Tuple, Optional
@@ -27,6 +28,8 @@ from langchain_core.documents import Document
 from src.corpus_metadata import GovernedDocument
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,11 +55,21 @@ def _validated_vector_metadata(metadata: dict) -> dict:
 
 
 def _get_embedding_model():
-    """Return the shared HuggingFace embedding model (CPU)."""
-    return HuggingFaceEmbeddings(
-        model_name=EMBEDDING_MODEL_NAME,
-        model_kwargs={'device': 'cpu'},
-    )
+    """Return the shared HuggingFace embedding model (CPU), preferring local cache."""
+    try:
+        return HuggingFaceEmbeddings(
+            model_name=EMBEDDING_MODEL_NAME,
+            model_kwargs={'device': 'cpu', 'local_files_only': True},
+        )
+    except Exception as exc:
+        logger.info(
+            "Local embedding model cache unavailable (%s); falling back to HuggingFace Hub.",
+            type(exc).__name__,
+        )
+        return HuggingFaceEmbeddings(
+            model_name=EMBEDDING_MODEL_NAME,
+            model_kwargs={'device': 'cpu'},
+        )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -190,9 +203,10 @@ class _ChromaBackendCompat:
 
     backend_name = "ChromaDB compatibility shim"
 
-    def __init__(self, chroma_store):
+    def __init__(self, chroma_store, persist_dir: Optional[str] = None):
         # The Chroma store embeds queries itself; a second model here was never used.
         self._store = chroma_store
+        self._persist_dir = persist_dir
 
     def similarity_search_with_score(self, query, k=4, corpus_domain: str | None = None):
         kwargs = {"filter": {"corpus_domain": corpus_domain}} if corpus_domain is not None else {}
@@ -272,7 +286,7 @@ def get_vectorstore():
         embedding_function=_get_embedding_model(),
         collection_metadata={"hnsw:space": "cosine"},
     )
-    return _ChromaBackendCompat(chroma)
+    return _ChromaBackendCompat(chroma, persist_dir=persist_dir)
 
 
 def get_enhanced_vectorstore():
@@ -288,7 +302,7 @@ def get_enhanced_vectorstore():
         embedding_function=_get_embedding_model(),
         collection_metadata={"hnsw:space": "cosine"},
     )
-    return _ChromaBackendCompat(chroma)
+    return _ChromaBackendCompat(chroma, persist_dir=target)
 
 
 def get_retriever(k: int = 3):

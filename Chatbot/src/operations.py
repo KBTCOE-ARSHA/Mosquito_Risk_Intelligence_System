@@ -21,6 +21,11 @@ from src import reports
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OPERATIONS_DB_PATH = PROJECT_ROOT / "data" / "structured" / "operations.db"
+_SQLITE_TIMEOUT = 30.0
+
+
+def _connect(db_path: Path | str) -> sqlite3.Connection:
+    return sqlite3.connect(db_path, timeout=_SQLITE_TIMEOUT)
 
 PENDING_OPERATIONAL_REVIEW = "pending_operational_review"
 ACCEPTED = "accepted"
@@ -87,10 +92,30 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _operations_schema_ready(conn: sqlite3.Connection) -> bool:
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    required_tables = {"hotspot_candidates", "candidate_events", "operational_hotspots"}
+    if not required_tables.issubset(tables):
+        return False
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(operational_hotspots)")}
+    required_columns = {
+        "detected_zone", "zone_source", "assigned_at", "assigned_by", "boundary_version"
+    }
+    return required_columns.issubset(columns)
+
+
 def init_operations_db() -> None:
     """Create the isolated operational store without touching report/hotspot stores."""
     OPERATIONS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    if OPERATIONS_DB_PATH.is_file():
+        with _connect(OPERATIONS_DB_PATH) as conn:
+            if _operations_schema_ready(conn):
+                return
+    with _connect(OPERATIONS_DB_PATH) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             """
@@ -201,7 +226,7 @@ def candidates_by_source_report(report_ids: List[str]) -> Dict[str, Dict[str, An
         return {}
     init_operations_db()
     placeholders = ",".join("?" for _ in report_ids)
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT c.candidate_id, c.source_report_id, c.status, c.created_at, "
@@ -242,7 +267,7 @@ def _record_event(
 def source_report_status(source_report_id: str) -> Optional[str]:
     """Read the canonical source state without initializing or changing reports.db."""
     try:
-        with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
+        with _connect(reports.REPORTS_DB_PATH) as conn:
             row = conn.execute(
                 "SELECT status FROM citizen_reports WHERE report_id = ?", (source_report_id,)
             ).fetchone()
@@ -254,7 +279,7 @@ def source_report_status(source_report_id: str) -> Optional[str]:
 def source_report_zone(source_report_id: str) -> Optional[str]:
     """Read the canonical source report detected_zone without initializing or changing reports.db."""
     try:
-        with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
+        with _connect(reports.REPORTS_DB_PATH) as conn:
             row = conn.execute(
                 "SELECT detected_zone FROM citizen_reports WHERE report_id = ?", (source_report_id,)
             ).fetchone()
@@ -266,7 +291,7 @@ def source_report_zone(source_report_id: str) -> Optional[str]:
 def get_source_report_gis_data(source_report_id: str) -> Optional[Dict[str, Any]]:
     """Read canonical source report GIS and status metadata without mutating reports.db."""
     try:
-        with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
+        with _connect(reports.REPORTS_DB_PATH) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 "SELECT status, detected_zone, zone_source, assigned_at, assigned_by, "
@@ -333,7 +358,7 @@ def create_candidate(
 
     candidate_id = candidate_id or f"cand_{uuid.uuid4().hex}"
     created_at = _utc_now()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         existing = conn.execute(
             "SELECT candidate_id FROM hotspot_candidates WHERE source_report_id = ?",
@@ -381,7 +406,7 @@ def create_candidate(
 def get_candidate(candidate_id: str) -> Dict[str, Any]:
     """Return candidate metadata; caller must enforce authorization first."""
     init_operations_db()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
             "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
@@ -400,7 +425,7 @@ def get_candidate(candidate_id: str) -> Dict[str, Any]:
 def list_candidates(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
     """List candidate metadata for an already-authorized operational caller."""
     init_operations_db()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT c.*, o.hotspot_id AS operational_hotspot_id, "
@@ -417,7 +442,7 @@ def list_candidates(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
 def list_candidate_events(candidate_id: str) -> List[Dict[str, Any]]:
     """Return one candidate's append-only audit trail, oldest first."""
     init_operations_db()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT * FROM candidate_events WHERE candidate_id = ? ORDER BY event_id ASC",
@@ -429,7 +454,7 @@ def list_candidate_events(candidate_id: str) -> List[Dict[str, Any]]:
 def get_operational_hotspot_for_candidate(candidate_id: str) -> Optional[Dict[str, Any]]:
     """Return the persisted authoritative record for a candidate, if promoted."""
     init_operations_db()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
             "SELECT * FROM operational_hotspots WHERE candidate_id = ?", (candidate_id,)
@@ -455,7 +480,7 @@ def list_operational_hotspots(
     remain queryable as unmapped records but can never become plotted points.
     """
     init_operations_db()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT * FROM operational_hotspots "
@@ -526,7 +551,7 @@ def promote_candidate(
     init_operations_db()
     promoted_at = _utc_now()
     hotspot_id = hotspot_id or f"ophs_{uuid.uuid4().hex}"
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN IMMEDIATE")
         candidate = conn.execute(
@@ -653,7 +678,7 @@ def decide_candidate(
 
     init_operations_db()
     updated_at = _utc_now()
-    with sqlite3.connect(OPERATIONS_DB_PATH) as conn:
+    with _connect(OPERATIONS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         current = conn.execute(
             "SELECT * FROM hotspot_candidates WHERE candidate_id = ?", (candidate_id,)
