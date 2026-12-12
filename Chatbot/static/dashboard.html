@@ -2066,6 +2066,25 @@
       unmappedList.addEventListener("keydown", selectListHotspot);
     }
 
+    function resolveHashTab() {
+      const rawHash = (typeof window !== "undefined" && window.location && window.location.hash) || "";
+      const hashTab = String(rawHash).replace(/^#/, "").toLowerCase();
+      return ["reports", "candidates", "gis"].includes(hashTab) ? hashTab : null;
+    }
+
+    const initialHashTab = resolveHashTab();
+    if (initialHashTab) {
+      switchTab(initialHashTab);
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", () => {
+        const hashTab = resolveHashTab();
+        if (hashTab && hashTab !== activeTab) {
+          switchTab(hashTab);
+        }
+      });
+    }
+
     // Initialize UI on page load
     updateAuthUI();
   </script>

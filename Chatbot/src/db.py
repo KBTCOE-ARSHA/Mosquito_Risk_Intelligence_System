@@ -152,7 +152,7 @@ def _connect_read_only(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Co
     correctly escaped absolute ``file:`` URI on both Windows and POSIX.
     """
     target_path = _resolve_db_path(db_path)
-    return sqlite3.connect(f"{target_path.as_uri()}?mode=ro", uri=True)
+    return sqlite3.connect(f"{target_path.as_uri()}?mode=ro", uri=True, timeout=30.0)
 
 
 def import_hotspot_csv(

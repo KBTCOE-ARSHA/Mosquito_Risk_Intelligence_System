@@ -14,11 +14,13 @@ Render start command:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
 import os
 import secrets
+import sqlite3
 import sys
 import time
 import uuid
@@ -110,7 +112,12 @@ from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationSta
 from src.llm import OllamaLLM
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
-from src.vectorstore import PINECONE_API_KEY, PINECONE_INDEX_NAME, get_vectorstore
+from src.vectorstore import (
+    ENHANCED_CHROMA_DIR,
+    PINECONE_API_KEY,
+    PINECONE_INDEX_NAME,
+    get_vectorstore,
+)
 from src.rate_limit import build_public_rate_limiter
 
 # ── Configuration ──
@@ -211,9 +218,36 @@ class OfficialHotspotsResponse(BaseModel):
 # ── Pipeline singleton (lazy) ──
 _pipeline: Any | None = None
 _pipeline_lock = Lock()
+_store_lock = Lock()
 
 # Vector store handle held only for readiness probes before the pipeline loads.
 _health_store: Any | None = None
+
+
+def _should_refresh_empty_chroma(vs: Any) -> bool:
+    """Return True if an empty pre-bootstrap fallback store can be swapped for chroma_enhanced."""
+    persist_dir = getattr(vs, "_persist_dir", None)
+    if (
+        _pipeline is not None
+        or not isinstance(persist_dir, (str, Path))
+        or (PINECONE_API_KEY and PINECONE_API_KEY.strip())
+        or not ENHANCED_CHROMA_DIR.exists()
+    ):
+        return False
+    return Path(persist_dir).resolve() != ENHANCED_CHROMA_DIR.resolve() and vs.count() == 0
+
+
+def _ensure_health_store() -> Any:
+    """Build or reuse the readiness vector store without holding _pipeline_lock across full init."""
+    global _health_store
+    vs = getattr(_pipeline, "vectorstore", None) or _health_store
+    if vs is not None and not _should_refresh_empty_chroma(vs):
+        return vs
+    with _store_lock:
+        vs = getattr(_pipeline, "vectorstore", None) or _health_store
+        if vs is None or _should_refresh_empty_chroma(vs):
+            vs = _health_store = get_vectorstore()
+    return vs
 
 
 def _get_pipeline() -> Any:
@@ -223,8 +257,10 @@ def _get_pipeline() -> Any:
         with _pipeline_lock:
             if _pipeline is None:
                 from src.main import RAGPipeline
-                # Every store loads its own embedding model; reuse one a readiness probe built.
-                _pipeline = RAGPipeline(vectorstore=_health_store)
+                # Acquire/share the vector store under _store_lock only, so /health/ready stays
+                # non-blocking while the reranker and BM25 index finish initializing.
+                store = _ensure_health_store()
+                _pipeline = RAGPipeline(vectorstore=store)
     return _pipeline
 
 
@@ -293,14 +329,7 @@ def _check_retrieval() -> Dict[str, Any]:
         # readiness every 15s, so the store handle is reused: the loaded pipeline's
         # when there is one, otherwise one cached here. count() is still called live
         # on every probe, so an emptied or unreachable index is still reported.
-        vs = getattr(_pipeline, "vectorstore", None) or _health_store
-        if vs is None:
-            # Probes run in worker threads; concurrent Chroma client construction (with each
-            # other or with the pipeline) fails, so build under the pipeline lock.
-            with _pipeline_lock:
-                vs = getattr(_pipeline, "vectorstore", None) or _health_store
-                if vs is None:
-                    vs = _health_store = get_vectorstore()
+        vs = _ensure_health_store()
         detail["backend"] = getattr(vs, "backend_name", type(vs).__name__)
         vector_count = vs.count()
         detail["vector_count"] = vector_count
@@ -672,8 +701,10 @@ async def health_ready(response: Response) -> Dict[str, Any]:
     t0 = time.time()
     # Both checks block (first call builds the embedding model; Ollama is HTTP), so they
     # run off the event loop: the chat UI calls this on load and must not freeze the server.
-    retrieval = await run_in_threadpool(_check_retrieval)
-    ollama = await run_in_threadpool(_check_ollama)
+    retrieval, ollama = await asyncio.gather(
+        run_in_threadpool(_check_retrieval),
+        run_in_threadpool(_check_ollama),
+    )
 
     # Render platform probes use /health/live so a missing Ollama host does not
     # kill the process, but /health/ready stays honest about full /ask capacity.
@@ -1581,11 +1612,18 @@ async def get_official_hotspots(
         - Never queries reports.db or unverified citizen inputs.
         - Exposes only epidemiological surveillance data, not internal RAG/system diagnostics.
     """
-    return await run_in_threadpool(
-        get_official_hotspots_data,
-        zone=zone,
-        risk_level=risk_level,
-        ward_id=ward_id,
-        latest_only=latest_only,
-        limit=limit,
-    )
+    try:
+        return await run_in_threadpool(
+            get_official_hotspots_data,
+            zone=zone,
+            risk_level=risk_level,
+            ward_id=ward_id,
+            latest_only=latest_only,
+            limit=limit,
+        )
+    except sqlite3.OperationalError as exc:
+        logger.warning("Hotspots database unavailable (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Official hotspots database is unavailable or uninitialized.",
+        ) from exc

@@ -5,6 +5,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import logging
+import os
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -17,8 +19,20 @@ def safe_request_id(value):
     except ValueError:
         return None
 
+_logger = logging.getLogger(__name__)
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_log_dir() -> Path:
+    raw = os.getenv("ARSHA_LOG_DIR")
+    if raw and raw.strip():
+        candidate = Path(raw.strip())
+        return candidate if candidate.is_absolute() else (_PROJECT_ROOT / candidate)
+    return _PROJECT_ROOT / "logs"
+
+
 _CURRENT: ContextVar["RequestTiming | None"] = ContextVar("ask_timing", default=None)
-_LOG = Path(__file__).resolve().parents[1] / "logs" / "ask_timing.jsonl"
+_LOG = _resolve_log_dir() / "ask_timing.jsonl"
 
 
 @dataclass
@@ -87,6 +101,9 @@ def span(name: str):
 
 def write(trace: RequestTiming) -> None:
     """The timing log intentionally contains no question, prompt, answer or identity."""
-    _LOG.parent.mkdir(parents=True, exist_ok=True)
-    with _LOG.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(trace.finish(), ensure_ascii=False) + "\n")
+    try:
+        _LOG.parent.mkdir(parents=True, exist_ok=True)
+        with _LOG.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(trace.finish(), ensure_ascii=False) + "\n")
+    except OSError as exc:
+        _logger.warning("Skipping timing log write (%s)", type(exc).__name__)
