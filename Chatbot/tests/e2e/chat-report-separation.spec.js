@@ -99,6 +99,173 @@ test('chat waits through 35 seconds but aborts at the finite 60-second limit', a
   await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
 });
 
+test('D00 citizen history restores the demo label and Send works after reload', async ({page})=>{
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.toString()));
+  const posts = [];
+  const first = 'List demo hotspots.';
+  const second = 'What can ARSHA do?';
+  const demo = 'Ward 5 is a synthetic hotspot.';
+  const reply = 'ARSHA can explain mosquito prevention.';
+  await page.route('**/ask', route => {
+    const request = route.request();
+    const question = request.postDataJSON().question;
+    posts.push([request.method(), question]);
+    return route.fulfill({json: {
+      answer: question === first ? demo : reply,
+      sources: [],
+      metadata: question === first
+        ? {route: 'structured', data_provenance: 'synthetic_demo_surveillance_database'}
+        : {route: 'system'},
+    }});
+  });
+
+  await openUi(page);
+  await ask(page, first);
+  const stream = page.locator('#chatStream');
+  const label = stream.getByText('Demo data', {exact: true});
+  await expect(stream.getByText(demo, {exact: true})).toBeVisible();
+  await expect(label).toBeVisible();
+
+  await page.reload();
+  expect(errors).toEqual([]);
+  await expect(stream.getByText(first, {exact: true})).toBeVisible();
+  await expect(stream.getByText(demo, {exact: true})).toBeVisible();
+  await expect(label).toBeVisible();
+
+  await ask(page, second);
+  await expect(stream.getByText(reply, {exact: true})).toBeVisible();
+  expect(posts).toEqual([['POST', first], ['POST', second]]);
+  await expect(page.locator('#questionInput')).toBeEditable();
+  await expect(page.locator('#sendBtn')).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+// A fulfilled Playwright route cannot hold the body open after sending headers.
+// Serve the real UI and a partial JSON response on the same loopback origin.
+async function withStalledBody(page, endpoint, status, run) {
+  const http = require('node:http');
+  const fs = require('node:fs');
+  const assets = {
+    '/ui': ['index.html', 'text/html'],
+    '/static/app.js': ['app.js', 'application/javascript'],
+    '/static/style.css': ['style.css', 'text/css'],
+  };
+  const posts = [];
+  const server = http.createServer((req, res) => {
+    const path = req.url.split('?')[0];
+    req.resume();
+    if (Object.hasOwn(assets, path)) {
+      const [file, type] = assets[path];
+      res.setHeader('Content-Type', type + '; charset=utf-8');
+      return res.end(fs.readFileSync('static/' + file));
+    }
+    res.setHeader('Content-Type', 'application/json');
+    if (path === '/health/ready') return res.end('{"status":"ready"}');
+    if (req.method !== 'POST') return res.writeHead(404).end();
+    posts.push(path);
+    if (posts.length === 1 && path === endpoint) {
+      res.writeHead(status);
+      res.flushHeaders();
+      res.write('{');
+      return;
+    }
+    res.end(JSON.stringify({answer: 'Recovered reply', sources: [], metadata: {}}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await page.route('https://**', route => route.abort());
+    await page.clock.install();
+    await page.goto('http://127.0.0.1:' + server.address().port + '/ui');
+    await run(posts);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+for (const endpoint of ['/ask', '/reports']) {
+  for (const status of [200, 503]) {
+    test(`D01 stalled ${endpoint} body after HTTP ${status} headers`, async ({page}) => {
+      await withStalledBody(page, endpoint, status, async posts => {
+        const report = endpoint === '/reports';
+        const deadline = report ? 35000 : 60000;
+        const input = page.locator('#questionInput');
+        const send = page.locator('#sendBtn');
+        const stream = page.locator('#chatStream');
+        if (report) {
+          await page.locator('#sidebarToggleBtn').click();
+          await page.getByRole('button', {name: 'Report a breeding site', exact: true}).click();
+        }
+        await input.fill('Synthetic timeout check');
+        const headers = page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === 'POST');
+        await (report ? page.locator('#reportSubmitBtn') : send).click();
+        expect((await headers).status()).toBe(status);
+        await page.clock.fastForward(deadline - 5000);
+        await expect(input).toBeDisabled();
+        await expect(send).toBeDisabled();
+        await expect(stream.locator('.typing-indicator')).toBeVisible();
+        await page.clock.fastForward(6000);
+        await expect(input).toBeEditable({timeout: 3000});
+        await expect(send).toBeEnabled();
+        await expect(stream.locator('.typing-indicator')).toHaveCount(0);
+        if (report) {
+          await expect(stream.getByText(/timed out after 35 seconds.*may have been saved/i)).toBeVisible();
+          await expect(stream.getByText('Retry query')).toHaveCount(0);
+          await expect(page.locator('#reportSubmitBtn')).toBeEnabled();
+        } else {
+          await expect(stream.getByText(/Request timed out after 60 seconds/)).toBeVisible();
+        }
+        await ask(page, 'Can I ask again?');
+        await expect(stream.getByText('Recovered reply')).toBeVisible();
+        await page.clock.fastForward(61000);
+        expect(posts).toEqual([endpoint, '/ask']);
+        await expect(input).toBeEditable();
+        await expect(send).toBeEnabled();
+      });
+    });
+  }
+}
+
+test('D01 a superseded deadline cannot abort or reset the next chat', async ({page}) => {
+  await withStalledBody(page, '/ask', 200, async () => {
+    const input = page.locator('#questionInput');
+    const send = page.locator('#sendBtn');
+    const headers = page.waitForResponse('**/ask');
+    await input.fill('First request');
+    await send.click();
+    await headers;
+    await page.clock.fastForward(15000);
+
+    // Saving the current citizen role resets the active request and conversation.
+    await page.locator('#roleSwitchBtn').click();
+    await page.locator('#saveRoleBtn').click();
+    await expect(send).toBeEnabled();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/ask', async route => {
+      await gate;
+      await route.fulfill({json: {answer: 'Second reply', sources: [], metadata: {}}});
+    });
+    const next = page.waitForRequest('**/ask');
+    await input.fill('Second request');
+    await send.click();
+    await next;
+    try {
+      await page.clock.fastForward(46000);
+      await expect(input).toBeDisabled();
+      await expect(send).toBeDisabled();
+      await expect(page.locator('.typing-indicator')).toBeVisible();
+    } finally {
+      release();
+    }
+    await expect(page.getByText('Second reply', {exact: true})).toBeVisible();
+    await expect(page.getByText(/timed out after/i)).toHaveCount(0);
+    await expect(input).toBeEditable();
+    await expect(send).toBeEnabled();
+  });
+});
+
 test('browser reuses only the active server conversation id and starts fresh on new chat', async ({page})=>{
  await openUi(page);
  const bodies=[];

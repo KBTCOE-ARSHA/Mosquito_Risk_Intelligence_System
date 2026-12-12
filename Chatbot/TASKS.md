@@ -1,5 +1,18 @@
 # Mosquito Risk Intelligence System / Mosquito RAG — Prototype Tasks
 
+## Highest priority · P0 deployment reliability gate · 2026-12-12
+
+Open before public traffic. Preserve all prior deployment and verification records below.
+
+- [x] D00 initialize provenance labels before restoring citizen history and verify sending after reload. Verified in Chrome on 2026-12-13, including the saved demo label and one follow-up POST.
+- [x] D01 keep ask and report deadlines active through body consumption and restore controls on all failures. Verified in Chrome on 2026-12-13 with stalled 200 and 503 bodies, follow-up chat, no report resubmission and overlapping deadlines.
+- [ ] D02 reject unusable successes and show safe, actionable errors.
+- [ ] D03 require initialized service, usable data and representative requests before admitting traffic.
+- [ ] Validate the dedicated same-origin route, persistence and model configuration on the target host.
+- [ ] Resolve the remaining P1 items and execute browser, restart, concurrency and rollback acceptance.
+
+See [audit](docs/DEPLOYMENT_AUDIT.md), [fix plan](docs/DEPLOYMENT_FIX_PLAN.md) and [runbook](docs/DEPLOYMENT_RUNBOOK.md). Audit observations do not close implementation tasks.
+
 > **This file is the current source of truth for implementation work.**
 > Ignore older task/roadmap files when they conflict with this document.
 >
