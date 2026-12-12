@@ -6,7 +6,7 @@ Open before public traffic. Preserve all prior deployment and verification recor
 
 - [x] D00 initialize provenance labels before restoring citizen history and verify sending after reload. Verified in Chrome on 2026-12-13, including the saved demo label and one follow-up POST.
 - [x] D01 keep ask and report deadlines active through body consumption and restore controls on all failures. Verified in Chrome on 2026-12-13 with stalled 200 and 503 bodies, follow-up chat, no report resubmission and overlapping deadlines.
-- [ ] D02 reject unusable successes and show safe, actionable errors.
+- [x] D02 reject unusable successes and show safe, actionable errors. Verified in Chrome on 2026-12-13 across 12 invalid responses, retry, and restored Marathi history.
 - [ ] D03 require initialized service, usable data and representative requests before admitting traffic.
 - [ ] Validate the dedicated same-origin route, persistence and model configuration on the target host.
 - [ ] Resolve the remaining P1 items and execute browser, restart, concurrency and rollback acceptance.

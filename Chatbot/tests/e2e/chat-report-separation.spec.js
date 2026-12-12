@@ -141,6 +141,65 @@ test('D00 citizen history restores the demo label and Send works after reload', 
   expect(errors).toEqual([]);
 });
 
+test('D02 unusable chat successes show a safe retry and never enter history', async ({page}) => {
+  const invalid = [
+    {json: {}},
+    {json: {answer: ''}},
+    {json: {answer: '  \n\t'}},
+    {json: {answer: '[Chunk 1]', conversation_id: 'discarded', metadata: {
+      data_provenance: 'synthetic_demo_surveillance_database',
+    }}},
+    {json: {answer: '** **'}},
+    {json: {answer: {text: 'unexpected'}}},
+    {json: []},
+    {contentType: 'application/json', body: 'null'},
+    {contentType: 'application/json', body: '{"answer":"unexpected"'},
+    {contentType: 'text/html', body: '<html>unexpected</html>'},
+    {contentType: 'text/plain', body: '{"answer":"unexpected"}'},
+    {status: 204, body: ''},
+  ];
+  const posts = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  await page.route('**/ask', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill(invalid[posts.length - 1] || {
+      contentType: 'application/json; charset=utf-8',
+      json: {answer: 'उत्तर उपलब्ध आहे.', sources: [], metadata: {language: 'mr'}},
+    });
+  });
+  await openUi(page);
+  const stream = page.locator('#chatStream');
+  const input = page.locator('#questionInput');
+  const send = page.locator('#sendBtn');
+  const savedReplies = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('mosquito_rag_conversations_v1'))[0].messages
+      .filter(message => message.role === 'assistant').length);
+  for (let i = 0; i < invalid.length; i++) {
+    await input.fill('Synthetic question ' + i);
+    await send.click();
+    await expect(send).toBeEnabled();
+    await expect(input).toBeEditable();
+    await expect(stream.locator('.typing-indicator')).toHaveCount(0);
+    const last = stream.locator('.msg-row.assistant').last();
+    await expect(last.getByRole('button', {name: 'Retry query'})).toBeVisible({timeout: 2000});
+    await expect(last).toContainText('No usable answer');
+    await expect(last).not.toContainText(/unexpected|Network connection|Demo data/i);
+    expect(await savedReplies()).toBe(0);
+    expect(posts).toHaveLength(i + 1);
+  }
+  await stream.getByRole('button', {name: 'Retry query'}).last().click();
+  await expect(stream.getByText('उत्तर उपलब्ध आहे.', {exact: true})).toBeVisible();
+  expect(posts).toHaveLength(invalid.length + 1);
+  expect(posts.at(-1).question).toBe(posts.at(-2).question);
+  expect(posts.every(body => !body.conversation_id)).toBe(true);
+  expect(await savedReplies()).toBe(1);
+  await page.reload();
+  await expect(stream.locator('.msg-row.assistant')).toHaveCount(1);
+  await expect(stream.getByText('उत्तर उपलब्ध आहे.', {exact: true})).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 // A fulfilled Playwright route cannot hold the body open after sending headers.
 // Serve the real UI and a partial JSON response on the same loopback origin.
 async function withStalledBody(page, endpoint, status, run) {

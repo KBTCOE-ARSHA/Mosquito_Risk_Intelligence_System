@@ -1229,6 +1229,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  async function readChatAnswer(response) {
+    const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (response.status === 204 || mediaType !== "application/json") {
+      await response.body?.cancel();
+      return null;
+    }
+    try {
+      return await response.json();
+    } catch (err) {
+      if (err instanceof SyntaxError) return null;
+      throw err;
+    }
+  }
+
   async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
@@ -1349,7 +1363,9 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-        const data = await readResponseBody(response, signal);
+        const data = response.ok
+          ? await readChatAnswer(response)
+          : await readResponseBody(response, signal);
         if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
         if (!response.ok) {
@@ -1358,11 +1374,12 @@ document.addEventListener("DOMContentLoaded", () => {
             invalidateChatStaffSession();
           }
           appendAssistantError(detailMsg, query);
+        } else if (!appendAssistantMessageDOM(data)) {
+          appendAssistantError("No usable answer was received. Please retry your question.", query);
         } else {
           if (activeConversation && typeof data.conversation_id === "string") {
             activeConversation.serverConversationId = data.conversation_id;
           }
-          appendAssistantMessageDOM(data);
           recordMessageInActiveConversation("assistant", { data: data });
         }
 
@@ -1512,7 +1529,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function appendAssistantMessageDOM(data) {
-    appendAssistantMessage(data);
+    return appendAssistantMessage(data);
   }
 
   // ── 14. Modals & UI Handlers ──
@@ -1730,12 +1747,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function appendAssistantMessage(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.answer !== "string") {
+      return false;
+    }
     const { answer } = data;
 
     const row = document.createElement("div");
     row.className = "msg-row assistant";
 
     const cleanAnswer = sanitizeCitizenText(answer);
+    if (!cleanAnswer) return false;
     const formattedAnswer = renderMarkdown(cleanAnswer);
 
     const note = demoDataNote(data ? data.metadata : null);
@@ -1775,9 +1796,12 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
     `;
 
+    // A demo notice or source list must not make an empty Markdown answer look valid.
+    if (!row.querySelector(".formatted-answer").textContent.trim()) return false;
     chatStream.appendChild(row);
     scrollToBottom();
     announceToScreenReader(note ? `New response received. ${note}` : "New response received.");
+    return true;
   }
 
   // Shared in-chat notice bubble. Returns the bubble so callers can append extras.
