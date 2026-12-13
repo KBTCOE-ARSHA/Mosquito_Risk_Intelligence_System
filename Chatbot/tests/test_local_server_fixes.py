@@ -259,7 +259,11 @@ def test_static_ui_503_answer_fallback_gps_guard_and_hash_tabs():
     index_html = (root / "index.html").read_text(encoding="utf-8")
     map_html = (root / "map.html").read_text(encoding="utf-8")
 
-    assert "data.detail || data.answer" in app_js
+    # D07 selects a localized fallback from status and allowlisted metadata.
+    assert "data.detail || data.answer" not in app_js
+    assert "if (status === 503)" in app_js
+    assert 'data?.metadata?.error_type' in app_js
+    assert "local(failureKey(response, data, false), lang)" in app_js
     assert "Number.isFinite(attachedGpsLocation.accuracy)" in app_js
     assert 'a.target = "_top"' in app_js
     assert 'id="demoMapLink"' in index_html and 'target="_top"' in index_html

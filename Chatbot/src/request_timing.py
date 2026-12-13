@@ -60,7 +60,9 @@ class RequestTiming:
     def generation(self, result: dict) -> None:
         self.add("first_ollama_generation" if not self.model_calls else "retry_ollama_generation",
                  float(result.get("latency_ms") or 0))
+        category = result.get("failure_category")
         self.model_calls.append({
+            "failure": category if category in ("connect_timeout", "connection", "model_timeout") else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
             "prompt_tokens": result.get("prompt_tokens"),
@@ -73,6 +75,7 @@ class RequestTiming:
 
     def finish(self) -> dict:
         return {
+            "path": "/ask",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "request_id": safe_request_id(self.request_id),
             "route": self.route,

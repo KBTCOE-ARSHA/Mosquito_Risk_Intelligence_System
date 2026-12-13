@@ -4,6 +4,29 @@
 
 **Local corrections verified. Target deployment acceptance remains open.** Use this checklist for current status. The dated cloud plans and test counts below describe earlier work.
 
+Current evidence is in [verification](docs/DEPLOYMENT_VERIFICATION.md) and [results](TEST_RESULTS.md). Local fixes are implemented. Public acceptance remains open.
+
+| ID | Implementation | Verification and evidence | Remaining action |
+|---|---|---|---|
+| D00 | Restore valid history after initialization | Chrome D00 and single-user replay | Repeat on public origin |
+| D01 | Hold deadlines through body reads | Chrome D01, stalled headers and bodies | Verify real edge deadlines |
+| D02 | Reject unusable 2xx replies | Chrome D02, D07 | Check proxy media types |
+| D03 | Gate on preload, SQL, retrieval and exact model tag | test_api_reliability and test_chat_admission fixtures. Live local gate closed | Require admission exit 0 |
+| D04 | Retain chat owner during navigation | Chrome D04 | Repeat with target latency |
+| D05 | Retain report owner and require explicit review | Chrome D05 and D07 | Check delayed real uploads |
+| D06 | Tolerate denied or corrupt storage | Chrome startup cases | Test managed devices |
+| D07 | Localize and classify failures, enforce code-point limits | Chrome D07, real FastAPI 422 | Review translations with local speakers |
+| D08 | Same-origin root paths | Loopback HTTPS proxy | Confirm public DNS, TLS and routing |
+| D09 | Preload with recoverable pending state | Two measured starts, fixture recovery | Profile service hardware |
+| D10 | Require real generation for strict preparation | Fixtures passed. Loopback unavailable | Start exact Ollama model and measure generation |
+| D11 | Check SQL, serving collection, embedding fingerprint and paths | Real Chroma and synthetic SQL, freshness tests | Verify service account and release index |
+| D12 | Shared slots and per-browser and network limits | test_inference_capacity, test_rate_limiting, 30 TLS outcomes | Measure real model under shared Wi-Fi |
+| D13 | Persist SQLite and uploads, reset process-local hints | Real worker restart with disposable data | Test volume replacement and restore |
+| D14 | Record correlated outcomes and model failure categories | test_request_timing and deployment_audit edges | Verify protected log retention |
+| D15 | Revalidate static assets, prevent dynamic caching | HTTP headers and conditional requests | Exercise release and rollback at edge |
+| D16 | Bound session and nonoverlapping health checks | Chrome D16 | Verify production identity provider |
+| D17 | Validate completed nonempty generation | test_bootstrap_ollama and test_observability | Require actual strict success |
+
 ### Implemented and tested locally
 
 - [x] D00 initialize provenance labels before restoring citizen history and verify sending after reload. Verified in Chrome on 2026-12-13, including the saved demo label and one follow-up POST.
@@ -18,10 +41,10 @@
 - [x] D16 bound health checks to 5 seconds and both session checks to 10 seconds. Schedule the next poll 15 seconds after completion. Chrome verified stalled headers, partial bodies, retry and dialog cancellation.
 - [x] Run the [local HTTPS concurrency exercise](TEST_RESULTS.md#local-https-concurrency--13-december-2026) with 10 independent sessions and verify busy responses, staggered retries and log correlation. Target-host acceptance remains open.
 - [x] D17 validate Ollama generation and provide strict preparation with `--require-ollama`. Offline failure cases passed.
+- [x] D07 localize validation, protocol, timeout and report recovery errors. Chrome verified code-point boundaries, safe fallback, explicit review and recovery.
 
 ### Remaining work
 
-- [ ] D07 finish localized validation and protocol errors. The UI already displays numeric Retry-After guidance for busy chat and rate limits.
 - [ ] D08 and D15 verify root routing, HTTPS, cache refresh and rollback with matched assets on the target host.
 - [ ] D09 and D12 measure cold starts, concurrent browser sessions on shared Wi-Fi, queueing and model memory. The API bounds concurrent inference and skips expired work. An active synchronous call can outlive the client.
 - [ ] D10 and D11 verify live generation, index freshness, database contents, report storage and real retrieval under the service account. Pass the one-shot chat check before routing traffic.

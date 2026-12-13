@@ -100,6 +100,7 @@ class TestLLMTokenCapture:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.json.return_value = {
+            "done": True,
             "response": "Sample response text.",
             "prompt_eval_count": 120,
             "eval_count": 45,
@@ -119,6 +120,7 @@ class TestLLMTokenCapture:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.json.return_value = {
+            "done": True,
             "response": "Response without token fields.",
         }
         mock_post.return_value = mock_resp
@@ -131,6 +133,7 @@ class TestLLMTokenCapture:
         assert result["completion_tokens"] == None
 
 
+@pytest.mark.usefixtures("offline_pipeline_models")
 class TestPipelineRequestTracing:
     """Test end-to-end request_id and tracing propagation through pipeline."""
 

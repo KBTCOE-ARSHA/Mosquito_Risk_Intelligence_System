@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+import tempfile
 import os
 import shutil
 import sqlite3
@@ -71,7 +72,10 @@ def chroma_count(path: Path) -> int:
     import chromadb
 
     client = chromadb.PersistentClient(path=str(path))
-    return sum(client.get_collection(c.name).count() for c in client.list_collections())
+    from src.vectorstore import CHROMA_COLLECTION
+    if CHROMA_COLLECTION not in {c.name for c in client.list_collections()}:
+        return 0
+    return client.get_collection(CHROMA_COLLECTION).count()
 
 
 def check_python() -> None:
@@ -105,7 +109,8 @@ def prepare_structured(check_only: bool) -> None:
 
         seed_database()
     rows = table_rows(SQLITE_DB_PATH, "hotspots")
-    report("OK" if rows > 0 else "FAIL", "synthetic surveillance DB",
+    from src.db import structured_data_ready
+    report("OK" if rows > 0 and structured_data_ready() else "FAIL", "synthetic surveillance DB",
            f"{rows} hotspot rows at {SQLITE_DB_PATH}" if rows > 0 else "missing; run without --check")
 
     from src import operations, reports
@@ -128,8 +133,11 @@ def indexed_sources(path: Path) -> set[str]:
     import chromadb
 
     client = chromadb.PersistentClient(path=str(path))
+    from src.vectorstore import CHROMA_COLLECTION
     sources: set[str] = set()
     for c in client.list_collections():
+        if c.name != CHROMA_COLLECTION:
+            continue
         metas = client.get_collection(c.name).get(include=["metadatas"])["metadatas"]
         sources.update(str((m or {}).get("source", "")) for m in metas)
     return sources
@@ -170,7 +178,9 @@ def corpus_sources() -> set[str]:
 
 def corpus_fingerprint() -> str:
     """SHA-256 of every ingestion-relevant path and its unmodified bytes."""
+    from src.vectorstore import EMBEDDING_MODEL_NAME
     digest = hashlib.sha256(CORPUS_FINGERPRINT_VERSION)
+    digest.update(EMBEDDING_MODEL_NAME.encode("utf-8") + b"\0")
     inputs = corpus_document_paths() + corpus_manifest_paths()
     for path in sorted(inputs, key=_project_relative_path):
         relative = _project_relative_path(path).encode("utf-8")
@@ -210,10 +220,35 @@ def prepare_retrieval(check_only: bool, reindex: bool) -> None:
     if PINECONE_API_KEY.strip():
         report("OK", "retrieval index", "Pinecone configured (not probed; see /health/ready)")
         return
+    from src.vectorstore import serving_chroma_dir
+    if os.getenv("CHROMA_PERSIST_DIR") and serving_chroma_dir() != ENHANCED_CHROMA_DIR.resolve():
+        report("FAIL", "retrieval index", "custom serving path differs from managed index; check CHROMA_PERSIST_DIR")
+        return
     expected = corpus_sources()
     expected_fingerprint = corpus_fingerprint()
-    current = indexed_sources(ENHANCED_CHROMA_DIR)
-    count = chroma_count(ENHANCED_CHROMA_DIR)
+    # PersistentClient can migrate a database on open. Inspect an offline snapshot
+    # in a child process so Windows releases every file before cleanup.
+    if check_only and (ENHANCED_CHROMA_DIR / "chroma.sqlite3").is_file():
+        import json
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = shutil.copytree(ENHANCED_CHROMA_DIR, Path(tmp) / "index")
+            result = subprocess.run(
+                [sys.executable, "-c",
+                 "from scripts.bootstrap import indexed_sources, chroma_count;"
+                 "from pathlib import Path; import sys, json; p=Path(sys.argv[1]);"
+                 "print(json.dumps([sorted(indexed_sources(p)), chroma_count(p)]))",
+                 str(snapshot)], cwd=PROJECT_ROOT, capture_output=True, text=True,
+            )
+            if result.returncode:
+                report("FAIL", "retrieval index", "could not inspect Chroma snapshot")
+                return
+            sources, count = json.loads(result.stdout.splitlines()[-1])
+            current = set(sources)
+    else:
+        current = indexed_sources(ENHANCED_CHROMA_DIR)
+        count = chroma_count(ENHANCED_CHROMA_DIR)
     stored_fingerprint = _read_fingerprint(ENHANCED_CHROMA_DIR)
     stale_reasons = []
     if reindex:

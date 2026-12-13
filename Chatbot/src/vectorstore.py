@@ -274,6 +274,19 @@ def _should_use_pinecone() -> bool:
     return bool(PINECONE_API_KEY and PINECONE_API_KEY.strip())
 
 
+CHROMA_COLLECTION = "langchain"
+
+
+def serving_chroma_dir() -> Path:
+    """Resolve the historical base-directory alias exactly as the API does."""
+    configured = os.getenv("CHROMA_PERSIST_DIR")
+    if configured:
+        target = (PROJECT_ROOT / configured).resolve()
+        if not (str(target).endswith("chroma") and ENHANCED_CHROMA_DIR.exists()):
+            return target
+    return ENHANCED_CHROMA_DIR if ENHANCED_CHROMA_DIR.exists() else BASE_CHROMA_DIR
+
+
 def get_vectorstore():
     """Return the active vector store backend."""
     if _should_use_pinecone():
@@ -286,17 +299,9 @@ def get_vectorstore():
 
     # Fallback to ChromaDB (temporary compat shim)
     from langchain_community.vectorstores import Chroma
-    default_dir = ENHANCED_CHROMA_DIR if ENHANCED_CHROMA_DIR.exists() else BASE_CHROMA_DIR
-    env_chroma = os.getenv("CHROMA_PERSIST_DIR")
-    if env_chroma:
-        _p = Path(env_chroma)
-        persist_dir = str((_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve())
-        if persist_dir.endswith("chroma") and ENHANCED_CHROMA_DIR.exists():
-            persist_dir = str(ENHANCED_CHROMA_DIR.resolve())
-    else:
-        persist_dir = str(default_dir.resolve())
-
+    persist_dir = str(serving_chroma_dir().resolve())
     chroma = Chroma(
+        collection_name=CHROMA_COLLECTION,
         persist_directory=persist_dir,
         embedding_function=_get_embedding_model(),
         collection_metadata={"hnsw:space": "cosine"},

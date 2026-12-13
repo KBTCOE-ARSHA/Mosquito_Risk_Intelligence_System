@@ -9,7 +9,7 @@ The local deployment fixes have passed targeted checks. Public rollout is pendin
 | Shared Wi-Fi | Each browser has a separate allowance under a shared network ceiling. Chat and optional vision share two inference slots by default. |
 | Diagnosis | Match X-Request-ID to a timing record to see HTTP status, failure category and response completion. |
 
-Health polling now waits for completion before scheduling the next request. Chat and dashboard sign-in recover after a timeout. Next, finish localized error messages and run staging acceptance on the actual host. See [open tasks](TASKS.md#remaining-work), [test evidence](TEST_RESULTS.md) and [operations](docs/DEPLOYMENT_RUNBOOK.md).
+Health polling now waits for completion before scheduling the next request. Chat and dashboard sign-in recover after a timeout. D07 is implemented in English, Hindi and Marathi. The local Chroma rebuild passed. Strict preparation and admission remain blocked by unavailable Ollama. See [deployment verification](docs/DEPLOYMENT_VERIFICATION.md). See [open tasks](TASKS.md#remaining-work), [test evidence](TEST_RESULTS.md) and [operations](docs/DEPLOYMENT_RUNBOOK.md).
 
 ## Historical milestones
 

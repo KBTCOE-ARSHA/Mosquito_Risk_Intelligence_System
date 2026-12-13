@@ -28,6 +28,7 @@ def check_rows(log, pairs):
     rows = [json.loads(line) for line in raw.splitlines()]
     assert len(rows) == len(pairs)
     for row, (response, failure) in zip(rows, pairs):
+        assert row["path"] == "/ask"
         assert row["request_id"] == str(UUID(response.headers["X-Request-ID"]))
         assert row["status"] == response.status_code
         assert row["failure"] == failure
@@ -99,3 +100,34 @@ def test_interrupted_response_keeps_sent_status_and_marks_incomplete(tmp_path, m
     assert row["status"] == 200
     assert row["failure"] == "response_interrupted"
     assert row["response_complete"] is False
+
+
+def test_assets_revalidate_and_chat_is_not_cached(timed_client):
+    client, _, _ = timed_client
+    assert "no-store" in client.get("/ui").headers["cache-control"]
+    for path in ("/static/app.js", "/static/style.css"):
+        asset = client.get(path)
+        assert asset.headers["cache-control"] == "no-cache"
+        cached = client.get(path, headers={"If-None-Match": asset.headers["etag"]})
+        assert cached.status_code == 304
+        changed = client.get(path, headers={"If-None-Match": '"previous-release"'})
+        assert changed.status_code == 200
+        assert changed.content == asset.content
+    assert "no-store" in client.post("/ask", json={"question": "Hello"}).headers["cache-control"]
+
+
+@pytest.mark.parametrize("kind, category", [("ConnectTimeout", "connect_timeout"), ("ReadTimeout", "model_timeout")])
+def test_generation_timeout_category_is_safe(monkeypatch, kind, category):
+    from src import llm
+
+    post = Mock(side_effect=getattr(llm.requests, kind)("private reason"))
+    monkeypatch.setattr(llm.requests, "post", post)
+    trace = request_timing.RequestTiming(None)
+    token = request_timing.activate(trace)
+    try:
+        assert not llm.OllamaLLM(timeout=1).generate("private")["success"]
+    finally:
+        request_timing.reset(token)
+    assert post.call_args.kwargs["timeout"] == (1, 1)
+    assert trace.model_calls[0]["failure"] == category
+    assert "private" not in json.dumps(trace.finish())

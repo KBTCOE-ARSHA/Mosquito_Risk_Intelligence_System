@@ -31,17 +31,9 @@ def _metadata(document_id, classification, role):
     }
 
 @pytest.fixture(autouse=True)
-def setup_test_db(tmp_path, monkeypatch):
+def setup_test_db(tmp_path, monkeypatch, offline_pipeline_models):
     import src.reports
-    import src.vectorstore
-    import src.api
     monkeypatch.setattr(src.reports, "REPORTS_DB_PATH", tmp_path / "reports.db")
-    monkeypatch.setattr(src.api, "_pipeline", None)
-    
-    mock_embeddings = MagicMock()
-    mock_embeddings.embed_query.return_value = [0.1] * 384
-    mock_embeddings.embed_documents.return_value = [[0.1] * 384]
-    monkeypatch.setattr(src.vectorstore, "_get_embedding_model", lambda: mock_embeddings)
     init_reports_db()
     create_staff_user(
         staff_id="admin_1",

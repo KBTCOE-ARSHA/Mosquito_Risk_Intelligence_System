@@ -2,10 +2,79 @@
 
 Scope is the Chatbot service only. Run commands from Chatbot. Use an isolated staging release and a dedicated origin. The college environment, external identity, public DNS, TLS, proxy, Linux and device permissions require independent acceptance. Do not send production content to staging.
 
+## Release environment
+
+The Windows locks target x86-64 CPython 3.13.2 and the selected wheel hashes only. Keep requirements.txt and requirements-dev.txt as the direct dependency lists. Resolve updates in a clean environment and retest the full release. Chroma and LangChain are required by this build. Pinecone is installed but used only when configured. Embedding and reranking run on CPU. The Ollama daemon manages its own hardware. GPU-specific wheels and Linux require separate validation.
+
+In PowerShell, run from an isolated release directory. Install the development lock instead of the runtime lock in the QA environment. Use the same interpreter for Playwright and pytest.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --require-hashes -r requirements-win-py313.lock
+python -m pip check
+# QA only
+python -m pip install --require-hashes -r requirements-dev-win-py313.lock
+$env:ARSHA_TEST_PYTHON = (Get-Command python).Source
+npm ci
+python scripts/deployment_audit.py unit browser edges
+python -B scripts/https_concurrency.py
+```
+
+The tested clean lock installation used uv 0.11.19 and a wheel directory with the exact distributions. For a connected release machine the pip hash commands above are the equivalent installation procedure. To reproduce the offline verification in PowerShell, provision the wheel directory first on an approved connected Windows machine.
+
+```powershell
+python -m pip download --only-binary=:all: --require-hashes -r requirements-dev-win-py313.lock -d wheels
+uv venv --python 3.13 .release
+uv pip install --python .release/Scripts/python.exe --no-index --find-links wheels --require-hashes -r requirements-win-py313.lock
+uv pip check --python .release/Scripts/python.exe
+# QA copy only
+uv pip install --python .release/Scripts/python.exe --no-index --find-links wheels --require-hashes -r requirements-dev-win-py313.lock
+uv pip check --python .release/Scripts/python.exe
+```
+
+Linux candidate commands are unexecuted. Use a separate release environment and resolve a platform lock before rollout.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pip check
+npm ci
+python scripts/deployment_audit.py unit browser edges
+```
+
+## Deadline relationships
+
+| Boundary | Default | Meaning |
+|---|---|---|
+| Browser chat / report | 60 / 35 s | Includes response body. A lost report receipt requires staff confirmation before a new submission. |
+| Readiness / session in browser | 5 / 10 s | Next health poll 15 s after completion. |
+| Readiness dependency | 3 s | Concurrent probes share outstanding work. Ollama tag request has a 10 s client timeout. |
+| API chat | 55 s | Budget from ingress checked before work and generation. Two shared slots, immediate 503 with Retry-After 5 when occupied. |
+| Ollama text | 3 s connect, 50 s read | Each capped by remaining budget. Read timeout is an inactivity limit. An active call can outlive the browser. |
+| Optional vision | 15 s | Advisory assessment. Retain human verification. |
+| Bootstrap inventory / generation | 5 / 300 s | Preparation only. Keep generation off periodic health checks. |
+| Example proxy send / read | 75 s each | Verify actual edge settings. Never replay a POST automatically. |
+
+Stage only on a **new release copy**. An embedding change now invalidates the fingerprint. Older fingerprints need one controlled rebuild. Never rebuild an active index. Preparation may seed synthetic data or replace Chroma collections. Use the managed enhanced directory and leave CHROMA_PERSIST_DIR unset. Preserve the old release, storage snapshot, matching assets, configuration and index for rollback. Allow scratch space for preflight to open a temporary copy of Chroma. Keep the source index quiescent during copying.
+
+```sh
+# After provisioning models and source manifests, new staging copy only
+python scripts/bootstrap.py --require-ollama
+# Inventory only, no preparation
+python scripts/bootstrap.py --check
+python -m uvicorn src.api:app --host 127.0.0.1 --port 8000 --workers 1
+# Second shell with the same environment
+python scripts/check_chat_ready.py --port 8000
+```
+
+A zero inventory exit can include Ollama warnings. Require strict preparation and admission separately. Preload sentence-transformers/all-MiniLM-L6-v2 and cross-encoder/ms-marco-MiniLM-L-6-v2 under the service identity. Use the same HF_HOME during preparation and service. A failed preload can leave liveness green. Preserve request IDs, HTTP codes and stage durations for diagnosis. Release only after [target acceptance](DEPLOYMENT_VERIFICATION.md#target-acceptance).
+
 ## Prepare
 
-1. Use a nonprivileged service account, persistent writable storage and a supported Python with SQLite. Bootstrap enforces Python ≥3.10. Audit tooling used Windows, Python 3.13.2, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.34.3, Chroma 1.5.9, sentence-transformers 5.6.1, Node 22.17.1 and Playwright 1.63.0 with installed Chrome. These observations do not certify a fresh dependency resolution. Save tested package versions and hashes per release. No measured minimum RAM, GPU, disk or CPU specification exists here. Budget for resident Python, CPU embedding and cross-encoder, all BM25 documents, model weights and context, concurrent requests, uploads, logs and two copies of the index for rollback. Test on target hardware under peak traffic before opening access.
-2. Create a virtual environment with `python -m venv .venv`, activate it using the platform's activation script and run `python -m pip install -r requirements.txt` then `python -m pip check`. For isolated QA use requirements-dev.txt, psutil and `npm ci`. Keep test and server environments separate. Test browser requires Google Chrome.
+1. Use a nonprivileged service account, persistent writable storage and a supported Python with SQLite. Bootstrap enforces Python ≥3.10. Audit tooling used Windows, Python 3.13.2, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.34.3, Chroma 1.5.9, sentence-transformers 5.6.1, Node 22.17.1 and Playwright 1.63.0 with installed Chrome. See the release locks above for the separate clean install. No measured minimum RAM, GPU, disk or CPU specification exists here. Budget for resident Python, CPU embedding and cross-encoder, all BM25 documents, model weights and context, concurrent requests, uploads, logs and two copies of the index for rollback. Test on target hardware under peak traffic before opening access.
+2. Use the release environment above. Install Google Chrome for QA.
 3. Set the service working directory here. Supply configuration before import through the service manager or a restricted Chatbot/.env based on .env.example. Keep credentials out of images, command lines and logs. Use an explicit production environment and single origin. Leave PINECONE_API_KEY unset for local storage. Use default paths unless the application, ingestion and preflight have all been verified against the same target. Keep SQL data synthetic and labelled. Never point seeding at an authoritative DB.
 4. Install Ollama on a private host. Start the daemon, use `ollama pull llama3.2:3b` there and optionally `ollama pull qwen2.5-vl:3b` for advisory vision. Set LLM_PROVIDER=ollama and OLLAMA_MODEL to the installed exact tag. Default OLLAMA_BASE_URL is http://127.0.0.1:11434 for shared network namespaces. For separate containers set a private reachable service URL including scheme and port. Test /api/tags from the API namespace and verify actual generation. Do not publish the daemon. The bootstrap CLI pull operates where the CLI points, which may differ from the API URL. Prestage both CPU model caches under the runtime account. First ingestion or API preload may need approved outbound access. Rehearse offline with HF_HUB_OFFLINE=1 after provisioning.
 5. Provision governed documents and source manifests in raw/docs and dataset/knowledge. On a **new empty staging volume** run `python scripts/bootstrap.py --check` to inventory gaps, then `python scripts/bootstrap.py --require-ollama` and repeat `--check`. Require nonempty synthetic hotspots, reports and operations schemas, a current fingerprint, matching source set and positive runtime vector count. Require exit code 0 from preparation. The strict flag requires a completed nonempty chat generation. Vision remains optional. Read-only `--check` skips generation and cannot be combined with the strict flag. Bootstrap can seed when row checks fail. src/seed_db.py:41–44 drops tables and src/enhanced_ingest.py:260–265 clears collections during rebuild. Never rebuild in a shared directory or against live storage. For changed embeddings or stale content run `python scripts/bootstrap.py --reindex` on a dedicated offline copy. Check retrieval of known authorized evidence as well as counts. Pinecone mode skips local index checks and requires separately validated ingestion, index dimensions, credentials, connectivity and governance.
