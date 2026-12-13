@@ -3,7 +3,7 @@ FastAPI wrapper for the Mosquito RAG Nashik pipeline.
 
 Exposes:
     GET  /health/live   — process liveness (no dependency checks)
-    GET  /health/ready  — readiness of the active retrieval backend + Ollama
+    GET  /health/ready  — pipeline, active retrieval, structured data and Ollama
     GET  /health        — readiness alias (backward compatible)
     POST /ask           — run a question through the RAG pipeline
     GET  /              — service metadata
@@ -107,9 +107,9 @@ from src.policy_engine import (
     ResourceType,
     get_policy_engine,
 )
-from src.db import get_official_hotspots_data
+from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM
+from src.llm import OllamaLLM, TextModelProfile
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -118,7 +118,8 @@ from src.vectorstore import (
     PINECONE_INDEX_NAME,
     get_vectorstore,
 )
-from src.rate_limit import build_public_rate_limiter
+from src import inference_capacity
+from src.rate_limit import QUOTA_COOKIE, browser_label, build_public_rate_limiter, new_quota_cookie
 
 # ── Configuration ──
 APP_TITLE = "Mosquito RAG Nashik API"
@@ -219,6 +220,8 @@ class OfficialHotspotsResponse(BaseModel):
 _pipeline: Any | None = None
 _pipeline_lock = Lock()
 _store_lock = Lock()
+READINESS_TIMEOUT_SECONDS = 3.0
+PRELOAD_RETRY_SECONDS = 15.0
 
 # Vector store handle held only for readiness probes before the pipeline loads.
 _health_store: Any | None = None
@@ -368,20 +371,42 @@ def _preload_pipeline() -> None:
     try:
         _get_pipeline()
     except Exception as exc:
-        # The first /ask retries the build and returns its normal error response.
         logger.warning("Pipeline preload failed (%s)", type(exc).__name__)
+
+
+def _schedule_preload(application: FastAPI) -> None:
+    """Called on the event loop. Only one background build may run at a time."""
+    state = application.state
+    if _pipeline is not None or not getattr(state, "preload_enabled", False):
+        return
+    if state.preload_thread is not None and state.preload_thread.is_alive():
+        return
+    if time.monotonic() < state.retry_after:
+        return
+
+    def build():
+        try:
+            _preload_pipeline()
+        finally:
+            state.retry_after = time.monotonic() + PRELOAD_RETRY_SECONDS
+
+    state.preload_thread = Thread(target=build, name="pipeline-preload", daemon=True)
+    state.preload_thread.start()
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Load environment-backed process state at server/test-client startup."""
     application.state.public_rate_limiter = build_public_rate_limiter()
-    # Loading takes 71-158 s while the browser gives up after 60 s, so it cannot wait
-    # for the first question. A daemon thread keeps startup and shutdown immediate;
-    # requests arriving meanwhile wait on _pipeline_lock instead of building again.
-    if os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0":
-        Thread(target=_preload_pipeline, name="pipeline-preload", daemon=True).start()
-    yield
+    application.state.preload_enabled = os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0"
+    application.state.preload_thread = None
+    application.state.probes = {}
+    application.state.retry_after = 0.0
+    _schedule_preload(application)
+    try:
+        yield
+    finally:
+        application.state.preload_enabled = False
 
 
 app = FastAPI(
@@ -407,25 +432,34 @@ async def rate_limit_expensive_public_posts(request: Request, call_next):
         ("POST", "/reports"): "reports",
     }.get((request.method, request.url.path))
     if limited_scope is not None:
-        # Use only the ASGI connection peer. Forwarded/client-supplied identity,
-        # role, and user headers never influence this key or grant a bypass.
-        client_host = request.client.host.strip() if request.client and request.client.host else ""
-        request_key = client_host or "unavailable-client"
-        decision = app.state.public_rate_limiter.check(limited_scope, request_key)
+        peer = request.client.host if request.client else "unavailable-client"
+        label = browser_label(request.cookies.get(QUOTA_COOKIE))
+        # Cookie-free clients retain the original peer quota. Every browser
+        # shares the aggregate peer ceiling, including on its first request.
+        key = "browser:" + label if label else "peer:" + peer
+        decision = app.state.public_rate_limiter.check(limited_scope, key, network=peer)
         if not decision.allowed:
             return JSONResponse(
                 status_code=429,
                 content={"detail": "Too many requests. Please try again later."},
                 headers={"Retry-After": str(decision.retry_after_seconds)},
             )
-    return await call_next(request)
+    result = await call_next(request)
+    if request.method == "GET" and request.url.path in {"/ui", "/static/index.html"}:
+        result.headers["Cache-Control"] = "private, no-store"
+        if not browser_label(request.cookies.get(QUOTA_COOKIE)):
+            result.set_cookie(QUOTA_COOKIE, new_quota_cookie(), httponly=True,
+                              secure=request.url.scheme == "https", samesite="lax")
+    return result
 
+app.add_middleware(request_timing.AskTimingMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After", "X-Request-ID"],
 )
 
 
@@ -687,28 +721,55 @@ async def health_live() -> Dict[str, Any]:
     }
 
 
+async def _run_probe(check):
+    try:
+        return await run_in_threadpool(check)
+    except Exception as exc:
+        logger.warning("Readiness check unavailable (%s)", type(exc).__name__)
+        return None
+
+
+async def _bounded_probe(check):
+    # A timed-out HTTP wait cannot stop a synchronous SDK call. Keep at most
+    # one such call per dependency in flight. Never reuse completed results.
+    probes = getattr(app.state, "probes", {})
+    task = probes.get(check)
+    if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+        task = probes[check] = asyncio.create_task(_run_probe(check))
+    done, _ = await asyncio.wait([task], timeout=READINESS_TIMEOUT_SECONDS)
+    return task.result() if done else None
+
+
+async def _probe_active_store():
+    # Don't start a second expensive embedding load on a health poll, especially
+    # after failed preload or when lazy initialization is explicitly configured.
+    if _pipeline is None and _health_store is None:
+        return None
+    return await _bounded_probe(_check_retrieval)
+
+
 @app.get("/health/ready")
 async def health_ready(response: Response) -> Dict[str, Any]:
-    """
-    Readiness for production traffic.
-
-    Required: the active retrieval backend is reachable and populated, and Ollama
-    is available (required for full /ask answers). The backend is whichever one
-    `get_vectorstore()` selects — Pinecone when configured, Chroma otherwise —
-    so a working fallback deployment reports ready instead of failing on a
-    Pinecone key it does not need. Does not initialize the lazy RAG pipeline.
-    """
-    t0 = time.time()
-    # Both checks block (first call builds the embedding model; Ollama is HTTP), so they
-    # run off the event loop: the chat UI calls this on load and must not freeze the server.
-    retrieval, ollama = await asyncio.gather(
-        run_in_threadpool(_check_retrieval),
-        run_in_threadpool(_check_ollama),
+    """Full-service readiness. Lazy mode requires a separate warm-up request."""
+    t0 = time.perf_counter()
+    _schedule_preload(app)
+    # Snapshot before probing. A pipeline published mid-probe needs a fresh check.
+    loaded = _pipeline is not None
+    retrieval, ollama, sql_ready = await asyncio.gather(
+        _probe_active_store(),
+        _bounded_probe(_check_ollama),
+        _bounded_probe(structured_data_ready),
     )
+    if retrieval is None:
+        retrieval = dict(ok=False, backend=None, vector_count=0, index=None,
+                         pinecone_configured=bool((PINECONE_API_KEY or "").strip()),
+                         error="Retrieval check unavailable or timed out")
+    if ollama is None:
+        ollama = dict(ok=False, model=None, error="Ollama check unavailable or timed out")
 
     # Render platform probes use /health/live so a missing Ollama host does not
     # kill the process, but /health/ready stays honest about full /ask capacity.
-    ready = bool(retrieval["ok"]) and bool(ollama["ok"])
+    ready = loaded and sql_ready is True and retrieval["ok"] and ollama["ok"]
     response.status_code = 200 if ready else 503
 
     payload: Dict[str, Any] = {
@@ -724,11 +785,16 @@ async def health_ready(response: Response) -> Dict[str, Any]:
             "available": ollama["ok"],
             "model": ollama["model"],
         },
-        "pipeline_loaded": _pipeline is not None,
-        "health_check_ms": round((time.time() - t0) * 1000, 2),
+        "pipeline_loaded": loaded,
+        "structured_data_ready": sql_ready is True,
+        "health_check_ms": round((time.perf_counter() - t0) * 1000, 2),
     }
 
     errors = [e for e in (retrieval.get("error"), ollama.get("error")) if e]
+    if not loaded:
+        errors.append("Pipeline not initialized")
+    if sql_ready is not True:
+        errors.append("Structured data unavailable")
     if errors:
         payload["errors"] = errors
 
@@ -741,12 +807,45 @@ async def health(response: Response) -> Dict[str, Any]:
     return await health_ready(response)
 
 
+class InferenceBusy(Exception):
+    """No worker is available within the request budget."""
+
+
+async def _admit_chat(http_request, started, *args):
+    slots = inference_capacity.slots
+    if not slots.acquire(blocking=False):
+        raise InferenceBusy
+
+    def answer():
+        # Include body ingress and any wait for a general-purpose worker.
+        if time.perf_counter() - started >= TextModelProfile.from_env().ask_deadline_seconds:
+            raise InferenceBusy
+        return _answer_with_pipeline(*args)
+
+    async def run():
+        try:
+            return await run_in_threadpool(answer)
+        finally:
+            slots.release()
+
+    if http_request is None:
+        return await run()
+    # Client cancellation must not release a slot while the worker still runs.
+    task = asyncio.create_task(run())
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+        raise
+
+
 @app.post("/ask", response_model=AskResponse, response_model_exclude_none=True)
 async def ask(
     request: AskRequest,
     response: Response,
     authorization: Optional[str] = Header(None, alias="Authorization"),
     legacy_token: Optional[str] = Header(None, alias=LEGACY_STAFF_HEADER),
+    http_request: Request = None,
 ) -> Dict[str, Any]:
     """Run a user question through the RAG pipeline."""
     if not request.question.strip():
@@ -781,8 +880,12 @@ async def ask(
         logger.warning("Conversation store unavailable (type=%s)", type(exc).__name__)
 
     started_at = time.time()
-    req_id = request.request_id or str(uuid.uuid4())
-    trace = request_timing.RequestTiming(req_id, started=auth_started)
+    trace = getattr(http_request.state, "ask_trace", None) if http_request else None
+    if trace is None:
+        trace = request_timing.RequestTiming(str(uuid.uuid4()), started=auth_started)
+    req_id = request.request_id or trace.request_id
+    trace.request_id = request_timing.safe_request_id(req_id) or trace.request_id
+    arrived = trace.started
     trace.add("authentication_context", (time.perf_counter() - auth_started) * 1000)
     trace_token = request_timing.activate(trace)
     try:
@@ -845,9 +948,23 @@ async def ask(
                 result.update(conversation_id=conversation.conversation_id,
                               conversation_reset=conversation.reset, context_used=False)
             return result
+        # Location and clarification above are independent of pipeline startup.
+        # Never queue ordinary traffic behind the background initialization lock.
+        if _pipeline is None and getattr(app.state, "preload_enabled", False):
+            _schedule_preload(app)
+            trace.failure = "pipeline_not_ready"
+            response.status_code = 503
+            result = _canonical_api_error(request.question, started_at, request_id=req_id)
+            result["metadata"]["error_type"] = "pipeline_not_ready"
+            result["answer"] = {
+                "en": "Chat is not ready yet. Please try again shortly.",
+                "hi": "चैट अभी तैयार नहीं है। कृपया थोड़ी देर बाद फिर प्रयास करें।",
+                "mr": "चॅट अद्याप तयार नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
+            }.get(language, "Chat is not ready yet. Please try again shortly.")
+            return result
         with request_timing.span("pipeline_and_threadpool"):
-            result = await run_in_threadpool(
-                _answer_with_pipeline,
+            result = await _admit_chat(
+                http_request, arrived,
                 effective_question,
                 language if context_used else (request.language or "auto"),
                 req_id,
@@ -855,7 +972,8 @@ async def ask(
             )
         trace.route = (result.get("metadata") or {}).get("route")
         if (result.get("metadata") or {}).get("error_type") in ("retrieval_failed", "llm_unavailable"):
-            trace.status = response.status_code = 503
+            trace.failure = result["metadata"]["error_type"]
+            response.status_code = 503
         if conversation is not None:
             result.update(conversation_id=conversation.conversation_id,
                           conversation_reset=conversation.reset, context_used=context_used)
@@ -864,10 +982,21 @@ async def ask(
             except Exception as exc:
                 logger.warning("Conversation hint recording failed (type=%s)", type(exc).__name__)
         return result
+    except InferenceBusy:
+        trace.failure = "inference_busy"
+        response.status_code = 503
+        response.headers["Retry-After"] = "5"
+        result = _canonical_api_error(request.question, started_at, request_id=req_id)
+        result["metadata"]["error_type"] = "inference_busy"
+        result["answer"] = {
+            "hi": "चैट अभी व्यस्त है। कृपया थोड़ी देर बाद फिर प्रयास करें।",
+            "mr": "चॅट सध्या व्यस्त आहे. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.",
+        }.get(language, "Chat is busy. Please try again shortly.")
+        return result
     except HTTPException:
         raise
     except RetrievalUnavailableError:
-        trace.status = 503
+        trace.failure = "retrieval_failed"
         logger.error("/ask retrieval dependency unavailable (request_id=%s)", request_timing.safe_request_id(req_id))
         response.status_code = 503
         return _canonical_api_error(
@@ -877,17 +1006,13 @@ async def ask(
             request_id=req_id,
         )
     except Exception as exc:
-        trace.status = 500
+        trace.failure = "pipeline_error"
         # Do not serialize exception text: SDK errors can contain internal URLs
         # or credentials. The type is sufficient for server-side diagnostics.
         logger.error("Unhandled /ask pipeline failure (request_id=%s, type=%s)", request_timing.safe_request_id(req_id), type(exc).__name__)
         response.status_code = 500
         return _canonical_api_error(request.question, started_at, request_id=req_id)
     finally:
-        try:
-            request_timing.write(trace)
-        except OSError:
-            logger.warning("Unable to write /ask timing trace")
         request_timing.reset(trace_token)
 
 
@@ -958,8 +1083,10 @@ async def create_citizen_report(
     return receipt
 
 
+# FastAPI dispatches synchronous endpoints to workers. Keep the entire
+# SQLite unit off the event loop, including scope lookups and transactions.
 @app.get("/reports")
-async def get_reports(
+def get_reports(
     status: Optional[ReportStatus] = Query(None),
     limit: int = Query(50, ge=1, le=100),
     user: UserContext = Depends(require_staff_view),
@@ -1012,7 +1139,7 @@ class HotspotCandidateCreate(BaseModel):
 
 
 @app.patch("/reports/{report_id}/jurisdiction")
-async def assign_report_zone(
+def assign_report_zone(
     report_id: str,
     assignment: ReportJurisdictionAssignment,
     user: UserContext = Depends(require_report_manager),
@@ -1067,7 +1194,7 @@ class HotspotCandidatePromotion(BaseModel):
 
 
 @app.get("/reports/{report_id}/image")
-async def get_report_image(
+def get_report_image(
     report_id: str,
     user: UserContext = Depends(require_staff_image),
 ) -> FileResponse:
@@ -1096,7 +1223,7 @@ async def get_report_image(
 
 
 @app.patch("/reports/{report_id}")
-async def update_report(
+def update_report(
     report_id: str,
     update: ReportStatusUpdate,
     user: UserContext = Depends(require_staff_verify),
@@ -1155,7 +1282,7 @@ async def update_report(
 
 
 @app.get("/reports/{report_id}/events")
-async def get_report_events(
+def get_report_events(
     report_id: str,
     user: UserContext = Depends(require_staff_view),
 ) -> Dict[str, Any]:
@@ -1290,7 +1417,7 @@ def _candidate_evidence(candidate: Dict[str, Any]) -> List[Evidence]:
 
 
 @app.post("/hotspot-candidates", status_code=201)
-async def create_hotspot_candidate(
+def create_hotspot_candidate(
     request: HotspotCandidateCreate,
     user: UserContext = Depends(require_candidate_create),
 ) -> Dict[str, Any]:
@@ -1356,7 +1483,7 @@ def _collect_authorized(fetch, accept, limit: int, batch: int = 200) -> list:
 
 
 @app.get("/hotspot-candidates")
-async def get_hotspot_candidates(
+def get_hotspot_candidates(
     limit: int = Query(50, ge=1, le=100),
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
@@ -1388,7 +1515,7 @@ async def get_hotspot_candidates(
 
 
 @app.get("/hotspot-candidates/{candidate_id}")
-async def get_hotspot_candidate(
+def get_hotspot_candidate(
     candidate_id: str,
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
@@ -1405,7 +1532,7 @@ async def get_hotspot_candidate(
 
 
 @app.post("/hotspot-candidates/{candidate_id}/decision")
-async def decide_hotspot_candidate(
+def decide_hotspot_candidate(
     candidate_id: str,
     request: HotspotCandidateDecision,
     user: UserContext = Depends(require_candidate_review),
@@ -1446,7 +1573,7 @@ async def decide_hotspot_candidate(
 
 
 @app.post("/hotspot-candidates/{candidate_id}/promote", status_code=201)
-async def promote_hotspot_candidate(
+def promote_hotspot_candidate(
     candidate_id: str,
     request: HotspotCandidatePromotion,
     user: UserContext = Depends(require_candidate_promotion),
@@ -1472,7 +1599,7 @@ async def promote_hotspot_candidate(
 
 
 @app.get("/hotspot-candidates/{candidate_id}/events")
-async def get_hotspot_candidate_events(
+def get_hotspot_candidate_events(
     candidate_id: str,
     user: UserContext = Depends(require_candidate_view),
 ) -> Dict[str, Any]:
@@ -1491,7 +1618,7 @@ async def get_hotspot_candidate_events(
 
 @app.get("/operational/hotspot-candidates/gis", deprecated=True)
 @app.get("/operational/hotspots/gis")
-async def get_operational_hotspots_gis(
+def get_operational_hotspots_gis(
     status: Optional[Literal["promoted"]] = Query(
         None, description="Optional authoritative hotspot status filter"
     ),
@@ -1565,7 +1692,7 @@ async def get_operational_hotspots_gis(
 
 
 @app.get("/public/operational-hotspots/gis")
-async def get_public_operational_hotspots_gis() -> Dict[str, Any]:
+def get_public_operational_hotspots_gis() -> Dict[str, Any]:
     """Return no operational records until explicit publication governance exists.
 
     Promotion establishes an authoritative *operational* hotspot only. It is not a

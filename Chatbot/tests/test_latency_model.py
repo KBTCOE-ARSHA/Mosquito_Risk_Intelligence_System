@@ -34,7 +34,7 @@ def test_text_model_settings_are_runtime_configurable(monkeypatch):
     monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.2")
     response = Mock(status_code=200)
     response.json.return_value = {
-        "response": "ok", "prompt_eval_count": 20, "eval_count": 10,
+        "done": True, "response": "ok", "prompt_eval_count": 20, "eval_count": 10,
         "load_duration": 1_000_000, "prompt_eval_duration": 2_000_000,
         "eval_duration": 500_000_000,
     }
@@ -59,7 +59,7 @@ def test_default_context_fits_largest_logged_rag_prompt_plus_answer(monkeypatch)
     monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
     monkeypatch.delenv("OLLAMA_MAX_OUTPUT_TOKENS", raising=False)
     response = Mock(status_code=200)
-    response.json.return_value = {"response": "ok"}
+    response.json.return_value = {"done": True, "response": "ok"}
     post = Mock(return_value=response)
     monkeypatch.setattr("src.llm.requests.post", post)
 
@@ -138,7 +138,7 @@ def test_second_generation_is_capped_by_remaining_request_budget(monkeypatch):
     monkeypatch.setenv("OLLAMA_TIMEOUT", "50")
     monkeypatch.setenv("ASK_INFERENCE_BUDGET_SECONDS", "55")
     response = Mock(status_code=200)
-    response.json.return_value = {"response": "ok"}
+    response.json.return_value = {"done": True, "response": "ok"}
     post = Mock(return_value=response)
     monkeypatch.setattr("src.llm.requests.post", post)
     trace = request_timing.RequestTiming("budget-id", started=perf_counter() - 40)

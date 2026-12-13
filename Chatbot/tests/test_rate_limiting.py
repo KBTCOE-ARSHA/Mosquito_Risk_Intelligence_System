@@ -169,3 +169,62 @@ def test_protected_workflow_posts_are_not_rate_limited(monkeypatch):
         ]
 
     assert all(response.status_code != 429 for response in responses)
+
+
+def test_shared_network_browser_and_aggregate_limits(monkeypatch):
+    pipeline = MagicMock()
+    pipeline.answer.return_value = _answer()
+    monkeypatch.setattr(api, "_pipeline", pipeline)
+    monkeypatch.setenv("PUBLIC_ASK_RATE_LIMIT_REQUESTS", "1")
+    monkeypatch.setenv("PUBLIC_NETWORK_ASK_REQUESTS", "2")
+    with TestClient(api.app) as client:
+        def ask():
+            return client.post("/ask", json={"question": "Hello"}).status_code
+
+        assert client.get("/ui").status_code == 200
+        assert ask() == 200
+        client.get("/ui")  # A refresh keeps the same browser allowance.
+        assert ask() == 429
+        client.cookies.clear()
+        client.get("/ui")
+        assert ask() == 200
+        client.cookies.clear()
+        client.get("/ui")
+        assert ask() == 429
+    assert pipeline.answer.call_count == 2
+
+
+def test_network_buckets_are_separate_for_reports_and_expire():
+    now = [0]
+    limiter = SlidingWindowRateLimiter(
+        {"reports": 1, "network_reports": 2, "ask": 1, "network_ask": 1},
+        window_seconds=60, max_keys=20, clock=lambda: now[0])
+    assert limiter.check("reports", "a", network="campus").allowed
+    assert not limiter.check("reports", "a", network="campus").allowed
+    assert limiter.check("reports", "b", network="campus").allowed
+    assert not limiter.check("reports", "c", network="campus").allowed
+    assert limiter.check("ask", "a", network="campus").allowed
+    assert limiter.check("reports", "c", network="other").allowed
+    now[0] = 60
+    assert limiter.check("reports", "a", network="campus").allowed
+
+
+def test_report_listing_runs_outside_event_loop(monkeypatch):
+    import threading
+
+    threads = {}
+    async def staff():
+        threads["loop"] = threading.get_ident()
+        user = MagicMock()
+        user.has_permission.return_value = False
+        return user
+
+    def listing(**kwargs):
+        threads["database"] = threading.get_ident()
+        return []
+
+    monkeypatch.setitem(api.app.dependency_overrides, api.require_staff_view, staff)
+    monkeypatch.setattr(api, "list_reports", listing)
+    with TestClient(api.app) as client:
+        assert client.get("/reports").status_code == 200
+    assert threads["database"] != threads["loop"]

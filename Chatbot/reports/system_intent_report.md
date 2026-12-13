@@ -51,7 +51,7 @@ Phase 2.3.5 implements a lightweight, sub-millisecond **System Intent Layer** po
 
 ## Component Specification
 
-### 1. `SystemIntentClassifier` ([`src/system_intent.py`](file:///D:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/system_intent.py))
+### 1. `SystemIntentClassifier` ([`src/system_intent.py`](../src/system_intent.py))
 - **Role**: High-speed, rule-based classification of incoming queries before downstream routing.
 - **Intent Categories**:
   1. `SYSTEM_INFO`: System meta queries (capabilities, supported questions, help, version, available documents, supported diseases/species).
@@ -60,7 +60,7 @@ Phase 2.3.5 implements a lightweight, sub-millisecond **System Intent Layer** po
 - **Performance**: Executes in **< 0.1 ms** (average 0.094 ms) using string matching, exact phrase lookups, and pre-compiled regex patterns.
 - **Override Safeguards**: Queries containing specific ward identifiers (`Ward 5`), temporal filters (`2025`), entomological metrics (`Breteau index`), or specific treatment keywords (`Temephos dosage`) bypass `SYSTEM_INFO` matching to ensure domain/structured queries are never accidentally intercepted.
 
-### 2. `SystemResponseGenerator` ([`src/system_responses.py`](file:///D:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/system_responses.py))
+### 2. `SystemResponseGenerator` ([`src/system_responses.py`](../src/system_responses.py))
 - **Role**: Dynamic capability response generator.
 - **Dynamic Content**:
   - **Knowledge Sources**: WHO Technical Guidelines, NCVBDC Protocols, ICMR Research Papers, CDC Manuals.
@@ -69,7 +69,7 @@ Phase 2.3.5 implements a lightweight, sub-millisecond **System Intent Layer** po
   - **Supported Ward Statistics**: Case counts by ward/zone, Breteau/House/Container/Pupal indices, hotspot rankings, monthly trends (2024–2026).
   - **System Metadata**: Version (`v0.5.0`), LLM model (`llama3.2:3b`), Embedding model (`all-MiniLM-L6-v2`), DB path.
 
-### 3. Pipeline Integration ([`src/main.py`](file:///D:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/main.py))
+### 3. Pipeline Integration ([`src/main.py`](../src/main.py))
 - **Role**: Intercepts `SYSTEM_INFO` queries at Step 0 of `RAGPipeline.answer()`.
 - **Response Format**: Returns standard dictionary response with metadata:
   ```json

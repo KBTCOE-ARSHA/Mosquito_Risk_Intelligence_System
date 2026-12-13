@@ -202,15 +202,16 @@ test('D02 unusable chat successes show a safe retry and never enter history', as
 
 // A fulfilled Playwright route cannot hold the body open after sending headers.
 // Serve the real UI and a partial JSON response on the same loopback origin.
-async function withStalledBody(page, endpoint, status, run) {
+async function withStalledBody(page, endpoint, status, run, entry = '/ui') {
   const http = require('node:http');
   const fs = require('node:fs');
   const assets = {
+    '/dashboard': ['dashboard.html', 'text/html'],
     '/ui': ['index.html', 'text/html'],
     '/static/app.js': ['app.js', 'application/javascript'],
     '/static/style.css': ['style.css', 'text/css'],
   };
-  const posts = [];
+  const calls = [];
   const server = http.createServer((req, res) => {
     const path = req.url.split('?')[0];
     req.resume();
@@ -220,23 +221,29 @@ async function withStalledBody(page, endpoint, status, run) {
       return res.end(fs.readFileSync('static/' + file));
     }
     res.setHeader('Content-Type', 'application/json');
-    if (path === '/health/ready') return res.end('{"status":"ready"}');
-    if (req.method !== 'POST') return res.writeHead(404).end();
-    posts.push(path);
-    if (posts.length === 1 && path === endpoint) {
-      res.writeHead(status);
-      res.flushHeaders();
-      res.write('{');
-      return;
+    if (path === endpoint || req.method === "POST") {
+      calls.push(path);
+      if (path === endpoint && calls.length === 1) {
+        if (status !== null) {
+          res.writeHead(status);
+          res.flushHeaders();
+          res.write('{');
+        }
+        return;
+      }
     }
+    if (path === '/health/ready') return res.end('{"status":"ready"}');
+    if (path === '/auth/session') return res.end('{"authenticated":true,"role":"admin","user_id":"fixture"}');
+    if (path === '/reports' && req.method === 'GET') return res.end('{"reports":[],"count":0}');
+    if (req.method !== 'POST') return res.writeHead(404).end();
     res.end(JSON.stringify({answer: 'Recovered reply', sources: [], metadata: {}}));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     await page.route('https://**', route => route.abort());
     await page.clock.install();
-    await page.goto('http://127.0.0.1:' + server.address().port + '/ui');
-    await run(posts);
+    await page.goto('http://127.0.0.1:' + server.address().port + entry);
+    await run(calls);
   } finally {
     server.close();
     server.closeAllConnections();
@@ -325,6 +332,218 @@ test('D01 a superseded deadline cannot abort or reset the next chat', async ({pa
   });
 });
 
+async function chooseChat(page, title) {
+  await page.locator('#sidebarToggleBtn').click();
+  await page.locator('.conv-title').filter({hasText: title}).click();
+}
+
+// Hold the first reply until navigation is complete, without wall-clock sleeps.
+async function delayedChat(page, outcome, navigate) {
+  const bodies = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/ask', async route => {
+    bodies.push(route.request().postDataJSON());
+    if (bodies.length === 1) {
+      await gate;
+      if (outcome === 'network') return route.abort('connectionreset');
+      if (outcome === 'http') return route.fulfill({status: 503, json: {detail: 'Delayed error'}});
+      if (outcome === 'invalid') return route.fulfill({json: {}});
+      return route.fulfill({json: {
+        answer: 'Delayed synthetic reply', sources: [], conversation_id: 'origin-only',
+        metadata: {route: 'structured', data_provenance: 'synthetic_demo_surveillance_database'},
+      }});
+    }
+    return route.fulfill({json: {answer: 'Next reply', sources: [], metadata: {}}});
+  });
+  await openUi(page);
+  await page.locator('#questionInput').fill('Origin chat');
+  await page.locator('#sendBtn').click();
+  try {
+    await expect.poll(() => bodies.length).toBe(1);
+    await navigate();
+  } finally {
+    release();
+  }
+  await expect(page.locator('#sendBtn')).toBeEnabled();
+  await expect(page.locator('#questionInput')).toBeEditable();
+  return bodies;
+}
+
+async function newChat(page) {
+  await page.locator('#sidebarToggleBtn').click();
+  await page.locator('#newChatBtn').click();
+}
+
+const demoReceipt = {report_id: 'rpt_test_origin', status: 'pending_verification', ai_visual_assessment: 'Synthetic assessment'};
+async function openReport(page) {
+  await page.locator('#sidebarToggleBtn').click();
+  await page.getByRole('button', {name: 'Report a breeding site', exact: true}).click();
+}
+
+for (const outcome of ['receipt', 'network', 'invalid', '503']) {
+  test(`D05 delayed report ${outcome} stays with its origin`, async ({page}) => {
+    const posts = [];
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+    await page.route('**/reports', async route => {
+      if (posts.length === 1) {
+        await gate;
+        if (outcome === 'network') return route.abort('connectionreset');
+        if (outcome === 'invalid') return route.fulfill({json: {}});
+        if (outcome === '503') return route.fulfill({status: 503, json: {detail: 'Unavailable'}});
+      }
+      return route.fulfill({json: demoReceipt});
+    });
+    await openUi(page);
+    await openReport(page);
+    const input = page.locator('#questionInput');
+    await input.fill('Origin report');
+    await page.locator('#reportSubmitBtn').click();
+    try {
+      await expect.poll(() => posts.length).toBe(1);
+      await newChat(page);
+    } finally { release(); }
+    await expect(page.locator('#sendBtn')).toBeEnabled();
+    expect(await page.locator('#chatStream .msg-row.assistant').count()).toBe(0);
+    await chooseChat(page, 'Origin report');
+    const review = page.getByRole('button', {name: 'Review report'});
+    if (outcome !== 'receipt') {
+      await expect(page.getByText(/may have been saved/i)).toBeVisible();
+      await expect(page.getByText('Retry query')).toHaveCount(0);
+      await expect(page.locator('.report-card')).toHaveCount(0);
+      await expect(review).toBeDisabled();
+      await page.getByRole('checkbox', {name: /checked with staff/i}).check();
+      await review.click();
+      await expect(input).toHaveValue('Origin report');
+      await expect(page.locator('#reportWorkflow')).toBeVisible();
+      expect(posts).toEqual(['/reports']);
+      await page.locator('#reportSubmitBtn').click();
+    }
+    await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+    await expect(review).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.report-card')).toHaveCount(0);
+    await chooseChat(page, 'Origin report');
+    await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+    expect(posts).toEqual(outcome === 'receipt' ? ['/reports'] : ['/reports', '/reports']);
+  });
+}
+
+test('D05 photo-only rejection offers explicit report review without chat retry', async ({page}) => {
+  const posts = [];
+  page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+  await page.route('**/reports', route => posts.length === 1
+    ? route.fulfill({status: 422, json: {detail: []}})
+    : route.fulfill({json: demoReceipt}));
+  await openUi(page);
+  await openReport(page);
+  const attach = () => page.locator('#photoInput').setInputFiles({name:'test.png', mimeType:'image/png', buffer:PHOTO});
+  await attach();
+  await page.locator('#reportSubmitBtn').click();
+  await expect(page.locator('#sendBtn')).toBeEnabled();
+  expect(await page.getByText('Retry query').count()).toBe(0);
+  await expect(page.getByText(/reattach your photo/i)).toBeVisible();
+  await page.getByRole('button', {name:'Review report'}).click();
+  await expect(page.locator('#reportWorkflow')).toBeVisible();
+  await expect(page.locator('#questionInput')).toHaveValue('');
+  await attach();
+  expect(posts).toEqual(['/reports']);
+  await page.locator('#reportSubmitBtn').click();
+  await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+  expect(posts).toEqual(['/reports','/reports']);
+});
+
+test('D04 delayed answer and follow-up context belong to the original chat', async ({page}) => {
+  const bodies = await delayedChat(page, 'success', () => newChat(page));
+  const stream = page.locator('#chatStream');
+  await expect(stream.locator('.msg-row')).toHaveCount(0);
+  await ask(page, 'Other chat');
+  expect(bodies[1].conversation_id).toBeUndefined();
+  await chooseChat(page, 'Origin chat');
+  await expect(stream.getByText('Delayed synthetic reply', {exact: true})).toBeVisible({timeout: 2000});
+  await expect(stream.getByText('Demo data', {exact: true})).toBeVisible();
+  await expect(stream.getByText('Next reply')).toHaveCount(0);
+  await ask(page, 'Original follow-up');
+  expect(bodies[2].conversation_id).toBe('origin-only');
+  await page.reload();
+  await chooseChat(page, 'Origin chat');
+  await expect(stream.getByText('Delayed synthetic reply', {exact: true})).toHaveCount(1);
+  const saved = await page.evaluate(() => localStorage.getItem('mosquito_rag_conversations_v1'));
+  expect(saved).not.toContain('origin-only');
+});
+
+for (const outcome of ['http', 'network', 'invalid']) {
+  test(`D04 ${outcome} failure and retry stay in the original chat`, async ({page}) => {
+    const bodies = await delayedChat(page, outcome, () => newChat(page));
+    const stream = page.locator('#chatStream');
+    await expect(stream.locator('.msg-row')).toHaveCount(0);
+    await chooseChat(page, 'Origin chat');
+    await expect(stream).toContainText('Unable to process query');
+    await stream.getByRole('button', {name: 'Retry query'}).click();
+    await expect(stream.getByText('Next reply')).toBeVisible();
+    expect(bodies.map(body => body.question)).toEqual(['Origin chat', 'Origin chat']);
+  });
+}
+
+test('D04 deleted chat is never restored by a late reply', async ({page}) => {
+  await delayedChat(page, 'success', async () => {
+    await page.locator('#sidebarToggleBtn').click();
+    await page.getByRole('button', {name: 'Delete chat: Origin chat'}).click();
+    await expect(page.locator('#sendBtn')).toBeEnabled();
+  });
+  await expect(page.locator('#chatStream .msg-row')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.conv-title')).toHaveText('New Conversation');
+  await expect(page.locator('#chatStream .msg-row')).toHaveCount(0);
+});
+
+test('D04 returning before completion restores the pending indicator exactly once', async ({page}) => {
+  const stream = page.locator('#chatStream');
+  await delayedChat(page, 'success', async () => {
+    await newChat(page);
+    await expect(stream.locator('.typing-indicator')).toHaveCount(0);
+    await chooseChat(page, 'Origin chat');
+    await expect(stream.locator('.typing-indicator')).toBeVisible();
+  });
+  await expect(stream.locator('.typing-indicator')).toHaveCount(0);
+  await expect(stream.getByText('Delayed synthetic reply', {exact: true})).toHaveCount(1);
+});
+
+test('D04 timeout while viewing another chat only appears in the original', async ({page}) => {
+  await withStalledBody(page, '/ask', 200, async posts => {
+    const headers = page.waitForResponse('**/ask');
+    await page.locator('#questionInput').fill('Origin chat');
+    await page.locator('#sendBtn').click();
+    await headers;
+    await newChat(page);
+    await page.clock.fastForward(61000);
+    await expect(page.locator('#sendBtn')).toBeEnabled();
+    await expect(page.locator('#chatStream .msg-row')).toHaveCount(0);
+    await chooseChat(page, 'Origin chat');
+    await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
+    expect(posts).toEqual(['/ask']);
+  });
+});
+
+test('D04 expired staff access cannot move a retry into citizen chat', async ({page}) => {
+  await openUi(page);
+  await page.route('**/auth/session', route => route.fulfill({json: {authenticated: true, role: 'admin'}}));
+  await page.locator('#roleSwitchBtn').click();
+  await page.locator('input[name="userRoleChoice"][value="administrator"]').check();
+  await page.locator('#staffTokenInput').fill('arsha-e2e-admin-token');
+  await page.locator('#saveRoleBtn').click();
+  await expect(page.locator('#currentRoleBadge')).toContainText('Administrator');
+  await page.route('**/ask', route => route.fulfill({status: 401, json: {detail: 'STAFF_ONLY_ERROR'}}));
+  await page.locator('#questionInput').fill('STAFF_ONLY_QUESTION');
+  await page.locator('#sendBtn').click();
+  await expect(page.locator('#currentRoleBadge')).toContainText('Citizen');
+  await expect(page.locator('#chatStream')).not.toContainText('STAFF_ONLY');
+  await expect(page.getByRole('button', {name: 'Retry query'})).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('mosquito_rag_conversations_v1'))).not.toContain('STAFF_ONLY');
+});
+
 test('browser reuses only the active server conversation id and starts fresh on new chat', async ({page})=>{
  await openUi(page);
  const bodies=[];
@@ -374,4 +593,140 @@ test('staff server conversation id is discarded on role transition', async ({pag
  const stored=await page.evaluate(()=>localStorage.getItem('mosquito_rag_conversations_v1'));
  expect(stored).not.toContain('server-staff-1');
  expect(stored).not.toContain('PROTECTED_STAFF_ANSWER');
+});
+
+for (const mode of ['blocked storage', 'blocked session', 'invalid report', 'quota exceeded']) {
+  test('Startup recovery with ' + mode, async ({page}) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(mode => {
+      const deny = () => { throw new DOMException('Storage denied', 'SecurityError'); };
+      if (mode === 'blocked storage') {
+        Object.defineProperty(window, 'localStorage', {get: deny});
+        Object.defineProperty(window, 'sessionStorage', {get: deny});
+        return;
+      }
+      if (mode === 'blocked session') {
+        localStorage.setItem('mosquito_rag_role', 'administrator');
+        Object.defineProperty(window, 'sessionStorage', {get: deny});
+      }
+      localStorage.setItem('mosquito_rag_conversations_v1', JSON.stringify([{
+        id: 'saved', access_mode: 'citizen', messages: [
+          {role: 'assistant', data: {answer: 'Saved response'}},
+          ...(mode === 'invalid report' ? [
+            {role: 'report', report: {report_id: 'broken', status: 42}}, null,
+          ] : []),
+          {role: 'report', report: {report_id: 'good_receipt', status: 'pending_verification'}},
+        ],
+      }]));
+      if (mode === 'quota exceeded') Storage.prototype.setItem = () => {
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      };
+    }, mode);
+    await page.route('**/ask', route => route.fulfill({json: {
+      answer: 'Reply to ' + route.request().postDataJSON().question,
+    }}));
+    await openUi(page);
+    await page.reload();
+    const stream = page.locator('#chatStream');
+    if (mode !== 'blocked storage') {
+      await expect(stream).toContainText('Saved response');
+      await expect(stream).toContainText('good_receipt');
+      await expect(stream).not.toContainText('broken');
+    }
+    await ask(page, 'first question');
+    await expect(stream).toContainText('Reply to first question');
+    await page.locator('#questionInput').fill('second question');
+    await page.locator('#questionInput').press('Enter');
+    await expect(stream).toContainText('Reply to second question');
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const status of [429, 503]) {
+  test('Capacity retry hint for HTTP ' + status, async ({page}) => {
+    let calls = 0;
+    await page.route('**/ask', route => {
+      calls++;
+      if (calls === 1) return route.fulfill({
+        status, headers: {'Retry-After': '7'},
+        json: status === 429 ? {detail: 'Rate limited.'} : {answer: 'Chat is busy.'},
+      });
+      return route.fulfill({json: {answer: 'Recovered'}});
+    });
+    await openUi(page);
+    await page.locator('#questionInput').fill('Hello');
+    await page.locator('#sendBtn').click();
+    await expect(page.locator('#chatStream')).toContainText('Try again in 7 seconds.');
+    expect(calls).toBe(1);
+    await page.getByRole('button', {name: 'Retry query'}).click();
+    await expect(page.locator('#chatStream')).toContainText('Recovered');
+    expect(calls).toBe(2);
+  });
+}
+
+for (const [stall, status] of [['headers', null], ['body', 200]]) {
+  test('D16 health deadline, no overlapping polls and recovery at ' + stall, async ({page}) => {
+    await withStalledBody(page, '/health/ready', status, async calls => {
+      await expect.poll(() => calls.length).toBe(1);
+      await page.clock.fastForward(5500);
+      await expect(page.locator('#statusIndicator')).toContainText('Health check timed out');
+      await expect(page.locator('#questionInput')).toBeEditable();
+      // The old fixed interval would have dispatched again by 16 seconds.
+      await page.clock.fastForward(10500);
+      expect(calls).toHaveLength(1);
+      await page.clock.fastForward(5000);
+      await expect(page.locator('#statusIndicator')).toContainText('Ready');
+      expect(calls).toHaveLength(2);
+    });
+  });
+
+  for (const entry of ['/ui', '/dashboard']) {
+    test('D16 session deadline and retry on ' + entry + ' at ' + stall, async ({page}) => {
+      await withStalledBody(page, '/auth/session', status, async calls => {
+        const chat = entry === '/ui';
+        if (chat) {
+          await page.locator('#roleSwitchBtn').click();
+          await page.locator('input[name="userRoleChoice"][value="administrator"]').check();
+        }
+        const token = page.locator('#staffTokenInput');
+        const submit = page.locator(chat ? '#saveRoleBtn' : '#authBtn');
+        await token.fill('test-fixture');
+        await submit.click();
+        await expect.poll(() => calls.length).toBe(1);
+        await page.clock.fastForward(8000);
+        await expect(submit).toBeDisabled();
+        await page.clock.fastForward(2500);
+        await expect(submit).toBeEnabled();
+        await expect(token).toBeEditable();
+        if (chat) {
+          await expect(token).toHaveJSProperty('validationMessage', 'Staff verification timed out. Please try again.');
+          await expect(page.locator('#currentRoleBadge')).toContainText('Citizen');
+        } else {
+          await expect(page.locator('#authStatusText')).toContainText('timed out');
+          await expect(page.locator('#logoutBtn')).toBeHidden();
+        }
+        await submit.click();
+        await expect(page.locator(chat ? '#currentRoleBadge' : '#authStatusText'))
+          .toContainText(chat ? 'Administrator' : 'Access mode: STAFF');
+        expect(calls).toHaveLength(2);
+      }, entry);
+    });
+  }
+}
+
+test('D16 closing the role dialog cancels pending verification', async ({page}) => {
+  await withStalledBody(page, '/auth/session', 200, async calls => {
+    await page.locator('#roleSwitchBtn').click();
+    await page.locator('input[name="userRoleChoice"][value="administrator"]').check();
+    await page.locator('#staffTokenInput').fill('old-fixture');
+    await page.locator('#saveRoleBtn').click();
+    await expect.poll(() => calls.length).toBe(1);
+    await page.locator('#closeRoleModalBtn').click();
+    await page.clock.fastForward(11000);
+    await expect(page.locator('#currentRoleBadge')).toContainText('Citizen');
+    await page.locator('#roleSwitchBtn').click();
+    await expect(page.locator('#saveRoleBtn')).toBeEnabled();
+    await expect(page.locator('#staffTokenInput')).toHaveJSProperty('validationMessage', '');
+  });
 });

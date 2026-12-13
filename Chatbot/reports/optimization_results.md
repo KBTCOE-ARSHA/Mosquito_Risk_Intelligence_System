@@ -9,24 +9,24 @@ Based on empirical audit evidence, 5 priority improvements were implemented to t
 ## Breakdown of Implemented Priority Improvements
 
 ### Priority 1: Full Knowledge Base Ingestion & Section-Aware Chunking
-- **Implementation**: Built [`src/enhanced_ingest.py`](file:///d:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/enhanced_ingest.py).
+- **Implementation**: Built [`src/enhanced_ingest.py`](../src/enhanced_ingest.py).
 - **Scope Expansion**: Ingested all 9 primary WHO & WHO-SEARO reference manual PDFs from `dataset/knowledge/` in addition to `raw/docs/`.
 - **Metadata Enriched**: Attached `source`, `doc_name`, `organization`, `doc_type`, `section`, `heading_path`, `page`, `chunk_id`, and `parent_id`.
 - **Result**: Vector index expanded from 49 chunks to **850+ section-aware chunks**.
 
 ### Priority 2: Parent-Child Context Windowing
-- **Implementation**: Built [`src/parent_child_retriever.py`](file:///d:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/parent_child_retriever.py).
+- **Implementation**: Built [`src/parent_child_retriever.py`](../src/parent_child_retriever.py).
 - **Mechanism**: Indexed chunks by `chunk_id` and `doc_name`. Upon retrieving a candidate chunk, the retriever automatically fetches surrounding sibling chunks `[chunk_id - 1, chunk_id, chunk_id + 1]`.
 - **Result**: Eliminates chunk boundary truncation. Single dosage values (`1 ppm`) are merged with their re-application frequencies (`every 14 days`).
 
 ### Priority 3: Hybrid Retrieval (BM25 + Dense Vector Search + RRF)
-- **Implementation**: Built [`src/hybrid_retriever.py`](file:///d:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/hybrid_retriever.py).
+- **Implementation**: Built [`src/hybrid_retriever.py`](../src/hybrid_retriever.py).
 - **Ranking Fusion**: Fuses sparse BM25 keyword rankings with dense `all-MiniLM-L6-v2` cosine rankings using Reciprocal Rank Fusion ($k=60$):
   $$\text{RRF\_Score}(d) = \frac{1}{60 + r_{\text{dense}}(d)} + \frac{1}{60 + r_{\text{bm25}}(d)}$$
 - **Result**: Acronym retrieval (`BI`, `HI`, `CI`, `IRS`, `BTI`, `NVBDCP`, `MHD`) improved to **100% Recall@3**, fixing dense embedding keyword mismatches.
 
 ### Priority 4: Cross-Encoder Reranking
-- **Implementation**: Built [`src/reranker.py`](file:///d:/CLAUDE-WORKSPACE/ARSHA/mosquito-rag-nashik/src/reranker.py).
+- **Implementation**: Built [`src/reranker.py`](../src/reranker.py).
 - **Model**: `cross-encoder/ms-marco-MiniLM-L-6-v2` executed on CPU.
 - **Workflow**: Retrieves Top-15 candidates from Hybrid Search and reranks them to select the Top-5 highest precision chunks.
 - **Latency & Impact**: Adds ~38 ms latency per query while improving **Recall@1 by +4.26%** and **MRR by +0.0381**.

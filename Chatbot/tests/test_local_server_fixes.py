@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -175,6 +175,8 @@ def test_health_ready_runs_retrieval_and_ollama_checks_concurrently(monkeypatch)
 
     monkeypatch.setattr(api, "_check_retrieval", slow_retrieval)
     monkeypatch.setattr(api, "_check_ollama", slow_ollama)
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=object()))
 
     t0 = time.perf_counter()
     with TestClient(api.app) as client:
@@ -257,7 +259,7 @@ def test_static_ui_503_answer_fallback_gps_guard_and_hash_tabs():
     index_html = (root / "index.html").read_text(encoding="utf-8")
     map_html = (root / "map.html").read_text(encoding="utf-8")
 
-    assert "errorData.detail || errorData.answer" in app_js
+    assert "data.detail || data.answer" in app_js
     assert "Number.isFinite(attachedGpsLocation.accuracy)" in app_js
     assert 'a.target = "_top"' in app_js
     assert 'id="demoMapLink"' in index_html and 'target="_top"' in index_html

@@ -1,9 +1,13 @@
 """Focused API reliability tests that avoid real model and Pinecone calls."""
 
 import asyncio
+import sqlite3
 import sys
+import threading
 import time
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -12,7 +16,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src import api
+from src import api, db
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.response_schema import ERROR_TEMPLATES
 
@@ -119,8 +123,8 @@ def test_live_health_remains_responsive_while_ask_runs_blocking_work(monkeypatch
     assert ask_response.status_code == 200
 
 
-def test_live_health_remains_responsive_while_readiness_loads_the_store(monkeypatch):
-    """The first /health/ready builds the embedding model; it must not freeze the event loop."""
+def test_live_health_remains_responsive_while_readiness_checks_the_store(monkeypatch):
+    """A slow retrieval probe must leave the event loop responsive."""
     def slow_retrieval():
         time.sleep(0.35)
         return {"ok": True, "backend": "fake", "pinecone_configured": False, "index": None,
@@ -128,6 +132,8 @@ def test_live_health_remains_responsive_while_readiness_loads_the_store(monkeypa
 
     monkeypatch.setattr(api, "_check_retrieval", slow_retrieval)
     monkeypatch.setattr(api, "_check_ollama", lambda: {"ok": True, "model": "m", "error": None})
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=object()))
 
     async def exercise_routes():
         transport = httpx.ASGITransport(app=api.app)
@@ -148,15 +154,15 @@ def test_live_health_remains_responsive_while_readiness_loads_the_store(monkeypa
 
 def test_server_startup_preloads_the_pipeline_without_blocking(monkeypatch):
     """The first question must not pay 71-158 s of model loading behind a 60 s browser timeout."""
-    import threading
-
     building, release = threading.Event(), threading.Event()
 
     def slow_build():
         building.set()
         release.wait(5)
 
+    monkeypatch.setattr(api, "_pipeline", None)
     monkeypatch.setattr(api, "_get_pipeline", slow_build)
+    threads = _track_preload_threads(monkeypatch)
 
     monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "0")
     with TestClient(api.app):
@@ -171,6 +177,8 @@ def test_server_startup_preloads_the_pipeline_without_blocking(monkeypatch):
             assert client.get("/health/live").status_code == 200
     finally:
         release.set()
+        for thread in threads:
+            thread.join(2)
     assert startup_seconds < 1.0, "startup must not wait for the build"
 
 
@@ -257,14 +265,194 @@ def _stub_ollama(monkeypatch, available=True):
     monkeypatch.setattr(api, "OllamaLLM", StubOllama)
 
 
-def test_readiness_is_ready_on_chroma_fallback_without_a_pinecone_key(monkeypatch):
-    """A populated Chroma fallback is a genuinely usable backend, so /health/ready is 200."""
+def _stub_pipeline_build(monkeypatch):
+    import src.main
+
+    store = _FakeStore("ChromaDB compatibility shim", 682)
+    pipeline = SimpleNamespace(vectorstore=store, answer=MagicMock(return_value=_successful_result()))
+    constructor = MagicMock(return_value=pipeline)
+    factory = MagicMock(return_value=store)
+    monkeypatch.setattr(src.main, "RAGPipeline", constructor)
     monkeypatch.setattr(api, "_pipeline", None)
     monkeypatch.setattr(api, "_health_store", None)
+    monkeypatch.setattr(api, "get_vectorstore", factory)
     monkeypatch.setattr(api, "PINECONE_API_KEY", "")
-    monkeypatch.setattr(
-        api, "get_vectorstore", MagicMock(return_value=_FakeStore("ChromaDB compatibility shim", 1652))
-    )
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
+    _stub_ollama(monkeypatch)
+    return constructor, pipeline
+
+
+def _track_preload_threads(monkeypatch):
+    threads = []
+
+    def track_thread(*args, **kwargs):
+        thread = threading.Thread(*args, **kwargs)
+        threads.append(thread)
+        return thread
+
+    monkeypatch.setattr(api, "Thread", track_thread)
+    return threads
+
+
+def test_pending_preload_keeps_readiness_closed_and_ask_prompt(monkeypatch):
+    constructor, pipeline = _stub_pipeline_build(monkeypatch)
+    monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "1")
+    threads = _track_preload_threads(monkeypatch)
+    building, release = threading.Event(), threading.Event()
+
+    def slow_build(**_kwargs):
+        building.set()
+        assert release.wait(5), "test did not release pipeline construction"
+        return pipeline
+
+    constructor.side_effect = slow_build
+    with TestClient(api.app) as client:
+        try:
+            assert building.wait(2)
+            before = client.get("/health/ready")
+            assert before.status_code == 503
+            assert before.json()["pipeline_loaded"] is False
+            assert before.json()["retrieval"]["vector_count"] == 682
+            assert before.json()["ollama"]["available"] is True
+            assert before.json()["structured_data_ready"] is True
+            assert client.get("/health/live").status_code == 200
+
+            pending = client.post("/ask", json={"question": "Where do Aedes breed?"})
+            assert pending.status_code == 503
+            assert pending.json()["answer"].strip()
+            assert pending.json()["sources"] == []
+
+            limited = client.post("/ask", json={"question": "Show mosquito risks near me"})
+            assert limited.status_code == 200
+            assert limited.json()["metadata"]["location_state"] == "location_required"
+            pipeline.answer.assert_not_called()
+        finally:
+            release.set()
+            for thread in threads:
+                thread.join(2)
+
+        assert client.get("/health/ready").status_code == 200
+        assert client.post("/ask", json={"question": "Where do Aedes breed?"}).status_code == 200
+
+    constructor.assert_called_once()
+
+
+def test_failed_preload_remains_unready_and_ask_can_trigger_recovery(monkeypatch):
+    constructor, pipeline = _stub_pipeline_build(monkeypatch)
+    constructor.side_effect = [RuntimeError("private pipeline failure"), pipeline]
+    monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "1")
+    monkeypatch.setattr(api, "PRELOAD_RETRY_SECONDS", 60)
+    threads = _track_preload_threads(monkeypatch)
+
+    with TestClient(api.app) as client:
+        threads[0].join(2)
+        failed = client.get("/health/ready")
+        assert failed.status_code == 503
+        assert failed.json()["pipeline_loaded"] is False
+        assert "private pipeline failure" not in failed.text
+        assert client.get("/health/live").status_code == 200
+        assert constructor.call_count == 1
+
+        # Advance past the retry window without a wall-clock wait.
+        monkeypatch.setattr(api.app.state, "retry_after", 0.0)
+        retry = client.post("/ask", json={"question": "Where do Aedes breed?"})
+        for thread in threads:
+            thread.join(2)
+        assert retry.status_code == 503
+        assert "private pipeline failure" not in retry.text
+        pipeline.answer.assert_not_called()
+        assert client.get("/health/ready").status_code == 200
+
+    assert constructor.call_count == 2
+
+
+def test_lazy_mode_builds_on_ask_and_then_becomes_ready(monkeypatch):
+    constructor, _ = _stub_pipeline_build(monkeypatch)
+    monkeypatch.setenv("ARSHA_PRELOAD_PIPELINE", "0")
+
+    with TestClient(api.app) as client:
+        assert client.get("/health/ready").status_code == 503
+        constructor.assert_not_called()
+        assert client.post("/ask", json={"question": "Where do Aedes breed?"}).status_code == 200
+        after = client.get("/health/ready")
+        assert after.status_code == 200
+        assert after.json()["pipeline_loaded"] is True
+
+    constructor.assert_called_once()
+
+
+def test_readiness_recovers_once_structured_data_becomes_usable(monkeypatch, tmp_path):
+    from src.seed_db import create_tables
+
+    db_path = tmp_path / "synthetic_hotspots.db"
+    monkeypatch.setattr(db, "SQLITE_DB_PATH", db_path)
+    store = _FakeStore("ChromaDB compatibility shim", 682)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
+    _stub_ollama(monkeypatch)
+
+    with TestClient(api.app) as client:
+        missing = client.get("/health/ready")
+        assert missing.status_code == 503
+        assert missing.json()["structured_data_ready"] is False
+        assert missing.json()["pipeline_loaded"] is True
+        assert not db_path.exists()
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/health").status_code == 503
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("CREATE TABLE hotspots (id INTEGER)")
+            conn.execute("INSERT INTO hotspots VALUES (1)")
+            conn.commit()
+            assert client.get("/health/ready").status_code == 503
+
+            create_tables(conn)
+            assert client.get("/health/ready").status_code == 503
+            conn.execute(
+                "INSERT INTO hotspots VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (1, 1, "Demo ward", "Demo zone", "Demo locality", "Low", 1.0, 1.0, 1.0,
+                 1.0, "Aedes aegypti", 0, 0, 0, "2026-01-01", "January", 2026),
+            )
+            conn.commit()
+
+        restored = client.get("/health/ready")
+        assert restored.status_code == 200
+        assert restored.json()["structured_data_ready"] is True
+
+
+def test_readiness_returns_503_when_a_dependency_exceeds_the_deadline(monkeypatch):
+    release, finished = threading.Event(), threading.Event()
+
+    def blocked_check():
+        try:
+            return release.wait(3)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(api, "READINESS_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(api, "structured_data_ready", blocked_check)
+    store = _FakeStore("ChromaDB compatibility shim", 682)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
+    _stub_ollama(monkeypatch)
+
+    try:
+        with TestClient(api.app) as client:
+            response = client.get("/health/ready")
+            assert response.status_code == 503
+            assert response.json()["structured_data_ready"] is False
+            assert not finished.is_set(), "readiness waited for the blocked check"
+            assert client.get("/health/live").status_code == 200
+    finally:
+        release.set()
+        assert finished.wait(2)
+
+
+def test_readiness_is_ready_on_chroma_fallback_without_a_pinecone_key(monkeypatch):
+    """An initialized pipeline can serve from a populated Chroma fallback."""
+    store = _FakeStore("ChromaDB compatibility shim", 1652)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
+    monkeypatch.setattr(api, "_health_store", None)
+    monkeypatch.setattr(api, "PINECONE_API_KEY", "")
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
     _stub_ollama(monkeypatch)
 
     with TestClient(api.app) as client:
@@ -283,11 +471,12 @@ def test_readiness_is_ready_on_chroma_fallback_without_a_pinecone_key(monkeypatc
 
 
 def test_readiness_reports_pinecone_when_it_is_the_configured_backend(monkeypatch):
-    monkeypatch.setattr(api, "_pipeline", None)
+    store = _FakeStore("Pinecone", 1652)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
     monkeypatch.setattr(api, "_health_store", None)
     monkeypatch.setattr(api, "PINECONE_API_KEY", "configured-for-test")
     monkeypatch.setattr(api, "PINECONE_INDEX_NAME", "mosquito-rag")
-    monkeypatch.setattr(api, "get_vectorstore", MagicMock(return_value=_FakeStore("Pinecone", 1652)))
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
     _stub_ollama(monkeypatch)
 
     with TestClient(api.app) as client:
@@ -301,12 +490,11 @@ def test_readiness_reports_pinecone_when_it_is_the_configured_backend(monkeypatc
 
 def test_readiness_is_not_ready_when_the_active_backend_is_empty(monkeypatch):
     """An unusable backend must still fail readiness — the fix must not mask real outages."""
-    monkeypatch.setattr(api, "_pipeline", None)
+    store = _FakeStore("ChromaDB compatibility shim", 0)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
     monkeypatch.setattr(api, "_health_store", None)
     monkeypatch.setattr(api, "PINECONE_API_KEY", "")
-    monkeypatch.setattr(
-        api, "get_vectorstore", MagicMock(return_value=_FakeStore("ChromaDB compatibility shim", 0))
-    )
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
     _stub_ollama(monkeypatch)
 
     with TestClient(api.app) as client:
@@ -320,12 +508,11 @@ def test_readiness_is_not_ready_when_the_active_backend_is_empty(monkeypatch):
 
 
 def test_readiness_is_not_ready_when_ollama_is_unavailable(monkeypatch):
-    monkeypatch.setattr(api, "_pipeline", None)
+    store = _FakeStore("ChromaDB compatibility shim", 1652)
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(vectorstore=store))
     monkeypatch.setattr(api, "_health_store", None)
     monkeypatch.setattr(api, "PINECONE_API_KEY", "")
-    monkeypatch.setattr(
-        api, "get_vectorstore", MagicMock(return_value=_FakeStore("ChromaDB compatibility shim", 1652))
-    )
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
     _stub_ollama(monkeypatch, available=False)
 
     with TestClient(api.app) as client:

@@ -11,7 +11,7 @@ Verifies:
       * Debug & metadata markers (DEBUG, INTERNAL, METADATA)
       * Source attribution footnote blocks (Sources:\n[1] ...)
   - Normal citizen answer text, numbers, markdown, and multilingual content (Marathi, Hindi) are preserved.
-  - static/app.js appendAssistantMessage() does NOT expose internal route pills, model names, timing chips, or source cards.
+  - static/app.js buildAssistantMessage() does NOT expose internal route pills, model names, timing chips, or source cards.
 """
 
 import json
@@ -212,18 +212,18 @@ def test_ask_headers_authenticate_staff_but_leave_public_requests_anonymous():
 
 
 def test_app_js_omits_internal_metadata_in_assistant_message():
-    """Verify appendAssistantMessage in app.js does NOT render internal diagnostic HTML."""
+    """Verify buildAssistantMessage in app.js does NOT render internal diagnostic HTML."""
     js_code = APP_JS_PATH.read_text(encoding="utf-8")
     
-    # Extract appendAssistantMessage function body
-    match = re.search(r"function appendAssistantMessage\(data\)\s*\{([\s\S]*?)\n  \}", js_code)
-    assert match is not None, "appendAssistantMessage function not found in app.js"
+    # Extract buildAssistantMessage function body
+    match = re.search(r"function buildAssistantMessage\(data\)\s*\{([\s\S]*?)\n  \}", js_code)
+    assert match is not None, "buildAssistantMessage function not found in app.js"
     fn_body = match.group(1)
     
     # Internal retrieval & diagnostic variables should NOT be rendered in assistant message
-    assert "sourcesHTML" not in fn_body, "sourcesHTML should not be present in appendAssistantMessage"
-    assert "sqlHTML" not in fn_body, "sqlHTML should not be present in appendAssistantMessage"
-    assert "timingHTML" not in fn_body, "timingHTML should not be present in appendAssistantMessage"
+    assert "sourcesHTML" not in fn_body, "sourcesHTML should not be present in buildAssistantMessage"
+    assert "sqlHTML" not in fn_body, "sqlHTML should not be present in buildAssistantMessage"
+    assert "timingHTML" not in fn_body, "timingHTML should not be present in buildAssistantMessage"
     assert "Verified Sources & Attributions" not in fn_body, "Sources title should not be present"
     assert "route-badge-row" not in fn_body, "Route badge row should not be in normal assistant message"
     assert "model-name" not in fn_body, "Model name should not be rendered in normal assistant message"
@@ -272,7 +272,7 @@ def test_app_js_labels_demo_data_from_backend_provenance():
     # The label is rendered inside the assistant bubble, so it survives the welcome banner.
     js_code = APP_JS_PATH.read_text(encoding="utf-8")
     fn_body = re.search(
-        r"function appendAssistantMessage\(data\)\s*\{([\s\S]*?)\n  \}", js_code
+        r"function buildAssistantMessage\(data\)\s*\{([\s\S]*?)\n  \}", js_code
     ).group(1)
     assert "demoDataNote(" in fn_body and "demo-note" in fn_body
 

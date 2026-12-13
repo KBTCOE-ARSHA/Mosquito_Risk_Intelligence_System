@@ -1,4 +1,17 @@
-# Current Progress
+# ARSHA progress · 13 December 2026
+
+The local deployment fixes have passed targeted checks. Public rollout is pending target-host verification. The cause of the college incident remains unknown.
+
+| Area | Current behavior |
+|---|---|
+| Returning users | Citizen chat works with blocked storage. Invalid report records are skipped and valid history survives a failed write. |
+| Startup | The API preloads the pipeline by default. Strict bootstrap requires completed Ollama text generation. |
+| Shared Wi-Fi | Each browser has a separate allowance under a shared network ceiling. Chat and optional vision share two inference slots by default. |
+| Diagnosis | Match X-Request-ID to a timing record to see HTTP status, failure category and response completion. |
+
+Health polling now waits for completion before scheduling the next request. Chat and dashboard sign-in recover after a timeout. Next, finish localized error messages and run staging acceptance on the actual host. See [open tasks](TASKS.md#remaining-work), [test evidence](TEST_RESULTS.md) and [operations](docs/DEPLOYMENT_RUNBOOK.md).
+
+## Historical milestones
 
 > **Historical log.** Phase notes below are kept as history and may describe superseded
 > behaviour or test counts. `TASKS.md` is the current task ledger and verification record.

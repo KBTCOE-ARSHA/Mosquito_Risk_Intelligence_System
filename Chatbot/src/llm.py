@@ -98,6 +98,23 @@ class TextModelProfile:
         )
 
 
+def parse_generation(response) -> tuple[dict, Optional[str]]:
+    """Keep diagnostics independent of remote response text."""
+    if response.status_code != 200:
+        return {}, f"generation returned HTTP {response.status_code}"
+    try:
+        data = response.json()
+    except ValueError:
+        return {}, "invalid generation JSON"
+    if not isinstance(data, dict) or "error" in data:
+        return {}, "invalid generation result or model error"
+    if data.get("done") is not True:
+        return {}, "generation did not complete"
+    if not isinstance(data.get("response"), str) or not data["response"].strip():
+        return {}, "no generated text"
+    return data, None
+
+
 class OllamaLLM:
     """Lightweight Ollama HTTP client for single-turn generation."""
 
@@ -227,7 +244,10 @@ class OllamaLLM:
                 )
                 return result
 
-            data = resp.json()
+            data, error = parse_generation(resp)
+            if error:
+                result["error"] = error
+                return result
             result["response"] = data.get("response", "").strip()
             result["prompt_tokens"] = data.get("prompt_eval_count")
             result["completion_tokens"] = data.get("eval_count")

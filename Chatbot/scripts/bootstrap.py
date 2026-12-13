@@ -19,7 +19,7 @@ When Ollama is reachable, bootstrap can pull a missing ``llama3.2:3b`` chat
 model and warms it with a 60-minute keep-alive. It does not pull the optional
 vision model. Exit status is non-zero when a REQUIRED check fails; OPTIONAL
 items (live Ollama, vision model, staff users, browser E2E tooling) only produce
-warnings.
+warnings. Use --require-ollama during preparation to require live chat generation.
 """
 
 from __future__ import annotations
@@ -261,43 +261,62 @@ def ollama_models(base_url: str) -> set[str] | None:
     import requests
 
     try:
-        tags = requests.get(f"{base_url}/api/tags", timeout=5).json().get("models", [])
-        return {m.get("name", "") for m in tags}
-    except Exception:
+        response = requests.get(f"{base_url}/api/tags", timeout=5)
+        if response.status_code != 200:
+            return None
+        data = response.json()
+        if not isinstance(data, dict) or "error" in data or not isinstance(data.get("models"), list):
+            return None
+        return {m["name"] for m in data["models"]
+                if isinstance(m, dict) and isinstance(m.get("name"), str)}
+    except (requests.RequestException, ValueError):
         return None
 
 
-def prepare_ollama(check_only: bool) -> None:
-    """Pull the chat model if missing, then load it so the first demo answer is fast."""
+def prepare_ollama(check_only: bool, required: bool = False) -> None:
+    """Inventory installed models and verify generation during preparation."""
     import subprocess
 
     import requests
-    from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL, TextModelProfile
+    from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL, TextModelProfile, parse_generation
     from src.vision import OLLAMA_VISION_MODEL
 
+    severity = "FAIL" if required else "WARN"
     names = ollama_models(OLLAMA_BASE_URL)
     if names is None:
-        report("WARN", "ollama", f"unreachable at {OLLAMA_BASE_URL}; chat answers degrade to "
-               "deterministic/limited responses. Install Ollama and start it.")
+        report(severity, "ollama", "cannot list models. Check the Ollama service and endpoint.")
         return
-    present = lambda model: model in names or f"{model}:latest" in names  # noqa: E731
+
+    def present(model):
+        return model in names or f"{model}:latest" in names
+
     if not check_only and not present(OLLAMA_MODEL) and shutil.which("ollama"):
         print(f"Pulling {OLLAMA_MODEL} (about 2 GB)...")
         subprocess.run(["ollama", "pull", OLLAMA_MODEL], check=False)
         names = ollama_models(OLLAMA_BASE_URL) or set()
-    for purpose, model in (("chat model", OLLAMA_MODEL), ("vision model", OLLAMA_VISION_MODEL)):
-        report("OK" if present(model) else "WARN", f"ollama {purpose}",
+    for purpose, model, missing in (("chat model", OLLAMA_MODEL, severity),
+                                    ("vision model", OLLAMA_VISION_MODEL, "WARN")):
+        report("OK" if present(model) else missing, f"ollama {purpose}",
                model if present(model) else f"{model} not pulled; run: ollama pull {model}")
-    if not check_only and present(OLLAMA_MODEL):
-        try:
-            profile = TextModelProfile.from_env()
-            # Same num_ctx as chat requests, or Ollama reloads the model on the first question.
-            requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
-                "model": OLLAMA_MODEL, "prompt": "ok", "stream": False, "keep_alive": profile.keep_alive,
-                "options": {"num_predict": 1, "num_ctx": profile.context_tokens}})
-            report("OK", "ollama warm-up", f"{OLLAMA_MODEL} loaded (keep-alive configured)")
-        except Exception:
-            report("WARN", "ollama warm-up", "model did not load; first answer may be slow")
+    if check_only or not present(OLLAMA_MODEL):
+        return
+
+    profile = TextModelProfile.from_env()
+    try:
+        # Match the serving context and allow more than a single whitespace token.
+        response = requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
+            "model": OLLAMA_MODEL, "prompt": "Reply with OK.", "stream": False,
+            "keep_alive": profile.keep_alive,
+            "options": {"num_predict": 16, "num_ctx": profile.context_tokens}})
+        _, error = parse_generation(response)
+    except requests.Timeout:
+        error = "generation timed out"
+    except requests.RequestException:
+        error = "generation request failed"
+    if error:
+        report(severity, "ollama warm-up", error)
+    else:
+        report("OK", "ollama warm-up", f"{OLLAMA_MODEL} returned a completed text response")
 
 
 def check_optional() -> None:
@@ -319,14 +338,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="read-only preflight; change nothing")
     parser.add_argument("--reindex", action="store_true", help="rebuild the local Chroma index from raw/docs")
+    parser.add_argument("--require-ollama", action="store_true",
+                        help="fail preparation unless the chat model generates text")
     args = parser.parse_args()
+    if args.check and args.require_ollama:
+        parser.error("--require-ollama performs generation and cannot be combined with --check")
+    failures.clear()
 
     print(f"ARSHA bootstrap ({'preflight only' if args.check else 'prepare + preflight'}) in {PROJECT_ROOT}")
     check_python()
     if check_modules():
         prepare_structured(args.check)
         prepare_retrieval(args.check, args.reindex)
-        prepare_ollama(args.check)
+        prepare_ollama(args.check, required=args.require_ollama)
         check_optional()
 
     if failures:

@@ -114,6 +114,14 @@ External consumers and parent applications **MUST NOT** bind to or rely on inter
 - **Hotspot Candidates [WORKFLOW ONLY]**: Operational candidate proposal via `POST /hotspot-candidates`.
 - **Operational GIS [WORKFLOW ONLY]**: Staff spatial mapping via `GET /operational/hotspot-candidates/gis`.
 
+## HTTP behavior · 13 December 2026
+
+Serve the UI and API on a dedicated origin with root paths. The bundled UI requests `/static/`, `/ask`, `/reports`, `/health/ready` and `/auth/session` there. Preserve status codes, response types, cookies, X-Request-ID and Retry-After through the proxy.
+
+- A 429 indicates a browser or shared network quota. A 503 with `metadata.error_type=inference_busy` indicates occupied or expired inference capacity. Honor Retry-After in seconds when present. Avoid automatic report resubmission.
+- The anonymous session cookie `arsha_quota` groups requests for quota accounting only. API consumers without it share the fallback allowance for the observed IP.
+- Readiness checks the pipeline, index, structured table and model tag. Complete the [live admission check](DEPLOYMENT_RUNBOOK.md#acceptance-and-recovery) before opening traffic.
+
 ## 3. Authorization Boundary
 
 Authentication is enforced on the server-side (`src/auth.py`). The frontend does NOT act as a security boundary.
