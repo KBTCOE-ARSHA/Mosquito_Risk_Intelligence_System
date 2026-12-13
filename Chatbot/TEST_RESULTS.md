@@ -18,12 +18,16 @@ Run `python -B scripts/https_concurrency.py` from Chatbot with the development d
 
 | Simultaneous chat requests | HTTP 200 | Busy 503 | Observed response time |
 |---|---:|---:|---|
-| 1 | 1 | 0 | 2,994 ms |
-| 2 | 2 | 0 | 834–838 ms |
-| 10 | 2 | 8 | 917 ms for successes, 58–134 ms for busy responses |
-| 4 successive pairs after waiting 5 seconds | 8 | 0 | 808–3,739 ms |
+| 1 | 1 | 0 | 1,217 ms |
+| 2 | 2 | 0 | 784–788 ms |
+| 3 | 2 | 1 | 843–844 ms for successes, 13 ms for busy |
+| Third user's retry after 5 seconds | 1 | 0 | 770 ms |
+| 10 | 2 | 8 | 791–793 ms for successes, 49–70 ms for busy |
+| 4 successive pairs after waiting 5 seconds | 8 | 0 | 780–897 ms |
 
-All 21 POST /ask outcomes matched the request IDs and status codes in the timing log. Each successful reply passed the expected capability, language and text checks across English, Hindi and Marathi. Every busy response included Retry-After 5. The test driver staggered retries in pairs. The UI does not schedule them automatically. Liveness returned 200 throughout, with a maximum observed client time of 2,094 ms. Recheck this delay on the target host.
+All 25 POST /ask outcomes matched request IDs and status codes in the timing log. Successful replies passed capability, language and text checks. Each busy response included Retry-After 5. The test driver retried the busy requests. The UI leaves retries to the user. Liveness returned 200 throughout, with a maximum observed client time of 98 ms.
+
+Two overlapping targeted Python runs passed 106 and 115 checks respectively, each with one warning. Coverage included generation failures, database worker dispatch, stale quota renewal, report workflows and simulated Pinecone namespace and evidence checks. Chrome passed all 40 cases in chat-report-separation.spec.js including pending report controls and Clear followed by a new question and reload. No active public staging URL was available.
 
 The offline dependencies and 750 ms artificial delay exercise concurrency controls. These times do not predict Ollama performance. Readiness correctly returned 503 in this offline setup. Public TLS, proxy routing, real inference, browser rendering and sustained campus traffic still require target-host verification.
 

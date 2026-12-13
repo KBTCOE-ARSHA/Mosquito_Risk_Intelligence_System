@@ -403,9 +403,13 @@ for (const outcome of ['receipt', 'network', 'invalid', '503']) {
     await page.locator('#reportSubmitBtn').click();
     try {
       await expect.poll(() => posts.length).toBe(1);
+      for (const selector of ['#clearBtn', '#clearHistoryBtn', '.conv-item.active .conv-del-btn']) {
+        await expect(page.locator(selector)).toBeDisabled();
+      }
       await newChat(page);
     } finally { release(); }
     await expect(page.locator('#sendBtn')).toBeEnabled();
+    await expect(page.locator('#clearBtn')).toBeEnabled();
     expect(await page.locator('#chatStream .msg-row.assistant').count()).toBe(0);
     await chooseChat(page, 'Origin report');
     const review = page.getByRole('button', {name: 'Review report'});
@@ -729,4 +733,23 @@ test('D16 closing the role dialog cancels pending verification', async ({page}) 
     await expect(page.locator('#saveRoleBtn')).toBeEnabled();
     await expect(page.locator('#staffTokenInput')).toHaveJSProperty('validationMessage', '');
   });
+});
+
+test('Clear resets saved turns and the next request context', async ({page}) => {
+  const bodies = [];
+  await page.route('**/ask', route => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({json: {answer: 'Test reply', conversation_id: 'first-context'}});
+  });
+  await openUi(page);
+  await ask(page, 'Previous subject');
+  await ask(page, 'Follow up');
+  expect(bodies[1].conversation_id).toBe('first-context');
+  await page.locator('#clearBtn').click();
+  await expect(page.locator('#chatStream .msg-row')).toHaveCount(0);
+  await ask(page, 'New subject');
+  expect(bodies[2].conversation_id).toBeUndefined();
+  await page.reload();
+  await expect(page.locator('#chatStream')).toContainText('New subject');
+  await expect(page.locator('#chatStream')).not.toContainText('Previous subject');
 });

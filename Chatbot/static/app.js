@@ -483,7 +483,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (saveRoleBtn) {
     saveRoleBtn.addEventListener("click", async () => {
-      if (sessionCheck) return;
+      if (sessionCheck || pendingTurn?.report) return;
       const selected = roleModal.querySelector("input[name='userRoleChoice']:checked");
       let nextRole = selected ? selected.value : currentRole;
       const tok = staffTokenInput ? staffTokenInput.value.trim() : "";
@@ -544,6 +544,7 @@ document.addEventListener("DOMContentLoaded", () => {
         nextRole = session.role === "admin" ? "administrator" : "field_worker";
       }
 
+      if (pendingTurn?.report) return;
       if (staffTokenInput) staffTokenInput.setCustomValidity("");
       if (nextRole === "citizen") {
         tryStorage(() => sessionStorage.removeItem(STAFF_TOKEN_KEY));
@@ -690,6 +691,7 @@ document.addEventListener("DOMContentLoaded", () => {
       delBtn.className = "conv-del-btn";
       delBtn.innerHTML = "&times;";
       delBtn.title = "Delete chat";
+      delBtn.disabled = Boolean(pendingTurn?.report && pendingTurn.owner === conv);
       delBtn.setAttribute("aria-label", `Delete chat: ${conv.title}`);
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1273,6 +1275,14 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ── 11. Explicit Workflow & Lifecycle Helpers ──
+  // A report may already be committed even when its receipt is still in flight.
+  function protectReport(busy) {
+    for (const button of [clearBtn, clearHistoryBtn, roleSwitchBtn, sidebarRoleBtn]) {
+      if (button) button.disabled = busy;
+    }
+    renderConversationList();
+  }
+
   function startRequest() {
     isRequestPending = true;
     if (sendBtn) sendBtn.disabled = true;
@@ -1291,7 +1301,9 @@ document.addEventListener("DOMContentLoaded", () => {
   function finishRequest() {
     isRequestPending = false;
     activeAbortController = null;
+    const wasReport = pendingTurn?.report;
     pendingTurn = null;
+    if (wasReport) protectReport(false);
     if (sendBtn) sendBtn.disabled = false;
     reportSubmitBtn.disabled = false;
     cancelReportBtn.disabled = false;
@@ -1426,9 +1438,10 @@ document.addEventListener("DOMContentLoaded", () => {
         loadingFlow = hasPhoto ? "vision" : "report";
       }
       loadingId = appendLoadingIndicator(loadingFlow);
-      pendingTurn = { owner, indicator: document.getElementById(loadingId) };
+      pendingTurn = { owner, report: shouldRouteToReports, indicator: document.getElementById(loadingId) };
 
       if (shouldRouteToReports) {
+        protectReport(true);
         const formData = new FormData();
         if (query) formData.append("user_query", query);
         formData.append("language", langSelect ? langSelect.value : "auto");
@@ -1727,24 +1740,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ── 15. Clear Chat Stream ──
   function clearChat() {
-    if (activeAbortController) {
-      activeAbortController.abort();
-      activeAbortController = null;
-    }
-    activeRequestId++;
-
-    if (isRequestPending) {
+    if (pendingTurn?.report) return;
+    const conv = conversations.find(c => c.id === activeConversationId);
+    if (!conv) return;
+    if (pendingTurn?.owner === conv) {
+      activeRequestId++;
+      activeAbortController?.abort();
       finishRequest();
     }
-
+    conv.messages = [];
+    conv.title = "New Conversation";
+    conv.serverConversationId = null;
     clearAttachedPhoto();
     clearAttachedGps();
-
-    chatStream.innerHTML = "";
-    if (welcomeBanner) {
-      welcomeBanner.style.display = "block";
-      chatStream.appendChild(welcomeBanner);
-    }
+    saveConversationsToStorage();
+    selectConversation(conv.id);
     announceToScreenReader("Chat conversation cleared.");
   }
 

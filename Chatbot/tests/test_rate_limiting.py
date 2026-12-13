@@ -228,3 +228,22 @@ def test_report_listing_runs_outside_event_loop(monkeypatch):
     with TestClient(api.app) as client:
         assert client.get("/reports").status_code == 200
     assert threads["database"] != threads["loop"]
+
+
+def test_restart_renews_open_tabs_even_on_peer_rejection(monkeypatch):
+    from src import rate_limit
+    pipeline = MagicMock()
+    pipeline.answer.return_value = _answer()
+    monkeypatch.setattr(api, "_pipeline", pipeline)
+    monkeypatch.setenv("PUBLIC_ASK_RATE_LIMIT_REQUESTS", "1")
+    with TestClient(api.app) as client:
+        stale = [rate_limit.new_quota_cookie() for _ in range(2)]
+        monkeypatch.setattr(rate_limit, "_cookie_key", b"replacement")
+        for previous, expected in zip(stale, (200, 429)):
+            client.cookies.clear()
+            response = client.post("/ask", json={"question": "Hello"},
+                                   headers={"Cookie": f"{rate_limit.QUOTA_COOKIE}={previous}"})
+            assert response.status_code == expected
+            assert rate_limit.browser_label(client.cookies[rate_limit.QUOTA_COOKIE])
+            assert client.post("/ask", json={"question": "Hello"}).status_code == 200
+            assert client.post("/ask", json={"question": "Hello"}).status_code == 429

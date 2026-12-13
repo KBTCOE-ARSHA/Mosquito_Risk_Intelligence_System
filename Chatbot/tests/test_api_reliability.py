@@ -603,3 +603,29 @@ def test_readiness_still_reads_a_live_count_from_the_cached_store(monkeypatch):
 
     assert drained["ok"] is False
     assert drained["error"] == "Retrieval index is empty"
+
+
+def test_pinecone_readiness_checks_serving_namespace_and_health_evidence(monkeypatch):
+    store = object.__new__(api.PineconeVectorStore)
+    store._index = MagicMock()
+    store._embeddings = MagicMock()
+    monkeypatch.setattr(api, "_ensure_health_store", lambda: store)
+    namespaces = {"elsewhere": {"vector_count": 50}}
+    store._index.describe_index_stats.return_value = {
+        "total_vector_count": 50, "namespaces": namespaces,
+    }
+    assert api._check_retrieval()["ok"] is False
+    store._index.query.assert_not_called()
+    namespaces[""] = {"vector_count": 3}
+    store._index.query.return_value = {"matches": []}
+    assert api._check_retrieval()["ok"] is False
+    assert store._index.query.call_args.kwargs["filter"] == {"corpus_domain": {"$eq": "public_health"}}
+    namespaces["__default__"] = namespaces.pop("")
+    metadata = {"corpus_domain": "public_health", "text": " "}
+    store._index.query.return_value = {"matches": [{"metadata": metadata}]}
+    assert api._check_retrieval()["ok"] is False
+    metadata["text"] = "Sample evidence"
+    result = api._check_retrieval()
+    assert result["ok"] and result["vector_count"] == 3
+    store._index.query.side_effect = RuntimeError("unavailable")
+    assert api._check_retrieval()["ok"] is False

@@ -116,6 +116,7 @@ from src.vectorstore import (
     ENHANCED_CHROMA_DIR,
     PINECONE_API_KEY,
     PINECONE_INDEX_NAME,
+    PineconeVectorStore,
     get_vectorstore,
 )
 from src import inference_capacity
@@ -336,9 +337,12 @@ def _check_retrieval() -> Dict[str, Any]:
         detail["backend"] = getattr(vs, "backend_name", type(vs).__name__)
         vector_count = vs.count()
         detail["vector_count"] = vector_count
-        detail["ok"] = vector_count > 0
         if vector_count <= 0:
             detail["error"] = "Retrieval index is empty"
+        elif isinstance(vs, PineconeVectorStore) and not vs.has_health_evidence():
+            detail["error"] = "Public health evidence unavailable"
+        else:
+            detail["ok"] = True
     except Exception as exc:
         logger.warning("Retrieval readiness check failed (%s)", type(exc).__name__)
         detail["error"] = "Retrieval backend check failed"
@@ -431,23 +435,29 @@ async def rate_limit_expensive_public_posts(request: Request, call_next):
         ("POST", "/ask"): "ask",
         ("POST", "/reports"): "reports",
     }.get((request.method, request.url.path))
+    cookie = request.cookies.get(QUOTA_COOKIE)
+    label = browser_label(cookie)
+    ui = request.method == "GET" and request.url.path in {"/ui", "/static/index.html"}
+    # Tabs open across a restart can renew through polling or a POST, even
+    # when the shared peer allowance has already returned 429.
+    renew = cookie is not None and (limited_scope or request.url.path == "/health/ready")
     if limited_scope is not None:
         peer = request.client.host if request.client else "unavailable-client"
-        label = browser_label(request.cookies.get(QUOTA_COOKIE))
-        # Cookie-free clients retain the original peer quota. Every browser
-        # shares the aggregate peer ceiling, including on its first request.
         key = "browser:" + label if label else "peer:" + peer
         decision = app.state.public_rate_limiter.check(limited_scope, key, network=peer)
         if not decision.allowed:
-            return JSONResponse(
+            result = JSONResponse(
                 status_code=429,
                 content={"detail": "Too many requests. Please try again later."},
                 headers={"Retry-After": str(decision.retry_after_seconds)},
             )
-    result = await call_next(request)
-    if request.method == "GET" and request.url.path in {"/ui", "/static/index.html"}:
+        else:
+            result = await call_next(request)
+    else:
+        result = await call_next(request)
+    if ui or (renew and not label):
         result.headers["Cache-Control"] = "private, no-store"
-        if not browser_label(request.cookies.get(QUOTA_COOKIE)):
+        if not label:
             result.set_cookie(QUOTA_COOKIE, new_quota_cookie(), httponly=True,
                               secure=request.url.scheme == "https", samesite="lax")
     return result
