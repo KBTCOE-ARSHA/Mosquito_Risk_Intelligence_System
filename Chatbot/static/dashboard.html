@@ -1037,20 +1037,19 @@
         }
 
         if (resp.status === 409) {
-          const err = await resp.json().catch(() => ({}));
-          alert(`Not applied: ${err.detail || "this report was already reviewed"}. Reloading the queue.`);
-          loadReports();
-          return;
-        }
-        if (!resp.ok) {
-          const err = await resp.json().catch(() => ({}));
-          alert(`Update failed: ${err.detail || resp.statusText}`);
-          return;
+          alert("This report has changed. Reloading the queue.");
+        } else if (!resp.ok) {
+          alert("Update not confirmed. Check the queue before making another change.");
+        } else {
+          // Consume the no-store PATCH receipt before refreshing the queue.
+          await resp.json();
+          if (!isCurrentStaffRequest(requestContext)) return;
         }
         loadReports();
-      } catch (err) {
+      } catch {
         if (!isCurrentStaffRequest(requestContext)) return;
-        alert(`Error updating report: ${err.message}`);
+        alert("Update not confirmed. Check the queue before making another change.");
+        loadReports();
       }
     }
 

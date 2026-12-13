@@ -103,7 +103,9 @@ def test_text_model_errors_omit_dependency_content(monkeypatch, failure):
 
 def test_silent_model_timeout_is_finite_and_not_retried(monkeypatch):
     def stalled(*args, **kwargs):
-        assert 0 < kwargs["timeout"] <= 50
+        connect, read = kwargs["timeout"]
+        assert 0 < connect <= 3
+        assert connect <= read <= 50
         raise requests.Timeout()
     post = Mock(side_effect=stalled)
     monkeypatch.setattr(requests, "post", post)

@@ -232,7 +232,9 @@ class OllamaLLM:
             resp = requests.post(
                 self.generate_url,
                 json=payload,
-                timeout=effective_timeout,
+                # A silent TCP endpoint previously occupied a slot for ~21 s.
+                # Keep the longer read budget for actual model generation.
+                timeout=(min(3.0, effective_timeout), effective_timeout),
             )
             latency_ms = (time.perf_counter() - start_time) * 1000
 
@@ -260,12 +262,17 @@ class OllamaLLM:
                 )
             result["success"] = True
 
+        except requests.ConnectTimeout:
+            result["failure_category"] = "connect_timeout"
+            result["error"] = "Ollama connection timed out."
         except requests.ConnectionError:
+            result["failure_category"] = "connection"
             result["error"] = (
                 "Cannot connect to Ollama. "
                 "Set OLLAMA_BASE_URL to a reachable Ollama service."
             )
         except requests.Timeout:
+            result["failure_category"] = "model_timeout"
             result["error"] = (
                 f"Ollama request timed out after {effective_timeout:.1f}s. "
                 "The model may be loading or the prompt may be too long."

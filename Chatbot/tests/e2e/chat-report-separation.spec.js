@@ -94,9 +94,9 @@ test('chat waits through 35 seconds but aborts at the finite 60-second limit', a
   await page.locator('#questionInput').fill('What is the Breteau Index?');
   await page.locator('#sendBtn').click();
   await page.clock.fastForward(35_100);
-  await expect(page.getByText('Request timed out after 60 seconds.')).toHaveCount(0);
+  await expect(page.locator('#chatStream')).not.toContainText('Request timed out after 60 seconds.');
   await page.clock.fastForward(25_000);
-  await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
+  await expect(page.locator('#chatStream').getByText(/Request timed out after 60 seconds/)).toBeVisible();
 });
 
 test('D00 citizen history restores the demo label and Send works after reload', async ({page})=>{
@@ -202,7 +202,7 @@ test('D02 unusable chat successes show a safe retry and never enter history', as
 
 // A fulfilled Playwright route cannot hold the body open after sending headers.
 // Serve the real UI and a partial JSON response on the same loopback origin.
-async function withStalledBody(page, endpoint, status, run, entry = '/ui') {
+async function withStalledBody(page, endpoint, status, run, entry = '/ui', interrupt = false) {
   const http = require('node:http');
   const fs = require('node:fs');
   const assets = {
@@ -228,6 +228,7 @@ async function withStalledBody(page, endpoint, status, run, entry = '/ui') {
           res.writeHead(status);
           res.flushHeaders();
           res.write('{');
+          if (interrupt) setTimeout(() => res.destroy(), 50);
         }
         return;
       }
@@ -414,7 +415,7 @@ for (const outcome of ['receipt', 'network', 'invalid', '503']) {
     await chooseChat(page, 'Origin report');
     const review = page.getByRole('button', {name: 'Review report'});
     if (outcome !== 'receipt') {
-      await expect(page.getByText(/may have been saved/i)).toBeVisible();
+      await expect(page.locator('#chatStream').getByText(/may have been saved/i)).toBeVisible();
       await expect(page.getByText('Retry query')).toHaveCount(0);
       await expect(page.locator('.report-card')).toHaveCount(0);
       await expect(review).toBeDisabled();
@@ -425,12 +426,12 @@ for (const outcome of ['receipt', 'network', 'invalid', '503']) {
       expect(posts).toEqual(['/reports']);
       await page.locator('#reportSubmitBtn').click();
     }
-    await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+    await expect(page.locator('#chatStream').getByText(demoReceipt.report_id, {exact:true})).toBeVisible();
     await expect(review).toHaveCount(0);
     await page.reload();
     await expect(page.locator('.report-card')).toHaveCount(0);
     await chooseChat(page, 'Origin report');
-    await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+    await expect(page.locator('#chatStream').getByText(demoReceipt.report_id, {exact:true})).toBeVisible();
     expect(posts).toEqual(outcome === 'receipt' ? ['/reports'] : ['/reports', '/reports']);
   });
 }
@@ -448,14 +449,14 @@ test('D05 photo-only rejection offers explicit report review without chat retry'
   await page.locator('#reportSubmitBtn').click();
   await expect(page.locator('#sendBtn')).toBeEnabled();
   expect(await page.getByText('Retry query').count()).toBe(0);
-  await expect(page.getByText(/reattach your photo/i)).toBeVisible();
+  await expect(page.locator('#chatStream').getByText(/reattach your photo/i)).toBeVisible();
   await page.getByRole('button', {name:'Review report'}).click();
   await expect(page.locator('#reportWorkflow')).toBeVisible();
   await expect(page.locator('#questionInput')).toHaveValue('');
   await attach();
   expect(posts).toEqual(['/reports']);
   await page.locator('#reportSubmitBtn').click();
-  await expect(page.getByText(demoReceipt.report_id)).toBeVisible();
+  await expect(page.locator('#chatStream').getByText(demoReceipt.report_id, {exact:true})).toBeVisible();
   expect(posts).toEqual(['/reports','/reports']);
 });
 
@@ -526,7 +527,7 @@ test('D04 timeout while viewing another chat only appears in the original', asyn
     await expect(page.locator('#sendBtn')).toBeEnabled();
     await expect(page.locator('#chatStream .msg-row')).toHaveCount(0);
     await chooseChat(page, 'Origin chat');
-    await expect(page.getByText(/Request timed out after 60 seconds/)).toBeVisible();
+    await expect(page.locator('#chatStream').getByText(/Request timed out after 60 seconds/)).toBeVisible();
     expect(posts).toEqual(['/ask']);
   });
 });
@@ -752,4 +753,111 @@ test('Clear resets saved turns and the next request context', async ({page}) => 
   await page.reload();
   await expect(page.locator('#chatStream')).toContainText('New subject');
   await expect(page.locator('#chatStream')).not.toContainText('Previous subject');
+});
+
+test('D07 counts Unicode code points and retains invalid drafts', async ({page}) => {
+  await openUi(page);
+  const input = page.locator('#questionInput');
+  const posts = [];
+  page.on('request', r => { if (r.url().endsWith('/ask')) posts.push(r.postDataJSON().question); });
+  for (const [text, message] of [['  ', 'Enter a question'], ['क्या है ' + 'x'.repeat(4001), '4000 अक्षरों'],
+      ['काय आहे ' + '😀'.repeat(4001), '4000 अक्षरां'], ['😀'.repeat(4001), '4000 characters']]) {
+    await input.fill(text);
+    await input.press('Enter');
+    await expect(page.locator('#chatStream')).toContainText(message);
+    await expect(input).toHaveValue(text);
+  }
+  expect(posts).toEqual([]);
+  const question = 'a\n' + '😀'.repeat(3998);
+  await ask(page, question);
+  expect(posts).toEqual([question]);
+  const invalid = await page.request.post('/ask', {data:{question:question+'x'}});
+  expect(invalid.status()).toBe(422);
+});
+
+test('D07 rejects unsafe bodies and distinguishes correction from retry', async ({page}) => {
+  await openUi(page);
+  const stream = page.locator('#chatStream');
+  const input = page.locator('#questionInput');
+  const cases = [
+    [422, '{"detail":[{"msg":"SECRET"},{"msg":"SECRET"}]}', 'en', 'edit it'],
+    [422, '{"detail":{"msg":"SECRET"}}', 'hi', 'प्रश्न जाँचें'],
+    [422, '{"detail":"SECRET"}', 'mr', 'प्रश्न तपासून'],
+    [400, 'null', 'en', 'edit it'], [401, '{}', 'en', 'staff token'],
+    [403, '', 'hi', 'अनुमति'], [409, '{}', 'en', 'conflicts'],
+    [404, '<html>SECRET', 'mr', 'तात्पुरती'], [500, '', 'en', 'temporarily'],
+    [502, '<html>SECRET', 'hi', 'अस्थायी'], [504, '{', 'mr', 'वेळेत'],
+    [503, '{"metadata":{"error_type":"llm_unavailable"}}', 'hi', 'भाषा मॉडल'],
+    [503, '{"metadata":{"error_type":"pipeline_not_ready"}}', 'mr', 'सुरू होत'],
+    [503, '{"metadata":{"error_type":"inference_busy"}}', 'en', 'busy'],
+    [0, '', 'mr', 'जोडणी'],
+  ];
+  for (const [status, body, language, message] of cases) {
+    await page.selectOption('#langSelect', language);
+    await page.route('**/ask', route => status ? route.fulfill({status, body, contentType:'application/json'}) : route.abort(), {times:1});
+    await input.fill('Question');
+    await input.press('Enter');
+    const last = stream.locator('.msg-row.assistant').last();
+    await expect(last).toContainText(message);
+    await expect(last.locator('button')).toHaveCount(!status || status >= 500 ? 1 : 0);
+    await expect(input).toBeEditable();
+    await expect(page.locator('#langSelect')).toBeEnabled();
+    await expect(stream).not.toContainText(/SECRET|\[object Object\]|undefined|null|NaN/);
+  }
+  await ask(page,'Hello');
+  await expect(stream.locator('.formatted-answer').last()).toBeVisible();
+});
+
+test('D07 rejected report review never posts a chat on Enter', async ({page}) => {
+  await openUi(page);
+  await openReport(page);
+  const posts = [];
+  page.on('request', r => { if (r.method()==='POST') posts.push(new URL(r.url()).pathname); });
+  await page.selectOption('#langSelect','mr');
+  await page.route('**/reports', r => r.fulfill({status:422,json:{detail:[{msg:'SECRET'}]}}));
+  await page.fill('#questionInput','पाणी');
+  await page.click('#reportSubmitBtn');
+  await page.getByRole('button',{name:'अहवाल तपासा'}).click();
+  await page.locator('#questionInput').press('Enter');
+  await expect(page.locator('#questionInput')).toHaveValue('पाणी');
+  expect(posts).toEqual(['/reports']);
+});
+
+test('D07 single browser replay through FastAPI after refresh, switch and idle', async ({page}) => {
+  const errors = [], posts = [];
+  page.on('pageerror', e => errors.push(e.name));
+  page.on('request', r => { if (r.url().endsWith('/ask')) posts.push(r.postDataJSON().question); });
+  await page.route('https://**', r => r.abort());
+  await page.goto('/ui');
+  const answers = page.locator('#chatStream .formatted-answer');
+  const input = page.locator('#questionInput');
+  await input.fill('First question');
+  await input.press('Enter');
+  await expect(answers).toHaveCount(1);
+  await page.reload();
+  await expect(answers).toHaveCount(1);
+  await ask(page,'Second question');
+  await expect(answers).toHaveCount(2);
+  await newChat(page);
+  await ask(page,'Other question');
+  await expect(answers).toHaveCount(1);
+  await chooseChat(page,'First question');
+  await ask(page,'Follow up');
+  await expect(answers).toHaveCount(3);
+  await page.waitForTimeout(16000); // cross a real 15-second health poll
+  await ask(page,'After idle');
+  await expect(answers).toHaveCount(4);
+  expect(posts).toEqual(['First question','Second question','Other question','Follow up','After idle']);
+  expect(errors).toEqual([]);
+});
+
+test('D07 interrupted JSON stream recovers without exposing exceptions', async ({page}) => {
+  await withStalledBody(page, '/ask', 200, async posts => {
+    await page.fill('#questionInput','Interrupted');
+    await page.click('#sendBtn');
+    await expect(page.locator('#chatStream')).toContainText('Connection interrupted');
+    await page.getByRole('button', {name:'Retry query'}).click();
+    await expect(page.locator('#chatStream')).toContainText('Recovered reply');
+    expect(posts).toEqual(['/ask','/ask']);
+  }, '/ui', true);
 });

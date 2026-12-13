@@ -86,6 +86,9 @@ async def exercise(base, cases):
         assert len(third) == 1
         await asyncio.sleep(5)
         assert not await wave(third)
+        five = await wave(range(5))
+        assert len(five) == 3
+        await asyncio.sleep(5)
         waiting = await wave(range(10))
         assert len(waiting) == 8
         await asyncio.sleep(5)

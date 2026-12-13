@@ -49,7 +49,7 @@ def test_text_model_settings_are_runtime_configurable(monkeypatch):
     assert sent["json"]["options"]["num_predict"] == 256
     assert sent["json"]["options"]["num_ctx"] == 6144
     assert sent["json"]["options"]["temperature"] == 0.2
-    assert sent["timeout"] == 45
+    assert sent["timeout"] == (3, 45)
     assert result["tokens_per_second"] == 20.0
     assert result["load_duration_ms"] == 1.0
 
@@ -147,7 +147,9 @@ def test_second_generation_is_capped_by_remaining_request_budget(monkeypatch):
         assert OllamaLLM().generate("prompt")["success"]
     finally:
         request_timing.reset(token)
-    assert 14 < post.call_args.kwargs["timeout"] < 15
+    connect, read = post.call_args.kwargs["timeout"]
+    assert connect == 3
+    assert 14 < read < 15
 
 
 def test_english_prevention_uses_authorized_facts_after_malformed_citation():

@@ -455,11 +455,14 @@ async def rate_limit_expensive_public_posts(request: Request, call_next):
             result = await call_next(request)
     else:
         result = await call_next(request)
-    if ui or (renew and not label):
+    # Stable asset URLs must revalidate across releases, even with a valid cookie.
+    if not ui and request.url.path.startswith("/static/"):
+        result.headers["Cache-Control"] = "no-cache"
+    else:
         result.headers["Cache-Control"] = "private, no-store"
-        if not label:
-            result.set_cookie(QUOTA_COOKIE, new_quota_cookie(), httponly=True,
-                              secure=request.url.scheme == "https", samesite="lax")
+    if (ui or renew) and not label:
+        result.set_cookie(QUOTA_COOKIE, new_quota_cookie(), httponly=True,
+                          secure=request.url.scheme == "https", samesite="lax")
     return result
 
 app.add_middleware(request_timing.AskTimingMiddleware)
