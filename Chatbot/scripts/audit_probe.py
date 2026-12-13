@@ -84,6 +84,14 @@ def probe():
         log(path,r.status_code,r.headers.get('content-type'),r.json().get('pipeline_loaded') if path.startswith('/health') else '-')
         return r
     def post(data,path='/ask',**kw):return requests.post(base+path,json=data,timeout=60,**kw)
+    def wait_for_pipeline():
+        # Degraded fixtures intentionally never reach full readiness.
+        deadline = time.monotonic() + 360
+        while time.monotonic() < deadline:
+            if requests.get(base+'/health/ready',timeout=5).json()['pipeline_loaded']:
+                return
+            time.sleep(1)
+        raise TimeoutError('Pipeline did not initialize')
     try:
         for path in ['/','/ui','/health/live','/auth/session','/static/app.js','/static/style.css']:get(path)
         log('validation',[post(x).status_code for x in [{},{'question':' '},{'question':'a'*4001},{'question':'a'*66000}]])
@@ -92,6 +100,7 @@ def probe():
         get('/health/ready')
         fixture.model='absent'
         get('/health')
+        wait_for_pipeline()
         t=time.perf_counter()
         first=requests.post(base+'/ask',json={'question':'Hello'},timeout=360)
         cid=first.json().get('conversation_id')
@@ -108,6 +117,7 @@ def probe():
     finally:proc.kill();proc.wait()
     proc,base,port=start()
     try:
+        wait_for_pipeline()
         r=requests.post(base+'/ask',json={'question':'Hello','conversation_id':cid},timeout=360)
         log('restart',r.status_code,r.json().get('conversation_reset'),b.table_rows(Path('data/structured/reports.db'),'citizen_reports'))
         get('/health/ready')

@@ -63,13 +63,9 @@ planner and no general transcript-based chat memory.
 
 ## Browser and parent-app implications
 
-The browser's visible message list is display history; it is not server context.
-The standalone UI keeps the server ID only on the in-memory active conversation
-object. Its public localStorage serializer omits the ID. New chat, deletion,
-logout, role reset, and invalid staff session stop using the old ID. Existing
-request-ID/abort guards keep stale responses inert, including an additional
-check after parsing a response. The backend identity binding remains decisive
-even if a client mistakenly resends an old ID.
+Each conversation keeps its server ID in memory. Switching chats leaves a pending reply with its originating conversation. Deleting the owner or resetting the role prevents that reply from appearing in a different session. The API checks the current identity on each turn.
+
+Citizen history omits server IDs, so a refresh can restore visible messages without restoring follow-up context. A blocked storage API leaves chat usable in memory. Invalid report entries are skipped, and a failed write leaves previously loaded messages visible. Staff mode requires session storage. The quota cookie carries no conversation or staff identity.
 
 A future parent ARSHA app may pass the ID between its own chat turns, but must
 not treat it as identity or persist it as authorization. A multi-worker or

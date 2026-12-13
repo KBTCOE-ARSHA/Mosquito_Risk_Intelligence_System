@@ -14,6 +14,7 @@ def main():
          patch('requests.post',return_value=SimpleNamespace(status_code=503)), \
          patch.object(bootstrap,'report') as report:
         bootstrap.prepare_ollama(False)
+        assert report.call_args.args == ('WARN', 'ollama warm-up', 'generation returned HTTP 503')
         print('AUDIT warmup503',report.call_args.args[0])
     completed=threading.Event()
     def delayed(*args,**kwargs):
@@ -23,6 +24,7 @@ def main():
     api._answer_with_pipeline=delayed
     api._health_store=SimpleNamespace(count=lambda:1,backend_name='fixture')
     api._check_ollama=lambda:dict(ok=True,model='fixture')
+    bootstrap.prepare_structured(False)
     os.environ['ARSHA_PRELOAD_PIPELINE']='0'
     sock=socket.socket()
     sock.bind(('127.0.0.1',0))
@@ -36,6 +38,10 @@ def main():
             time.sleep(.05)
         ready=requests.get(base+'/health/ready',timeout=5)
         print('AUDIT readiness',ready.status_code,ready.json()['pipeline_loaded'])
+        assert ready.status_code == 503 and not ready.json()['pipeline_loaded']
+        assert ready.json()['structured_data_ready']
+        api._pipeline=SimpleNamespace(vectorstore=api._health_store)
+        assert requests.get(base+'/health/ready',timeout=5).status_code == 200
         try:
             requests.post(base+'/ask',json={'question':'test'},timeout=.2)
         except requests.Timeout:
@@ -44,7 +50,11 @@ def main():
         api._answer_with_pipeline=lambda *a,**kw:dict(metadata={},sources=[])
         r=requests.post(base+'/ask',json={'question':'test'},timeout=5)
         time.sleep(.3)
-        print('AUDIT serialization',r.status_code,[json.loads(x)['status'] for x in request_timing._LOG.read_text().splitlines()])
+        records = [json.loads(x) for x in request_timing._LOG.read_text().splitlines()]
+        matched = [row for row in records if row['request_id'] == r.headers.get('X-Request-ID')]
+        assert len(matched) == 1 and matched[0]['status'] == r.status_code == 500
+        assert matched[0]['failure'] == 'response_validation'
+        print('AUDIT serialization', r.status_code, matched[0]['status'], matched[0]['failure'])
         api._answer_with_pipeline=lambda *a,**kw:dict(answer='synthetic',metadata={},sources=[])
         print('AUDIT recovery',requests.post(base+'/ask',json={'question':'test'},timeout=5).status_code)
         print('AUDIT redirect',requests.post(base+'/ask/',json={'question':'test'},allow_redirects=False,timeout=5).status_code)

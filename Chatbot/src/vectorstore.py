@@ -155,9 +155,24 @@ class PineconeVectorStore:
 
 
     def count(self) -> int:
-        """Return total vector count from index stats."""
+        """Count only the default namespace used by query, list and fetch."""
         stats = self._index.describe_index_stats()
-        return stats.get("total_vector_count", 0)
+        namespaces = stats.namespaces if hasattr(stats, "namespaces") else stats.get("namespaces", {})
+        summary = namespaces.get("__default__") or namespaces.get("")
+        if summary is None:
+            return 0
+        if hasattr(summary, "vector_count"):
+            return summary.vector_count
+        return summary.get("vector_count", 0)
+
+    def has_health_evidence(self) -> bool:
+        """Probe the serving query path without returning document content."""
+        from src.application_help import PUBLIC_HEALTH_DOMAIN
+        results = self.similarity_search_with_score(
+            "mosquito breeding prevention", k=1, corpus_domain=PUBLIC_HEALTH_DOMAIN
+        )
+        return any(doc.metadata.get("corpus_domain") == PUBLIC_HEALTH_DOMAIN
+                   and doc.page_content.strip() for doc, _ in results)
 
     def upsert_batch(self, ids: List[str], texts: List[str],
                      metadatas: List[dict], embeddings: List[List[float]]):

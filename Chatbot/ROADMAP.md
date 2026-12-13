@@ -10,7 +10,12 @@
 - Phase 5.2: Provenance & Answer Integrity [COMPLETED]
 - Phase 5.5: Authoritative NMC GIS Proof of Concept [BLOCKED — external]
 - Phase 7: Citizen reports, human review, hotspot candidates, operational hotspots and GIS [COMPLETED]
-- Prototype stabilization (TASKS.md §16, items 1–12) [see TASKS.md for status]
+- Prototype stabilization and governed retrieval [see the historical phase ledger in TASKS.md]
+- Deployment reliability [local fixes tested 13 December 2026]
+- Browser health and session deadlines [verified locally]
+- Localized error handling and target-host deployment [open]
+
+See [current deployment tasks](TASKS.md#remaining-work) and [verification results](TEST_RESULTS.md).
 
 `TASKS.md` is the authoritative task ledger; this file is a phase summary only.
 

@@ -12,6 +12,12 @@ title) keep their original names for compatibility.
 
 ---
 
+## Deployment status · 13 December 2026
+
+Local regression checks passed for startup, generation validation, shared Wi-Fi limits, inference capacity and request timing. Live rollout still requires target-host testing. Start with [progress](PROGRESS.md), [open tasks](TASKS.md#remaining-work), [test results](TEST_RESULTS.md) and the [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md).
+
+For a failed chat request, match the browser’s X-Request-ID header to the entry in `logs/ask_timing.jsonl`. See [failure diagnosis](docs/DEPLOYMENT_RUNBOOK.md#diagnosing-post-ask-failures).
+
 ## 📌 What it does
 
 1. **Deterministic routing, no LLM planner.** Each question is routed by rules to guideline
@@ -45,7 +51,7 @@ title) keep their original names for compatibility.
 - Synthetic data only; no authoritative NMC surveillance data, ward geometry or WGS84
   boundaries. Jurisdiction is assigned by a human dispatcher, not derived from GPS.
 - Staff identity is local bearer tokens (no SSO/OIDC); rate limiting and state are
-  per-process (single worker); SQLite is the only datastore.
+  per-process. Use one worker. SQLite stores operational records, with Chroma or Pinecone for retrieval.
 - Answer quality depends on the small local model; without Ollama, RAG answers fall back to
   extractive guideline text and general questions return limited responses.
 - Citizens cannot yet track report status; there are no structured observation fields or
@@ -87,8 +93,9 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
   raw bytes, or provenance manifests changes (a rebuild replaces the collection, so chunks are
   never duplicated). If Ollama is running, it pulls the configured `OLLAMA_MODEL`
   when missing and pre-loads it for the configured `OLLAMA_KEEP_ALIVE` period; it
-  reports but does not pull the optional vision model. It never overwrites
-  databases, never creates credentials, and exits non-zero if a required item is missing.
+  reports the optional vision model separately. Use a fresh staging volume. Seeding can
+  replace tables when checks fail. Keep existing operational data backed up and isolated.
+  Add `--require-ollama` during preparation to make failed chat generation stop deployment.
   `--check` is a read-only preflight that fails on a stale index; `--reindex` forces a rebuild.
 - `scripts/seed_demo.py` provisions a demo admin and a West/Central-scoped field worker and
   **prints freshly generated bearer tokens** (nothing is stored in the repository). Staff
@@ -110,7 +117,7 @@ Open:
 
 - Citizen assistant (ARSHA): `http://127.0.0.1:8000/ui`
 - Staff dashboard: `http://127.0.0.1:8000/dashboard` (paste a staff token)
-- Health: `http://127.0.0.1:8000/health/ready` (the first probe loads the embedding model and can take ~1 minute)
+- Health: `http://127.0.0.1:8000/health/ready` returns 503 until the background pipeline, serving index, synthetic surveillance DB and configured model tag are available. Use `/health/live` for process liveness.
 
 ---
 
@@ -123,12 +130,12 @@ python scripts/seed_demo.py
 python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
-1. **`python scripts/bootstrap.py`:** every line should be `[OK  ]`. `ollama warm-up` means the
-   model is loaded, so the first answer is fast. Run it again within 60 minutes of the demo,
-   or ask one question before presenting.
+1. For live chat, run `python scripts/bootstrap.py --require-ollama` during preparation.
+   A successful warm-up confirms a completed text response at that moment. The default
+   demo mode warns on failure. Read-only `--check` lists models without generating text.
 2. **`python scripts/seed_demo.py`:** keep the two printed staff tokens for the dashboard.
 3. **Start the server,** then check `http://127.0.0.1:8000/health/ready` until it reports
-   `"status":"ready"`. The first probe takes about a minute.
+   `"status":"ready"`. Before routing public traffic run `python scripts/check_chat_ready.py` on the API host and require exit code 0. See [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for lazy startup and degraded service.
 4. **Optional rehearsal:** with the server running, `python eval/demo_questions.py
    http://127.0.0.1:8000` asks the tested demo questions. It prints each answer's route and
    sources and fails if an answer claims official NMC facts or omits the synthetic-data notice.

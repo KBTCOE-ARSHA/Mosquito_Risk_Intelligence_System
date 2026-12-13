@@ -1,17 +1,33 @@
 # Mosquito Risk Intelligence System / Mosquito RAG — Prototype Tasks
 
-## Highest priority · P0 deployment reliability gate · 2026-12-12
+## Deployment reliability · 13 December 2026
 
-Open before public traffic. Preserve all prior deployment and verification records below.
+**Local corrections verified. Target deployment acceptance remains open.** Use this checklist for current status. The dated cloud plans and test counts below describe earlier work.
+
+### Implemented and tested locally
 
 - [x] D00 initialize provenance labels before restoring citizen history and verify sending after reload. Verified in Chrome on 2026-12-13, including the saved demo label and one follow-up POST.
 - [x] D01 keep ask and report deadlines active through body consumption and restore controls on all failures. Verified in Chrome on 2026-12-13 with stalled 200 and 503 bodies, follow-up chat, no report resubmission and overlapping deadlines.
 - [x] D02 reject unusable successes and show safe, actionable errors. Verified in Chrome on 2026-12-13 across 12 invalid responses, retry, and restored Marathi history.
-- [ ] D03 require initialized service, usable data and representative requests before admitting traffic.
-- [ ] Validate the dedicated same-origin route, persistence and model configuration on the target host.
-- [ ] Resolve the remaining P1 items and execute browser, restart, concurrency and rollback acceptance.
+- [x] D03 require initialized service, usable data and representative requests before admitting traffic. Local readiness and recovery verified 2026-12-13. Require `python scripts/check_chat_ready.py` to pass on the target host before routing public traffic.
+- [x] D04 keep delayed chat replies, server context and retry notices in the submitting conversation. Verified in Chrome on 2026-12-13, including navigation, deletion, timeout and staff revocation.
+- [x] D05 keep report receipts and recovery in the submitting conversation. Verified in Chrome on 2026-12-13 with delayed receipts, uncertain outcomes, staff confirmation before review, photo-only rejection and explicit resubmission.
+- [x] D06 keep citizen chat usable with blocked storage, quota errors and malformed report history. Staff mode requires session storage.
+- [x] D12 separate browser quotas under a shared peer ceiling and return retry guidance. Verify campus scale separately.
+- [x] D14 record final HTTP outcomes and incomplete responses. Local Uvicorn reproduced HTTP 500, logged 500 and recovered with 200.
+- [x] D16 bound health checks to 5 seconds and both session checks to 10 seconds. Schedule the next poll 15 seconds after completion. Chrome verified stalled headers, partial bodies, retry and dialog cancellation.
+- [x] Run the [local HTTPS concurrency exercise](TEST_RESULTS.md#local-https-concurrency--13-december-2026) with 10 independent sessions and verify busy responses, staggered retries and log correlation. Target-host acceptance remains open.
+- [x] D17 validate Ollama generation and provide strict preparation with `--require-ollama`. Offline failure cases passed.
 
-See [audit](docs/DEPLOYMENT_AUDIT.md), [fix plan](docs/DEPLOYMENT_FIX_PLAN.md) and [runbook](docs/DEPLOYMENT_RUNBOOK.md). Audit observations do not close implementation tasks.
+### Remaining work
+
+- [ ] D07 finish localized validation and protocol errors. The UI already displays numeric Retry-After guidance for busy chat and rate limits.
+- [ ] D08 and D15 verify root routing, HTTPS, cache refresh and rollback with matched assets on the target host.
+- [ ] D09 and D12 measure cold starts, concurrent browser sessions on shared Wi-Fi, queueing and model memory. The API bounds concurrent inference and skips expired work. An active synchronous call can outlive the client.
+- [ ] D10 and D11 verify live generation, index freshness, database contents, report storage and real retrieval under the service account. Pass the one-shot chat check before routing traffic.
+- [ ] D13 verify restart persistence and explain follow-up context resets after refresh. Keep a single worker while quotas and conversation hints are process-local.
+
+See [verification results](TEST_RESULTS.md), [original investigation](docs/DEPLOYMENT_AUDIT.md) and [staging runbook](docs/DEPLOYMENT_RUNBOOK.md).
 
 > **This file is the current source of truth for implementation work.**
 > Ignore older task/roadmap files when they conflict with this document.

@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 from pathlib import Path
+from time import monotonic
 from typing import Any, Dict, List, Optional, Tuple, Union
 import pandas as pd
 from dotenv import load_dotenv
@@ -144,7 +145,9 @@ def _validate_read_only_select(sql: Any) -> None:
         raise UnsafeSQLError(_UNSAFE_SQL_MESSAGE)
 
 
-def _connect_read_only(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Connection:
+def _connect_read_only(
+    db_path: Optional[Union[str, Path]] = None, *, timeout: float = 30.0
+) -> sqlite3.Connection:
     """Open the structured database with SQLite's own read-only mode.
 
     ``mode=ro`` makes SQLite itself refuse writes and refuse to create a missing
@@ -152,7 +155,37 @@ def _connect_read_only(db_path: Optional[Union[str, Path]] = None) -> sqlite3.Co
     correctly escaped absolute ``file:`` URI on both Windows and POSIX.
     """
     target_path = _resolve_db_path(db_path)
-    return sqlite3.connect(f"{target_path.as_uri()}?mode=ro", uri=True, timeout=30.0)
+    return sqlite3.connect(f"{target_path.as_uri()}?mode=ro", uri=True, timeout=timeout)
+
+
+def structured_data_ready(db_path: Optional[Union[str, Path]] = None) -> bool:
+    """Check that the serving hotspot table exposes the required columns and a row."""
+    try:
+        target_path = _resolve_db_path(db_path)
+        if not target_path.is_file():
+            return False
+        conn = _connect_read_only(target_path, timeout=0.25)
+        try:
+            deadline = monotonic() + 0.25
+            conn.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
+            row = conn.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'hotspots' COLLATE NOCASE
+                ) AND EXISTS (
+                    SELECT id, ward_id, ward_name, zone, locality, risk_level,
+                           house_index, breteau_index, container_index, pupal_index,
+                           primary_species, dengue_cases, malaria_cases, chikungunya_cases,
+                           survey_date, month, year
+                    FROM hotspots LIMIT 1
+                )
+                """
+            ).fetchone()
+            return row == (1,)
+        finally:
+            conn.close()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        return False
 
 
 def import_hotspot_csv(

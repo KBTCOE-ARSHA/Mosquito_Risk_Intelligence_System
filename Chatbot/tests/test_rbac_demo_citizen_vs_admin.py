@@ -277,7 +277,7 @@ def test_ui_access_mode_comes_from_the_server_not_the_typed_token():
     assert "Access mode: STAFF" in dashboard and "Access mode: PUBLIC" in dashboard
     assert "Citizen (public access)" in app_js
     # A remembered staff role without a session token falls back to citizen.
-    assert 'if (currentRole !== "citizen" && !sessionStorage.getItem(STAFF_TOKEN_KEY))' in app_js
+    assert 'if (currentRole !== "citizen" && !getStaffToken())' in app_js
 
 
 def test_demo_does_not_touch_official_hotspots_db(client):

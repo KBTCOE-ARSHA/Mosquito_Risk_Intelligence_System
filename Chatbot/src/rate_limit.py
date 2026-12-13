@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hmac
 import math
+import secrets
 import os
 import time
 from collections import deque
@@ -26,6 +28,8 @@ class PublicRateLimitSettings:
     report_requests: int = 10
     window_seconds: int = 60
     max_keys: int = 10_000
+    network_asks: int = 300
+    network_reports: int = 100
 
     @classmethod
     def from_env(cls) -> "PublicRateLimitSettings":
@@ -33,6 +37,8 @@ class PublicRateLimitSettings:
             ask_requests=_positive_int_from_env("PUBLIC_ASK_RATE_LIMIT_REQUESTS", 30),
             report_requests=_positive_int_from_env("PUBLIC_REPORTS_RATE_LIMIT_REQUESTS", 10),
             window_seconds=_positive_int_from_env("PUBLIC_RATE_LIMIT_WINDOW_SECONDS", 60),
+            network_asks=_positive_int_from_env("PUBLIC_NETWORK_ASK_REQUESTS", 300),
+            network_reports=_positive_int_from_env("PUBLIC_NETWORK_REPORT_REQUESTS", 100),
             max_keys=_positive_int_from_env("PUBLIC_RATE_LIMIT_MAX_KEYS", 10_000),
         )
 
@@ -63,36 +69,28 @@ class SlidingWindowRateLimiter:
         self._buckets: dict[tuple[str, str], Deque[float]] = {}
         self._lock = Lock()
 
-    def check(self, scope: str, request_key: str) -> RateLimitDecision:
-        """Consume one request allowance, or return the time until one expires."""
-        limit = self._limits.get(scope)
-        if limit is None:
-            return RateLimitDecision(allowed=True)
-
-        now = self._clock()
-        cutoff = now - self._window_seconds
-        bucket_key = (scope, request_key)
-
+    def check(self, scope: str, request_key: str, *, network: str | None = None) -> RateLimitDecision:
+        """Debit both allowances atomically so denied requests do not drain either."""
+        keys = [(scope, request_key)]
+        if network is not None:
+            keys.append(("network_" + scope, network))
+        keys = [key for key in keys if key[0] in self._limits]
         with self._lock:
-            self._prune(cutoff)
-            bucket = self._buckets.get(bucket_key)
-            if bucket is None:
-                # Fail closed instead of allowing attacker-controlled client keys to
-                # grow process memory without a bound.
-                if len(self._buckets) >= self._max_keys:
-                    return RateLimitDecision(
-                        allowed=False, retry_after_seconds=self._window_seconds
-                    )
-                bucket = self._buckets[bucket_key] = deque()
-
-            if len(bucket) >= limit:
-                retry_after = max(1, math.ceil(bucket[0] + self._window_seconds - now))
-                return RateLimitDecision(
-                    allowed=False, retry_after_seconds=retry_after
-                )
-
-            bucket.append(now)
-            return RateLimitDecision(allowed=True)
+            now = self._clock()
+            self._prune(now - self._window_seconds)
+            missing = sum(key not in self._buckets for key in keys)
+            if len(self._buckets) + missing > self._max_keys:
+                return RateLimitDecision(False, self._window_seconds)
+            retry = 0
+            for key in keys:
+                bucket = self._buckets.get(key)
+                if bucket and len(bucket) >= self._limits[key[0]]:
+                    retry = max(retry, 1, math.ceil(bucket[0] + self._window_seconds - now))
+            if retry:
+                return RateLimitDecision(False, retry)
+            for key in keys:
+                self._buckets.setdefault(key, deque()).append(now)
+            return RateLimitDecision(True)
 
     def reset(self) -> None:
         """Clear state (used on process startup and by isolated tests)."""
@@ -115,7 +113,25 @@ def build_public_rate_limiter(
 ) -> SlidingWindowRateLimiter:
     settings = settings or PublicRateLimitSettings.from_env()
     return SlidingWindowRateLimiter(
-        {"ask": settings.ask_requests, "reports": settings.report_requests},
+        {"ask": settings.ask_requests, "reports": settings.report_requests,
+         "network_ask": settings.network_asks, "network_reports": settings.network_reports},
         window_seconds=settings.window_seconds,
         max_keys=settings.max_keys,
     )
+
+# Session-only quota labels, independent of staff identity and conversations.
+QUOTA_COOKIE = "arsha_quota"
+_cookie_key = secrets.token_bytes(32)
+
+
+def new_quota_cookie() -> str:
+    label = secrets.token_hex(16)
+    return label + hmac.digest(_cookie_key, label.encode(), "sha256").hex()
+
+
+def browser_label(value: str | None) -> str | None:
+    if not value or len(value) != 96 or not value.isascii():
+        return None
+    label = value[:32]
+    expected = hmac.digest(_cookie_key, label.encode(), "sha256").hex()
+    return label if hmac.compare_digest(value[32:], expected) else None
