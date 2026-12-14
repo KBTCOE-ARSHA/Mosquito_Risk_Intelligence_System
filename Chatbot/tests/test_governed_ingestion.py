@@ -29,7 +29,7 @@ def _governed(document_id: str, **overrides) -> dict:
 
 
 def test_fresh_public_ingestion_is_retrievable_by_community(tmp_path):
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
 
     source = Document(
         page_content="Drain standing water weekly to reduce mosquito breeding.",
@@ -177,7 +177,7 @@ class _TinyEmbeddings:
 
 
 def test_governance_metadata_survives_chroma_round_trip(tmp_path):
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
 
     metadata = _governed("chroma-round-trip")
     original = Document(page_content="mosquito water guidance", metadata=metadata)

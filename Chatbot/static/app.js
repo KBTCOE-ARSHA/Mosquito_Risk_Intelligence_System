@@ -622,19 +622,24 @@ document.addEventListener("DOMContentLoaded", () => {
   updateRoleUI();
 
   // ── 4. Conversation History Management (localStorage) ──
+  function publicSourceLabels(data) {
+    if (!Array.isArray(data?.sources)) return [];
+    const labels = data.sources.map(source => {
+      const label = typeof source === "string" ? source
+        : source?.title || source?.source || source?.document;
+      if (typeof label !== "string") return "";
+      // Only the indexed public corpus layout can supply a path as a document label.
+      const file = label === source?.document && /^raw[\\/]docs[\\/]([^\\/]+\.(?:txt|pdf))$/i.exec(label);
+      return file ? file[1] : label.trim();
+    }).filter(label => label && !/[\\/]|chunk/i.test(label));
+    return Array.from(new Set(labels)).slice(0, 5);
+  }
+
   function safeCitizenAssistantData(data) {
-    const sourceLabels = Array.isArray(data && data.sources)
-      ? data.sources.map((source) => {
-          if (typeof source === "string") return source.trim();
-          if (source && source.title) return String(source.title).trim();
-          if (source && source.source) return String(source.source).trim();
-          return "";
-        }).filter((source) => source && !source.includes("\\") && !source.includes("/") && !source.toLowerCase().includes("chunk"))
-      : [];
     const metadata = data && data.metadata ? data.metadata : {};
     return {
       answer: data && typeof data.answer === "string" ? data.answer : "",
-      sources: Array.from(new Set(sourceLabels)).slice(0, 5),
+      sources: publicSourceLabels(data),
       metadata: {
         route: metadata.route || null,
         data_provenance: metadata.data_provenance || null,
@@ -1995,27 +2000,16 @@ document.addEventListener("DOMContentLoaded", () => {
       : "";
 
     let evidenceHTML = "";
-    if (data && Array.isArray(data.sources) && data.sources.length > 0) {
-      const cleanList = data.sources
-        .map((s) => {
-          if (typeof s === "string") return s.trim();
-          if (s && s.title) return String(s.title).trim();
-          if (s && s.source) return String(s.source).trim();
-          return "";
-        })
-        .filter((s) => s.length > 0 && !s.includes("\\") && !s.includes("/") && !s.toLowerCase().includes("chunk"));
-
-      if (cleanList.length > 0) {
-        const uniqueItems = Array.from(new Set(cleanList)).slice(0, 5);
-        evidenceHTML = `
-          <details class="evidence-details">
-            <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
-            <ul class="evidence-list">
-              ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
-            </ul>
-          </details>
-        `;
-      }
+    const uniqueItems = publicSourceLabels(data);
+    if (uniqueItems.length) {
+      evidenceHTML = `
+        <details class="evidence-details">
+          <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+          <ul class="evidence-list">
+            ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </details>
+      `;
     }
 
     row.innerHTML = `

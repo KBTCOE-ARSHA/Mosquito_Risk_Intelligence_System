@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import sys
 from unittest.mock import MagicMock
 for mod in list(sys.modules.keys()):
-    if mod.startswith("src.") or mod in ["langchain", "langchain_community", "chromadb", "pinecone", "sentence_transformers", "rank_bm25"]:
+    if mod.startswith("src.") or mod in ["langchain", "langchain_chroma", "langchain_huggingface", "chromadb", "pinecone", "sentence_transformers", "rank_bm25"]:
         if isinstance(sys.modules[mod], MagicMock):
             del sys.modules[mod]
 

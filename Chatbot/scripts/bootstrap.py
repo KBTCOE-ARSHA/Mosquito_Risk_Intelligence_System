@@ -41,7 +41,7 @@ if str(PROJECT_ROOT) not in sys.path:
 REQUIRED_MODULES = (
     "fastapi", "uvicorn", "multipart", "pydantic", "PIL", "dotenv", "requests",
     "numpy", "pandas", "rank_bm25", "pypdf", "chromadb", "langchain_core",
-    "langchain_community", "langchain_text_splitters", "sentence_transformers",
+    "langchain_chroma", "langchain_huggingface", "langchain_text_splitters", "sentence_transformers",
 )
 
 failures: list[str] = []

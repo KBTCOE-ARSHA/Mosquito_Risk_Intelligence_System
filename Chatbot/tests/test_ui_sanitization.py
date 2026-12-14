@@ -95,7 +95,7 @@ def run_js_conversation_storage(role: str, stored: list, in_memory: list | None 
                                 action: str = "load") -> dict:
     """Execute the real conversation storage boundary without booting the whole UI."""
     js_code = APP_JS_PATH.read_text(encoding="utf-8")
-    start = js_code.index("  function safeCitizenAssistantData")
+    start = js_code.index("  function publicSourceLabels")
     end = js_code.index("  function renderConversationList", start)
     storage_functions = js_code[start:end]
     script = f"""
@@ -148,6 +148,8 @@ def test_persisted_history_is_explicitly_public_and_strips_photo_gps_and_interna
                 "answer": "Public prevention guidance",
                 "sources": [
                     {"title": "Public health guidance", "document_id": "doc_internal_123"},
+                    {"document": "raw/docs/Guide.pdf", "chunk_id": 42},
+                    {"document": "private/notes.pdf"},
                     {"title": "C:\\private\\corpus.txt"},
                 ],
                 "metadata": {"route": "rag", "data_provenance": "reference_guideline_corpus",
@@ -171,6 +173,9 @@ def test_persisted_history_is_explicitly_public_and_strips_photo_gps_and_interna
         assert secret not in serialized
     assert "Public prevention guidance" in serialized
     assert "Public health guidance" in serialized
+    assert result["stored"][0]["messages"][1]["data"]["sources"] == [
+        "Public health guidance", "Guide.pdf",
+    ]
     assert result["stored"][0]["access_mode"] == "citizen"
 
 
