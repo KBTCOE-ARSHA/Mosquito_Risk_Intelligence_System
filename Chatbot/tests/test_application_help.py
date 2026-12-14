@@ -137,7 +137,7 @@ def test_help_dense_top_k_is_filtered_inside_backend_before_ranking():
 
 
 def test_vector_adapters_push_help_filter_into_query(tmp_path):
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
 
     class Embeddings:
         def embed_documents(self, texts):

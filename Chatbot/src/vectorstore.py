@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional
 from dotenv import load_dotenv
 
-from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
 from src.corpus_metadata import GovernedDocument
@@ -298,7 +298,7 @@ def get_vectorstore():
         )
 
     # Fallback to ChromaDB (temporary compat shim)
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
     persist_dir = str(serving_chroma_dir().resolve())
     chroma = Chroma(
         collection_name=CHROMA_COLLECTION,
@@ -315,7 +315,7 @@ def get_enhanced_vectorstore():
         return get_vectorstore()
 
     # ChromaDB: prefer enhanced, fall back to base
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
     target = str(ENHANCED_CHROMA_DIR) if ENHANCED_CHROMA_DIR.exists() else str(BASE_CHROMA_DIR)
     chroma = Chroma(
         persist_directory=target,

@@ -48,7 +48,8 @@ kernels==0.19.1 --hash=sha256:35e90d2dc1d78d67d2caf1e14aa6b3c41b6c3c6bcc3be8f5d1
 kubernetes==37.0.3 --hash=sha256:99a4d2154a884793e308e994a8808a64e548a17f2f525d52919eed1d9c2c58fe
 langchain==1.6.0 --hash=sha256:adf42e8cd619311b518ca8a1a588ad39d2fa89e05bad9187b3a9cb06d84d97b1
 langchain-classic==1.1.0 --hash=sha256:ee5b4c28b6f843bec0fde671dd1983b9b07573d88995f3415396a887ff1ec76a
-langchain-community==0.4.2 --hash=sha256:84dd8c5122532394d5b6849a5fc9995ef28e4f77227daeb09f24b3d942e9e466
+langchain-chroma==1.2.0 --hash=sha256:54e7c8e1b347c1f8bc6becdc641410f8947629a013b70ca58a51330bfcdcbd2c
+langchain-huggingface==1.3.0 --hash=sha256:2944be5f2de653944565b6696d4c1bb72b8b8c54f12fc531c0896637d941de23
 langchain-core==1.9.4 --hash=sha256:15d69607b6f25561d4c2ff3655d7a83e236af228fefc45814f4301f930ab720b
 langchain-protocol==0.0.22 --hash=sha256:d264998a507b735320c15a7b366051cbf41e21f771bea1b03a911f2c58af02e7
 langchain-text-splitters==1.2.0 --hash=sha256:be4e5b288ee7cd5c20c47f540cb359732cb2c83980ce4bab34120f63d1e40f76

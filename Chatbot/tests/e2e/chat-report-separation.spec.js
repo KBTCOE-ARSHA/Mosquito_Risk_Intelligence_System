@@ -7,11 +7,11 @@ const cases = [
  ['Are there hotspots in Nashik?', 'en', 'STRUCTURED_SQL', 'synthetic'],
  ['I saw stagnant water near my home. Is that dangerous?', 'en', 'RAG', 'water'],
  ['What is dengue?', 'en', 'RAG', 'Dengue'],
- ['नाशिकमध्ये डासांची पैदास कशी थांबवायची?', 'mr', 'RAG', 'पाणी'],
+ ['नाशिकमध्ये डासांची पैदास कशी थांबवायची?', 'mr', 'RAG', /पाणी|पाण्या/u],
  ['तू काय करू शकतोस?', 'mr', 'SYSTEM_INFO', 'ARSHA'],
  ['डेंगू से कैसे बचें?', 'hi', 'RAG', 'पानी'],
  ['नाशिक में मच्छरों के हॉटस्पॉट कहाँ हैं?', 'hi', 'STRUCTURED_SQL', 'demo'],
- ['Nashik मध्ये mosquito breeding कशी prevent करायची?', 'mr', 'RAG', 'पाणी'],
+ ['Nashik मध्ये mosquito breeding कशी prevent करायची?', 'mr', 'RAG', /पाणी|पाण्या/u],
  ['मच्छरों से dengue prevention कैसे करें?', 'hi', 'RAG', 'पानी'],
 ];
 async function openUi(page) {
@@ -37,7 +37,8 @@ test('ordinary multilingual chat never creates a report or success card', async 
  for (const [question,language,capability,fragment] of cases) {
   const data=await ask(page, question);
   expect(data.capability).toBe(capability); expect(data.metadata.language).toBe(language);
-  expect(data.answer.toLowerCase()).toContain(fragment.toLowerCase());
+  if (fragment instanceof RegExp) expect(data.answer).toMatch(fragment);
+  else expect(data.answer.toLowerCase()).toContain(fragment.toLowerCase());
   await expect(page.locator('.report-card')).toHaveCount(0);
  }
  expect(posts).toEqual(cases.map(()=>'/ask')); expect(await reportCount(request)).toBe(before);
@@ -860,4 +861,21 @@ test('D07 interrupted JSON stream recovers without exposing exceptions', async (
     await expect(page.locator('#chatStream')).toContainText('Recovered reply');
     expect(posts).toEqual(['/ask','/ask']);
   }, '/ui', true);
+});
+
+
+test('document labels survive reload without exposing paths or chunk IDs', async ({page}) => {
+  await openUi(page);
+  await page.route('**/ask', route => route.fulfill({json:{
+    answer:'Reference available.', capability:'RAG', metadata:{route:'rag'},
+    sources:[{document:'raw/docs/Guide.pdf',chunk_id:42},{document:'raw/docs/Guide.pdf'},
+             {document:'private/file.pdf'},{document:'private\\file.pdf'},
+             {document:'Chunk 42'}, {document:123}]
+  }}));
+  await ask(page,'Show the reference');
+  for (const reload of [false,true]) {
+    if (reload) await page.reload();
+    await page.locator('.evidence-summary').click();
+    await expect(page.locator('.evidence-item')).toHaveText(['Guide.pdf']);
+  }
 });
