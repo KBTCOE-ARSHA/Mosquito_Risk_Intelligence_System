@@ -28,7 +28,7 @@ async function ask(page, question) {
  const reply=page.waitForResponse(r=>r.url().endsWith('/ask') && r.request().method()==='POST');
  await page.locator('#sendBtn').click();
  const response=await reply; expect(response.status()).toBe(200);
- await expect(page.locator('#sendBtn')).toBeEnabled();
+ await expect(page.locator('#questionInput')).toBeEnabled();
  return await response.json();
 }
 test('ordinary multilingual chat never creates a report or success card', async ({page,request})=>{
@@ -56,7 +56,8 @@ test('attachments and report-like text cannot authorize a report', async ({brows
  }
  for(const text of ['Report: stagnant water','तक्रार: पाणी साचले','शिकायत: जलजमाव']) await ask(page,text);
  await page.locator('#photoInput').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:PHOTO});
- await page.locator('#sendBtn').click();
+ await expect(page.locator('#sendBtn')).toBeDisabled();
+ await page.locator('#askForm').evaluate(form => form.requestSubmit());
  expect(posts).toEqual(Array(6).fill('/ask'));expect(await reportCount(request)).toBe(before);
  await expect(page.locator('.report-card')).toHaveCount(0);await context.close();
 });
@@ -76,7 +77,7 @@ test('chat -> explicit report -> chat never inherits report state', async ({page
  await page.locator('#reportSubmitBtn').click(); const response=await pending;
  expect(response.status()).toBe(200);const receipt=await response.json();
  expect(receipt.status).toBe('pending_verification');
- await expect(page.locator('#sendBtn')).toBeEnabled();
+ await expect(page.locator('#questionInput')).toBeEnabled();
  await expect(page.locator('.report-card')).toHaveCount(1);
  await expect(page.locator('.msg-row.assistant').filter({hasText:receipt.report_id})).toContainText('STATUS: PENDING VERIFICATION');
  await expect(page.locator('#reportWorkflow')).toBeHidden();
@@ -109,6 +110,8 @@ test('browser reuses only the active server conversation id and starts fresh on 
     conversation_reset:false,context_used:bodies.length===2}});
  });
  await ask(page,'What does NMC do for mosquito control?');
+ await page.reload();
+ await expect(page.locator('#sendBtn')).toBeDisabled();
  await ask(page,'Does that include fogging?');
  expect(bodies[0].conversation_id).toBeUndefined();
  expect(bodies[1].conversation_id).toBe('server-public-1');
@@ -117,7 +120,8 @@ test('browser reuses only the active server conversation id and starts fresh on 
  await ask(page,'What is dengue?');
  expect(bodies[2].conversation_id).toBeUndefined();
  const stored=await page.evaluate(()=>localStorage.getItem('mosquito_rag_conversations_v1'));
- expect(stored).not.toContain('server-public-1');
+ expect(stored).toContain('server-public-1');
+ expect(stored).toContain('server-public-2');
 });
 
 test('staff server conversation id is discarded on role transition', async ({page})=>{

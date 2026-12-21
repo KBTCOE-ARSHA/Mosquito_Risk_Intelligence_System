@@ -53,3 +53,6 @@ Validation results are recorded separately from these implementation description
 - `python tools/import_aerial_findings.py Aerial_Intelligence/Drone_First_Flight/reviews/map_findings_v1`: validated 58 catalog/provenance identities and preview hashes in dry-run mode; database unchanged.
 - Python AST parsing passed for the builder, importer and aerial API module. This is syntax validation, not a backend persistence or authorization test.
 - `git diff --check`: passed after removing trailing blank lines.
+## Validation — 1 November 2026
+
+Executed from `frontend/`: `npm run typecheck`, `npm run lint`, and `npm run build` passed. `npm test` completed with 57/59 passing: the LunchBox test used the former navigation label (updated and passing on rerun); the unrelated legacy Chatbot-history test failed because its text selector matches both an accessibility announcer and the transcript. `npm test -- overview.spec.ts lunchbox.spec.ts` then passed all 10 tests, covering catalog counts, map-filter reload, invalid/empty catalog retry, desktop/mobile navigation and session retention. Desktop (1440px) and mobile (390px) homepage screenshots were visually reviewed; a squeezed mobile row was corrected and rechecked. `git diff --check` passed. These checks use local fixtures/mocks and do not establish live backend or provider readiness.

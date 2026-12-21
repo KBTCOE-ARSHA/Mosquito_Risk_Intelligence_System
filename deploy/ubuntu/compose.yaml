@@ -35,6 +35,8 @@ services:
       DATABASE_URL: postgresql://mosquito_api:${APP_DB_PASSWORD:?required}@database:5432/mosquito
       OPERATOR_TOKEN: ${OPERATOR_TOKEN:?required}
       EVIDENCE_ROOT: /evidence
+      # Optional dependency; no startup/health dependency on Chatbot.
+      CHATBOT_BASE_URL: ${CHATBOT_BASE_URL:-http://127.0.0.1:8000}
     ports:
       - '127.0.0.1:8091:8080'
     volumes:

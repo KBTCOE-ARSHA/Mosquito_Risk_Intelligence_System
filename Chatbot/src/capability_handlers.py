@@ -115,6 +115,15 @@ class ConversationalHandler(CapabilityHandler):
 
     @staticmethod
     def _response_for(text: str, language: str) -> str:
+        from src.system_intent import is_topic_prompt
+
+        if is_topic_prompt(text):
+            prompts = {
+                "en": "What would you like to know about mosquitoes: their life cycle, breeding sites, prevention, or the diseases they spread?",
+                "hi": "आप मच्छरों के बारे में क्या जानना चाहते हैं: उनका जीवन चक्र, प्रजनन स्थल, रोकथाम या उनसे फैलने वाली बीमारियाँ?",
+                "mr": "डासांबद्दल तुम्हाला काय जाणून घ्यायचे आहे: त्यांचे जीवनचक्र, पैदास स्थळे, प्रतिबंध किंवा त्यांच्यामुळे पसरणारे आजार?",
+            }
+            return prompts.get(language, prompts["en"])
         lowered = text.strip().lower()
         is_thanks = any(term in lowered for term in ("thank", "thanks", "धन्यवाद", "शुक्रिया"))
         is_how_are_you = "how are you" in lowered or "how is it going" in lowered or "how's it going" in lowered

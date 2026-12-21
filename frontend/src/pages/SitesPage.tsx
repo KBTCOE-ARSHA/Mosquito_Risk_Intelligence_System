@@ -45,7 +45,9 @@ export function SitesPage() {
   const demoMode = searchParams.get('records') === 'demo' || searchParams.has('site');
   const { findings, findingState, retryFindings } = useFindings();
   const [findingClass, setFindingClass] = useState('All');
-  const [locationStatus, setLocationStatus] = useState('All');
+  const locationParam = searchParams.get('location');
+  const locationStatus = locationParam === 'mapped' || locationParam === 'awaiting_location_review' ? locationParam : 'All';
+  const setLocationStatus = (value: string) => setSearchParams(previous => { const next = new URLSearchParams(previous); if (value === 'All') next.delete('location'); else next.set('location', value); return next; });
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'All' | SiteStatus>('All');
   const [priority, setPriority] = useState<'All' | Priority>('All');
@@ -66,7 +68,7 @@ export function SitesPage() {
     && (area === 'All' || f.areas.includes(area)) && (locationStatus === 'All' || f.locationStatus === locationStatus)
     && `${f.id} ${f.label} ${f.areas.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase())), [findings, findingClass, area, locationStatus, query]);
   const selectFinding = useCallback((id: string) => {
-    setSearchParams({ finding: id }); setLayersOpen(false); setSelectedSurveyId(undefined); setSelectedWardId(undefined);
+    setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('site'); next.delete('records'); next.set('finding', id); return next; }); setLayersOpen(false); setSelectedSurveyId(undefined); setSelectedWardId(undefined);
   }, [setSearchParams]);
   useEffect(() => {
     if (demoMode || selectedFinding) return;

@@ -1,4 +1,5 @@
-// Explicit read-only live UI check. Reads the operator token through SSH, never prints it.
+// Live UI check: creates/revokes a browser session; survey/observation access is read-only.
+// Reads the operator token through SSH, never prints it. Requires the session-enabled API.
 /* global console, document, fetch, innerWidth, process, setTimeout */
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -46,9 +47,11 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL('kbtcoe-live-mobile.png', resultsDirectory)), fullPage: true });
   await page.getByLabel('Show simulated test records').check();
   await page.getByText('3 mosquitoes', { exact: true }).first().waitFor();
-  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.reload();
+  await page.getByRole('heading', { name: 'No field observations received' }).waitFor();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.getByRole('heading', { name: 'Connect to view stored records' }).waitFor();
-  console.log('PASS: actual Ubuntu API through SSH/Vite, real KBTCOE inventory, empty field data, labelled simulations, desktop/mobile and disconnect');
+  console.log('PASS: actual Ubuntu API through SSH/Vite, real KBTCOE inventory, empty field data, labelled simulations, desktop/mobile, session restore and sign-out');
 } catch (failure) {
   console.error(String(failure.message).split(token || '\0').join('[redacted]'));
   process.exitCode = 1;

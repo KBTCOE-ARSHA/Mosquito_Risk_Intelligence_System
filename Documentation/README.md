@@ -10,10 +10,13 @@ This index links to project guides and canonical module documentation. Last revi
 
 ## Application and operations
 
+- [GitHub Actions continuous integration](CONTINUOUS_INTEGRATION.md): automated frontend checks and browser diagnostics.
 - [Google Maps setup](GOOGLE_MAPS_SETUP.md).
 - [Aerial findings in the shared map](AERIAL_FINDINGS.md).
 - [GIS contracts](GEOSPATIAL_INTEGRATION.md), [ward provenance](WARD_BOUNDARIES.md), [drone map delivery](DRONE_MAP.md).
 - [LunchBox integration](LUNCHBOX_INTEGRATION.md), [Ubuntu storage operations](UBUNTU_STORAGE_PILOT.md).
+- [Two-backend local setup and routes](../Readme.md#connect-both-backends-locally), [incoming ARSHA deployment scope](../deploy/DEPLOYMENT.md).
+- [Optional Chatbot adapter and failure containment](CHATBOT_SERVICE.md).
 - [Implementation checkpoints](IMPLEMENTATION_CHECKPOINTS.md).
 - [Historical UI design](IN-VBDM_Dashboard_UI_UX_Design_Specification.md) and [project background](Mosquito_Surveillance_Project_Context_Handoff_v4.md).
 

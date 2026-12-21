@@ -1,0 +1,4 @@
+# Minimal dependencies for the explicit deterministic unit-test subset in CI.
+# Full API/retrieval tests still require requirements-dev.txt and bootstrap.
+pytest==8.4.2
+pydantic==2.14.1

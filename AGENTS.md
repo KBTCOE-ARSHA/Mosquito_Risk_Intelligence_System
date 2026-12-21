@@ -76,7 +76,7 @@ Start with [project_layout.json](Aerial_Intelligence/Drone_First_Flight/project_
 ## Backend, credentials and operations
 
 - Keep `frontend/.env.local`, server `.env`, tokens and SSH keys private. Do not print values, put them in examples/logs/screenshots, or commit them. `VITE_*` values are embedded in browser assets and cannot hold server/device secrets.
-- The LunchBox operator token stays in page memory and is cleared when leaving/disconnecting. Preserve its exclusion from URLs, local storage and session storage.
+- LunchBox exchanges the operator token once for a read-only browser session. Clear the token input on submission; never put it in URLs, local storage, session storage or cookies. Preserve the opaque HttpOnly session cookie, absolute expiry and server-side sign-out/revocation. Session cookies do not authorize operator writes or device ingestion.
 - Preserve separation of operator and device permissions. Device credentials are returned once and stored as hashes server-side. Device ingestion must not gain operator read/provisioning access.
 - Preserve observation idempotency: the same device/event ID and payload reuses a record; changed content conflicts. Retain image checksums and complete acknowledgement before marking an outbox event sent.
 - Preserve `is_test`, unreviewed status, count basis, deployment history and event/received times. Failed capture/inference has a null count. Repeated `frame_count` or `trap_total` values are not additive totals.
@@ -91,6 +91,7 @@ Start with [project_layout.json](Aerial_Intelligence/Drone_First_Flight/project_
 | --- | --- |
 | Documentation only | Verify linked local paths, commands against configuration, current facts against source/manifests, and `git diff --check`. Application tests are unnecessary unless behavior also changes. |
 | Frontend behavior/types/styles | `npm run typecheck`, `npm run lint`, `npm run build`, relevant Playwright checks; use the full regression suite for shared behavior. Inspect desktop/mobile output for visual changes. |
+| Vite backend routing | `npm run test:routing` from `frontend/` after build; exercises dev/preview HTTP forwarding/rewrites to an isolated main-backend stub, without live backends |
 | Map adapters, metadata, wards or tiles | Relevant `geospatial`, `ward7`, `drone`, `workspace` and error tests. Live Google checks only when actual provider rendering needs verification. |
 | Backend/schema/outbox | Validate Python syntax and relevant contracts; use an appropriate isolated database/API environment for integration checks. Frontend Playwright tests do not validate real backend persistence. |
 | Annotation/source layout | Read the drone tooling guide and relevant verifier first. Check provenance, masks/geometry, counts, links and hashes appropriate to the changed release. Preserve historical artifacts. |
@@ -110,6 +111,7 @@ npm test
 Use `npm ci` when dependencies need installation, not on every task. If the browser runtime is missing, install it with `npx playwright install chromium`.
 
 - The normal suite uses isolated Vite ports **5187/5188**, blank/invalid map keys and intercepted Google failure requests. LunchBox responses are mocked. No real backend or paid Google map calls are required.
+- Service routing checks are separate from Playwright: `npm run test:routing` uses dynamic local stub ports and the built `dist/` for preview. Dev/preview uses `STORAGE_API_TARGET` (default `8091`): `/api` is stripped and legacy Chatbot routes gain `/chatbot`. The optional backend adapter uses `CHATBOT_BASE_URL` (default `8000`). For Windows development with Ubuntu storage, set server-only `CHATBOT_LOCAL_TARGET=http://127.0.0.1:8000` to send legacy Chatbot routes directly without rewriting; empty/unset retains adapter routing. Assistant polls `/health/live` in either mode. Routing tests cover both modes. Run `python -m unittest discover -s backend/tests -v` with backend locked dependencies for failure/permission-forwarding checks. See `Documentation/CHATBOT_SERVICE.md`; these settings do not configure the incoming Caddy stack.
 - The normal servers use modes `test-no-key` and `test-invalid-key`; Vite keeps a separate dependency cache per mode to prevent concurrent Windows cache renames.
 - `npm test -- --config playwright.live.config.ts` uses port **5189**, the existing local Google configuration and live Google requests. It is separate from normal regression tests.
 - From the repository root, `node tools/check-lunchbox-live.mjs` reads the operator credential through SSH and opens a real backend connection using ports **8091/5190**. It is a separate live check, not part of `npm test`.

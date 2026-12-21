@@ -44,6 +44,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const chatStream = document.getElementById("chatStream");
   const welcomeBanner = document.getElementById("welcomeBanner");
   const askForm = document.getElementById("askForm");
+  // Never navigate the embedded frame if later client initialization fails.
+  askForm.addEventListener("submit", (event) => event.preventDefault());
   const questionInput = document.getElementById("questionInput");
   const sendBtn = document.getElementById("sendBtn");
   const reportWorkflow = document.getElementById("reportWorkflow");
@@ -111,6 +113,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const STORAGE_KEY = "mosquito_rag_conversations_v1";
   const ROLE_STORAGE_KEY = "mosquito_rag_role";
   const STAFF_TOKEN_KEY = "staff_bearer_token";
+  const ACTIVE_CHAT_KEY = "mosquito_rag_active_chat_v1";
+  // Provenance label emitted by the backend for synthetic demo DB answers.
+  const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
 
   let conversations = [];
   let activeConversationId = null;
@@ -507,6 +512,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function safeCitizenConversation(conv) {
     const messages = Array.isArray(conv.messages) ? conv.messages.map((message) => {
+      if (!message || typeof message !== "object") return null;
       if (message.role === "user") {
         return {
           role: "user",
@@ -542,6 +548,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }).filter(Boolean) : [];
     return {
       id: conv.id,
+      serverConversationId: typeof conv.serverConversationId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(conv.serverConversationId)
+        ? conv.serverConversationId : null,
+      pendingRequest: ["ask", "report"].includes(conv.pendingRequest) ? conv.pendingRequest : null,
       title: conv.title || "New Conversation",
       createdAt: conv.createdAt,
       access_mode: "citizen",
@@ -630,7 +639,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const conv = conversations.find((c) => c.id === id);
     if (!conv) return;
 
+    cancelActiveRequest();
+
     activeConversationId = id;
+    if (currentRole === "citizen") {
+      try { sessionStorage.setItem(ACTIVE_CHAT_KEY, id); } catch { /* History still works in memory. */ }
+    }
     renderConversationList();
 
     chatStream.innerHTML = "";
@@ -653,12 +667,21 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       scrollToBottom();
     }
+    if (currentRole === "citizen" && !conv.serverConversationId && conv.messages.some(message => message.role === "assistant")) {
+      appendAssistantWarning("This saved chat has no resumable conversation context. Your messages are still available; please restate the topic once to continue.");
+    }
+    if (conv.pendingRequest === "ask") {
+      const lastQuestion = [...conv.messages].reverse().find(message => message.role === "user");
+      appendAssistantError("The previous reply was interrupted before it was received. You can retry that question.", lastQuestion ? lastQuestion.text : "");
+    } else if (conv.pendingRequest === "report") {
+      appendAssistantWarning("The report receipt was interrupted. The report may already have been received; check with staff before submitting it again.");
+    }
   }
 
   function startNewConversation() {
     closeReportWorkflow();
     const newConv = {
-      id: "conv_" + Date.now(),
+      id: "conv_" + crypto.randomUUID(),
       serverConversationId: null,
       title: "New Conversation",
       createdAt: new Date().toISOString(),
@@ -675,6 +698,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (questionInput) {
       questionInput.value = "";
       questionInput.style.height = "auto";
+      charCounter.textContent = "";
+      updateSendButton();
       questionInput.focus();
     }
   }
@@ -701,15 +726,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (newChatBtn) newChatBtn.addEventListener("click", () => { startNewConversation(); closeSidebar(); });
   if (clearHistoryBtn) clearHistoryBtn.addEventListener("click", clearAllConversations);
-
-  loadConversationsFromStorage();
-  if (conversations.length > 0) {
-    activeConversationId = conversations[0].id;
-    renderConversationList();
-    selectConversation(activeConversationId);
-  } else {
-    startNewConversation();
-  }
 
   function recordMessageInActiveConversation(role, payload) {
     const conv = conversations.find((c) => c.id === activeConversationId);
@@ -780,10 +796,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const len = questionInput.value.length;
     charCounter.textContent = len > 0 ? `${len} chars` : "";
+    updateSendButton();
   });
 
   questionInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       if (!isRequestPending && (questionInput.value.trim() || attachedPhotoFile || attachedGpsLocation)) {
         askForm.requestSubmit();
@@ -1172,6 +1189,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ── 11. Explicit Workflow & Lifecycle Helpers ──
+  function updateSendButton() {
+    sendBtn.disabled = isRequestPending || !questionInput.value.trim();
+  }
+
   function startRequest() {
     isRequestPending = true;
     if (sendBtn) sendBtn.disabled = true;
@@ -1190,7 +1211,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function finishRequest() {
     isRequestPending = false;
     activeAbortController = null;
-    if (sendBtn) sendBtn.disabled = false;
+    updateSendButton();
     reportSubmitBtn.disabled = false;
     cancelReportBtn.disabled = false;
     if (questionInput) {
@@ -1247,7 +1268,10 @@ document.addEventListener("DOMContentLoaded", () => {
     activeAbortController = new AbortController();
     const currentRequestId = ++activeRequestId;
     const submittedConversationId = activeConversationId;
+    const submittedConversation = conversations.find(conv => conv.id === submittedConversationId);
+    if (submittedConversation) submittedConversation.pendingRequest = shouldRouteToReports ? "report" : "ask";
     const signal = activeAbortController.signal;
+    const requestController = activeAbortController;
 
     startRequest();
 
@@ -1282,9 +1306,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
     const timeoutId = setTimeout(() => {
-      if (activeAbortController) {
-        activeAbortController.abort();
-      }
+      requestController.abort();
     }, requestTimeoutMs);
 
     try {
@@ -1315,6 +1337,8 @@ document.addEventListener("DOMContentLoaded", () => {
           appendAssistantError(errData.detail || "Report submission failed.", query);
         } else {
           const reportData = await response.json();
+          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+          if (submittedConversation) submittedConversation.pendingRequest = null;
           appendCitizenReportCardDOM(reportData);
           recordMessageInActiveConversation("report", { report: reportData });
         }
@@ -1355,6 +1379,10 @@ document.addEventListener("DOMContentLoaded", () => {
           if (activeConversation && typeof data.conversation_id === "string") {
             activeConversation.serverConversationId = data.conversation_id;
           }
+          if (submittedConversation) submittedConversation.pendingRequest = null;
+          if (data.conversation_reset === true) {
+            appendAssistantWarning("Earlier conversation context has expired. Your messages are still saved, but please restate the topic for follow-up questions.");
+          }
           appendAssistantMessageDOM(data);
           recordMessageInActiveConversation("assistant", { data: data });
         }
@@ -1372,7 +1400,10 @@ document.addEventListener("DOMContentLoaded", () => {
         appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
       }
     } finally {
+      clearTimeout(timeoutId);
       if (currentRequestId === activeRequestId) {
+        if (submittedConversation) submittedConversation.pendingRequest = null;
+        saveConversationsToStorage();
         finishRequest();
         closeReportWorkflow();
       }
@@ -1572,7 +1603,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ── 15. Clear Chat Stream ──
-  function clearChat() {
+  function cancelActiveRequest() {
     if (activeAbortController) {
       activeAbortController.abort();
       activeAbortController = null;
@@ -1582,15 +1613,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isRequestPending) {
       finishRequest();
     }
+  }
 
-    clearAttachedPhoto();
-    clearAttachedGps();
-
-    chatStream.innerHTML = "";
-    if (welcomeBanner) {
-      welcomeBanner.style.display = "block";
-      chatStream.appendChild(welcomeBanner);
-    }
+  function clearChat() {
+    startNewConversation();
     announceToScreenReader("Chat conversation cleared.");
   }
 
@@ -1703,9 +1729,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     return clean.trim();
   }
-
-  // Provenance label emitted by the backend for answers quoting the synthetic demo DB.
-  const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
 
   // Provenance: ward/surveillance numbers come from the synthetic demo DB.
   // The backend declares this in metadata.data_provenance — the route is NOT
@@ -1827,4 +1850,18 @@ document.addEventListener("DOMContentLoaded", () => {
     scrollToBottom();
     announceToScreenReader(`Error processing query: ${errorMsg}`);
   }
+
+  // Restore history only after constants and all event handlers are initialized.
+  loadConversationsFromStorage();
+  if (conversations.length > 0) {
+    let selectedId = null;
+    if (currentRole === "citizen") {
+      try { selectedId = sessionStorage.getItem(ACTIVE_CHAT_KEY); } catch { /* Use the latest saved chat. */ }
+    }
+    selectConversation(conversations.some(conv => conv.id === selectedId) ? selectedId : conversations[0].id);
+  } else {
+    startNewConversation();
+  }
+  questionInput.disabled = false;
+  updateSendButton();
 });

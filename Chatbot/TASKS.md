@@ -13,6 +13,23 @@
 
 ---
 
+## Local conversation repair — 27 October 2026
+
+Implemented narrow recovery for the failed `Hello` → `Mosquitoes` → `Which model are you?`
+→ `what documents are you referring?` exchange. Bare mosquito topics ask for clarification;
+model/source questions use deterministic system metadata. The source explanation describes
+the collection, not evidence for a previous answer. No model setting or deployment changed.
+
+Fresh validation: 238 tests passed across `test_conversation_recovery.py`,
+`test_pipeline_routes.py`, `test_capability_routing.py`, `test_conversation_context.py`,
+`test_mutation_safety.py`, `test_response_schema_formatter.py` and `test_domain_boundary.py`.
+The `/ask` exchange used an in-process FastAPI client with model/retrieval components mocked;
+it does not establish live Llama answer quality, browser rendering or public deployment.
+The local runner reused existing pytest dependencies and bound the repository's `tests`
+namespace explicitly to avoid an unrelated installed package with the same name.
+Remaining: evaluate substantive document-grounded answers and broader follow-up handling
+with the user's selected model; public deployment acceptance remains separate.
+
 # P0 — Deploy Complete ARSHA Application
 
 **Priority: P0 — HIGHEST. Status: IN PROGRESS (preparation); live deployment BLOCKED on user cloud account.**
@@ -959,3 +976,12 @@ Commands (from `Chatbot/`):
 - Limitations: closed cue vocabulary (a candidate-record question with no cue word, e.g. "Tell me about the candidates", still falls to GENERAL); election-style questions using a cue word (e.g. "how many candidates are in the election") are now refused. Observed, not changed: "How many reports were verified last month?" routes to STRUCTURED_SQL over synthetic hotspots.db (citizen-report workflow records have no chat capability either); it was left as-is because the existing READ test pins it.
 
 **Final status:** F07, F09, F10, F11, F12 **closed**. Each regression test passes, the full suite is green, Playwright is 10/10, and no regression is attributable to them. F11 has no live-Ollama verification (Ollama not running locally). Deferred: **F13** (needs an authoritative geocoded hotspot dataset) and **F15** (report duplicate-submission protection needs a `reports.db` schema migration plus a client idempotency key).
+# Chat interaction repair — 27 October 2026
+
+- Fixed saved-answer startup ordering that disabled Send/Enter and allowed native iframe navigation into the parent dashboard. History restoration now follows handler initialization; the form has an early navigation guard.
+- New Chat/history selection cancels pending work; stale request timers cannot cancel replacement requests. Clear starts fresh server context while retaining prior history. IME Enter is preserved, and mobile Clear/report controls are visible.
+- Parent availability/navigation checks reject React fallback HTML. Cache versions updated. Fresh validation and remaining Python environment limits are recorded in [service repair validation](../Documentation/CHATBOT_SERVICE.md#chat-interaction-repair--27-october-2026); the parent browser suite includes the real static chat client with mocked APIs.
+
+## Refresh follow-up — 27 October 2026
+
+The initial repair did not persist server context or the selected older chat. The follow-up now resumes citizen context across refresh, disables empty Send, identifies interrupted replies, discloses legacy/expired context, and keeps history selection usable in short viewports. Staff context remains memory-only. `Hello Arsha` is a deterministic greeting; query-bearing Chatbot URLs remain on the Chatbot proxy. Live follow-up after refresh returned the same ID with `context_used:true`. Fresh validation: 52 parent browser tests, 10 standalone Chatbot browser tests and 97 focused Python checks passed; see [commands and limits](../Documentation/CHATBOT_SERVICE.md#refresh-and-context-follow-up--27-october-2026).

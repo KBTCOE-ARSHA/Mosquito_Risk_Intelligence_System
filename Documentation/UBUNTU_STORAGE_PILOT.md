@@ -1,6 +1,8 @@
 # Ubuntu persistent storage pilot
 
-This is a private backend foundation, separate from WebODM. The new `/lunchbox` dashboard page reads KBTCOE's registered survey and device observations from it. Overview and Sites & Map retain their demo surveillance records. Device-scoped LunchBox ingestion is implemented and tested with simulations; no physical LunchBox, operational field workflow, chatbot, per-user accounts or public production upload service is deployed. See [the LunchBox contract and setup](LUNCHBOX_INTEGRATION.md).
+This is a private backend foundation, separate from WebODM. The `/lunchbox` dashboard page reads KBTCOE's registered survey and device observations from it. Overview retains demo statistics; Sites & Map defaults to an aerial findings catalog with explicit demo mode. Device-scoped LunchBox ingestion is implemented and tested with simulations; no physical LunchBox, operational aerial field workflow, chatbot, per-user accounts or public production upload service is deployed in this pilot. See [the LunchBox contract and setup](LUNCHBOX_INTEGRATION.md).
+
+Scope clarification, 26 October 2026: the incoming [ARSHA deployment stack](../deploy/DEPLOYMENT.md) is separate and runs Chatbot/Ollama/Caddy with its own SQLite/vector/evidence storage. React now embeds/links its UI, but that does not deploy it on this Ubuntu pilot or share staff identity. Vite dev/preview sends `/api/*` to `STORAGE_API_TARGET` (default loopback `8091`), while Chatbot routes now go through the optional main-backend adapter using backend `CHATBOT_BASE_URL` (default `8000`). The existing deployment has not received that adapter; see [service setup and failure containment](CHATBOT_SERVICE.md). The ARSHA Caddy `/api/*` handler currently goes to Chatbot and has no private pilot connection. No deployment, aerial migration/import or change to WebODM is performed by this routing integration.
 
 ## Server layout
 
@@ -24,13 +26,15 @@ After the KBTCOE/LunchBox addition, all 398 survey assets were matched by SHA-25
 
 ## Access from Windows
 
+**27 October deployed session update:** the LunchBox page exchanges the operator token for an eight-hour read-only browser session. The matching API update, including `backend/operator_session.py`, is deployed; no migration was needed. Sessions are process-local and end when the single API worker restarts. See [browser-session contract and transport requirements](LUNCHBOX_INTEGRATION.md#browser-session-contract). The following token retrieval remains applicable for initial sign-in and bearer-authenticated API tools.
+
 Keep an SSH tunnel open in PowerShell:
 
 ```powershell
 ssh -N -L 8091:127.0.0.1:8091 kbt-server
 ```
 
-Open [API documentation](http://127.0.0.1:8091/docs) or [health status](http://127.0.0.1:8091/health). If local port 8091 is occupied, use `-L 18091:127.0.0.1:8091` and open port 18091 locally.
+Open [API documentation](http://127.0.0.1:8091/docs) or [health status](http://127.0.0.1:8091/health). If local port 8091 is occupied, use `-L 18091:127.0.0.1:8091`, open port 18091 locally and set `STORAGE_API_TARGET=http://127.0.0.1:18091` in `frontend/.env.local` before restarting Vite.
 
 To view the pilot operator token privately on your own terminal:
 
@@ -41,6 +45,25 @@ ssh kbt-server "sed -n 's/^OPERATOR_TOKEN=//p' ~/mosquito-surveillance/deploy/ub
 Use **Authorize** in the API docs or connect through `/lunchbox` in the local frontend and enter that token. Do not send it in chat, commit it, or add it to a Vite environment variable: Vite variables are included in browser assets. This is a shared operator credential suitable only for a private pilot. Operator actions are attributed to `pilot-operator`; device ingestion records the device ID. Device-specific credentials and isolation now exist; individual officer accounts and permissions remain required before operational use.
 
 ## API scope
+
+### Browser-session deployment — 27 October 2026
+
+Authorized deployment updated only `app.py` authorization/session wiring, the new `operator_session.py` and the Docker copy instruction in the private pilot. The server's existing source was used as the patch base, excluding unrelated local aerial/Chatbot imports and dependency changes. The deployed image adds the two Python files on top of the exact previous API image; no dependency installation or Python/base-image upgrade is in the final image. Only `docker compose up -d --no-deps --no-build --wait --wait-timeout 60 api` was used for cutover. No database migration, compose/environment change, device provisioning, observation/evidence creation or WebODM operation was performed.
+
+Release artifacts are under `/home/kbtcoe/mosquito-surveillance/releases/lunchbox-session-20261027-01/`: `backend-before/`, `backend-staged/`, the deployment `Dockerfile.session`, candidate validation/cutover scripts, before/after image IDs and the pre-cutover container inventory. These preserve source/image rollback material, not a new database or evidence backup.
+
+| Artifact | Recorded value |
+| --- | --- |
+| Previous image / rollback tag | `sha256:3a0c22bcbd53987ff52b2c9c3b999c8ee4ae4947293f385ed4b09687b00d60a7` / `mosquito-storage-pilot-api:rollback-lunchbox-session-20261027-01` |
+| Deployed image / release tag | `sha256:1d70d3be43cc11205b4258f47714ace6e1e914edbeef70b787e46d0b32a25d1e` / `mosquito-storage-pilot-api:lunchbox-session-20261027-01` |
+| Deployed `app.py` SHA-256 | `3c2a3b9c19286dbda83b65f9d0047ebf97e5a171d8a0e62757a7c9abedbc2f92` |
+| Deployed `operator_session.py` SHA-256 | `9cc41b63b966139927ca1b71bcb34593859ea98fc48278f9f80809b9194914fd` |
+
+Fresh checks: isolated candidate imports/routes, form protection, cookie flags, read-only authorization and revocation passed before cutover; the running API is healthy and its source matches the staged files. Live browser checks through the user's `localhost:5175` frontend passed sign-in, real inventory reads, navigation/reload restore, storage exclusion, cookie flags, denial of generic site access, desktop/mobile layout, sign-out and rejection of a revoked-cookie replay. The database and all five pre-existing WebODM container IDs remained unchanged. The verification session was signed out at the end. No fresh persistence/restore or source-imagery checks were run.
+
+For rollback, restore `app.py` and `Dockerfile` from `backend-before/`, retag the preserved rollback image as `mosquito-storage-pilot-api:latest`, and recreate only `api` with `--no-deps --no-build`. The additional session module can remain unused. The release's cutover script includes this image/source rollback automatically if startup/health fails.
+
+### Storage endpoints
 
 - `POST /surveys`: name, source (`Drone`, `Field`, `LunchBox`, `Test`), optional timezone-qualified capture time and `is_test`.
 - `GET /surveys`: newest surveys, hiding tests by default.

@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image, UnidentifiedImageError
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from operator_session import COOKIE, OperatorSessions
 
 ROOT = Path(os.environ['EVIDENCE_ROOT']).resolve()
 TOKEN = os.environ['OPERATOR_TOKEN']
@@ -24,10 +25,22 @@ MAX_BYTES = 25 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 50_000_000
 app = FastAPI(title='KBTCOE surveillance pilot', version='0.2.0')
 bearer = HTTPBearer(auto_error=False)
+operator_sessions = OperatorSessions(TOKEN)
+app.include_router(operator_sessions.router())
 
 
-def authorize(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-    if credentials is None or not secrets.compare_digest(credentials.credentials, TOKEN):
+@app.middleware('http')
+async def private_session_responses(request: Request, call_next):
+    response = await call_next(request)
+    if COOKIE in request.cookies or request.url.path.endswith('/operator-session'):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def authorize(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+    if credentials is None and operator_sessions.allows_read(request):
+        return
+    if credentials is None or not secrets.compare_digest(credentials.credentials.encode(), TOKEN.encode()):
         raise HTTPException(401, 'Valid operator token required', headers={'WWW-Authenticate': 'Bearer'})
 
 
@@ -204,3 +217,6 @@ app.include_router(create_router(connect, authorize, ROOT))
 
 from aerial_workflow import create_router as create_aerial_router
 app.include_router(create_aerial_router(connect))
+
+from chatbot_gateway import create_router as create_chatbot_router
+app.include_router(create_chatbot_router())
