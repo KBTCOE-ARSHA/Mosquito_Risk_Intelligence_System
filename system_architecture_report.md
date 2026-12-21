@@ -182,7 +182,7 @@ aerial_attachments(id, site_id, storage_key, sha256, media_type, size_bytes, act
 ```
 Potential → UnderReview → NeedsVerification → VerificationAssigned → EvidenceRecorded → Verified
                        ↘ LowPriority                              ↘ Inconclusive ←→
-                       ↘ Rejected                                
+                       ↘ Rejected
 Verified → InterventionPlanned → InterventionInProgress → InterventionCompleted → FollowUpDue → Reassessed
 Reassessed → Monitoring / NeedsFurtherAction
 ```
@@ -415,7 +415,7 @@ POST /ask (Chatbot)
     → normalize_query() → detect language, clean
     → system_intent.py → capability/system check first
     → route_query() → STRUCTURED or UNSTRUCTURED
-    
+
     STRUCTURED: db.py → hotspots.db (synthetic ward data, NOT real NMC data)
     UNSTRUCTURED: hybrid_retriever.py
         → Chroma (dense) + BM25 (sparse)
@@ -423,7 +423,7 @@ POST /ask (Chatbot)
         → parent_child_retriever.py (500→1500 char expansion)
         → prompt_builder.py (grounding guardrails)
         → llm.py → Ollama (llama3.2:3b)
-    
+
     → UnifiedResponse (data_provenance field stamps source)
     → response_formatter.py → JSON to iframe
 

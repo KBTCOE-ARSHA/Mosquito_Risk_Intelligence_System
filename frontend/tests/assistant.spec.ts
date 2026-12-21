@@ -126,7 +126,7 @@ test('health and reply timeouts leave navigation and retries usable', async ({ p
   await expect(page.getByRole('alert')).toContainText('reply took too long');
   await expect(page.getByRole('button', { name: 'Retry question' })).toBeEnabled();
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:5187/');
+  await expect(page).toHaveURL('/');
 });
 
 test('staff review retains its authenticated standalone console and rejects React fallback', async ({ page }) => {

@@ -93,7 +93,7 @@ npm test
 npm run test:routing
 ```
 
-Normal browser tests use ports 5187/5188, blank/invalid map keys and mocked services. The two servers have separate dependency caches. `test:routing` requires built `dist/` and forwards real HTTP through Vite dev/preview to an isolated main-backend stub, checking routing, methods, bodies and authorization headers. Backend adapter checks are documented in [service integration](Documentation/CHATBOT_SERVICE.md). Live Google checks remain separate: `npm test -- --config playwright.live.config.ts`.
+Normal browser tests use ports 5187/5188 (15187/15188 on Windows, override the first port with `PW_TEST_PORT`), blank/invalid map keys and mocked services. The two servers have separate dependency caches. `test:routing` requires built `dist/` and forwards real HTTP through Vite dev/preview to an isolated main-backend stub, checking routing, methods, bodies and authorization headers. Backend adapter checks are documented in [service integration](Documentation/CHATBOT_SERVICE.md). Live Google checks remain separate: `npm test -- --config playwright.live.config.ts`.
 
 On 26 October 2026, after adding failure containment: typecheck, lint and build passed; all **38** normal Playwright regressions passed; routing checks passed for **dev and preview**; **6** isolated Python adapter tests passed, including real HTTP to a stub upstream and main-app routes with a stub database. Desktop/mobile unavailable screens were visually inspected. No live Chatbot/model/Google, database persistence, migration or deployment validation was run for this change.
 

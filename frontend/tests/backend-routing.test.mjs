@@ -35,13 +35,14 @@ test('dev and preview support backend-adapter and local split routing', async t 
       const chatPath = path => local ? path : `/chatbot${path}`;
       for (const mode of ['dev', 'preview']) {
         await t.test(`${mode}: ${local ? 'local' : 'backend'}`, async () => {
-          const options = { host: '127.0.0.1', port: 0, strictPort: false };
+          // Vite dev treats port zero as 5173, which Windows may reserve.
+          const options = { host: '127.0.0.1', strictPort: false };
           const vite = mode === 'dev'
             ? await createServer({ server: options })
-            : await preview({ preview: options });
-          if (mode === 'dev') await vite.listen();
-          const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
+            : await preview({ preview: { ...options, port: 0 } });
           try {
+            if (mode === 'dev') await vite.listen();
+            const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
             const routes = [
               ['/api/health', 'storage', '/health'],
               ['/api/operator-session', 'storage', '/operator-session'],

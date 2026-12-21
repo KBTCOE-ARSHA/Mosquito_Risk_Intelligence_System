@@ -14,7 +14,7 @@ test('missing configuration is honest, records and routes work', async ({ page }
   await page.getByRole('button', { name: 'Close site list', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Demo sites' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Overview' }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:5187/');
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 test('site and location search plus no-results state', async ({ page }) => {

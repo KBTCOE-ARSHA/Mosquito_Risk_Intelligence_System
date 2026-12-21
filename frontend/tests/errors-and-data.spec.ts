@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { invalidKeyPort } from './ports';
 import { pendingSurveys } from '../src/geospatial/data';
 
-test.use({ baseURL: 'http://127.0.0.1:5188' });
+test.use({ baseURL: `http://127.0.0.1:${invalidKeyPort}` });
 const wards = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { id: 'synthetic-test', name: 'Synthetic test ward' }, geometry: { type: 'Polygon', coordinates: [[[73.78, 19.99], [73.80, 19.99], [73.80, 20.01], [73.78, 19.99]]] } }] };
 
 test('shows actual loader failure and accepts supplied metadata without a fake map', async ({ page }) => {

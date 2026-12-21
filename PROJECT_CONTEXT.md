@@ -229,7 +229,7 @@ Run frontend checks from `frontend/`; deployment and drone commands retain their
 | TypeScript | `npm run typecheck` |
 | Lint | `npm run lint` |
 | Production bundle | `npm run build` |
-| Normal regressions | `npm test`; ports 5187/5188; no real backend, live map or real observation writes |
+| Normal regressions | `npm test`; ports 5187/5188 (15187/15188 on Windows, override the first port with `PW_TEST_PORT`); no real backend, live map or real observation writes |
 | Service routing | `npm run test:routing` after build; real HTTP through dev/preview to an isolated main-backend stub; Python tests cover the Chatbot adapter |
 | Live Google display | `npm test -- --config playwright.live.config.ts`; port 5189 and real map key/network |
 | Live LunchBox UI | From the repository root: `node tools/check-lunchbox-live.mjs`; SSH/backend access and ports 8091/5190 |

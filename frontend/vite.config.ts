@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
     cacheDir: `node_modules/.vite/${mode}`,
     plugins: [react()],
     server: {
-      port: 5173,
+      port: process.platform === 'win32' ? 15173 : 5173,
       proxy,
     },
     preview: { proxy },
