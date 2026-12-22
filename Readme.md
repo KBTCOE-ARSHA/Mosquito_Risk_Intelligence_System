@@ -29,6 +29,8 @@ npm ci
 npm run dev
 ```
 
+Vite defaults to port 15173 on Windows and 5173 elsewhere. Use `npm run dev -- --port 15174` to override it.
+
 If local map configuration is absent, create `.env.local` from `.env.example` inside `frontend/` and configure the browser key privately. A missing key produces an explicit configuration state. See [Google Maps setup](Documentation/GOOGLE_MAPS_SETUP.md).
 
 | Route | Behavior |

@@ -36,6 +36,7 @@ from src.provenance import (
     structured_result_provenance,
 )
 from src.response_schema import ResponseMetadata, SourceEntry, UnifiedResponse
+from src.llm import _env_float
 from src.request_timing import span as timing_span
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ def _form_retry_has_budget(started_at: float, first_result: dict) -> bool:
     """One wording retry is useful only while it can still fit the chat budget."""
     if not first_result.get("success"):
         return False
-    budget = float(os.getenv("OLLAMA_RETRY_BUDGET_SECONDS", "20"))
+    budget = _env_float("OLLAMA_RETRY_BUDGET_SECONDS", 20.0)
     return budget > 0 and (time.time() - started_at) < budget
 
 

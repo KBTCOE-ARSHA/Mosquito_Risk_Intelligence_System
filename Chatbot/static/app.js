@@ -114,7 +114,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const ROLE_STORAGE_KEY = "mosquito_rag_role";
   const STAFF_TOKEN_KEY = "staff_bearer_token";
   const ACTIVE_CHAT_KEY = "mosquito_rag_active_chat_v1";
-  // Provenance label emitted by the backend for synthetic demo DB answers.
+  // Provenance label emitted by the backend for answers quoting the synthetic demo DB.
   const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
 
   let conversations = [];
@@ -346,6 +346,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (item.href) {
         const a = document.createElement("a");
         a.href = item.href;
+        a.target = "_top";
         a.className = "role-nav-link";
         a.textContent = item.label;
         li.appendChild(a);
@@ -766,6 +767,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // restoring any public chat state; the completion path then becomes inert.
     activeRequestId++;
     if (isRequestPending) {
+      activeAbortController?.abort();
       finishRequest();
     }
     conversations = [];
@@ -1138,7 +1140,10 @@ document.addEventListener("DOMContentLoaded", () => {
           gpsBtn.setAttribute("aria-pressed", "true");
           if (gpsBadge) gpsBadge.classList.remove("hidden");
           if (gpsPreviewCard) {
-            gpsPreviewText.textContent = `GPS: ${attachedGpsLocation.latitude.toFixed(4)}°, ${attachedGpsLocation.longitude.toFixed(4)}° (±${Math.round(attachedGpsLocation.accuracy)}m)`;
+            const accuracyLabel = Number.isFinite(attachedGpsLocation.accuracy)
+              ? ` (±${Math.round(attachedGpsLocation.accuracy)}m)`
+              : "";
+            gpsPreviewText.textContent = `GPS: ${attachedGpsLocation.latitude.toFixed(4)}°, ${attachedGpsLocation.longitude.toFixed(4)}°${accuracyLabel}`;
             gpsPreviewCard.classList.remove("hidden");
           }
         },
@@ -1232,6 +1237,16 @@ document.addEventListener("DOMContentLoaded", () => {
   askForm.addEventListener("submit", (e) => submitMessage(e, false));
   reportSubmitBtn.addEventListener("click", (e) => submitMessage(e, true));
 
+  async function readResponseBody(response, signal) {
+    try {
+      return await response.json();
+    } catch (err) {
+      // Keep the HTTP error fallback for non-JSON bodies, but propagate timeouts.
+      if (response.ok || signal.aborted) throw err;
+      return {};
+    }
+  }
+
   async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
@@ -1265,51 +1280,49 @@ document.addEventListener("DOMContentLoaded", () => {
     if (activeAbortController) {
       activeAbortController.abort();
     }
-    activeAbortController = new AbortController();
+    const controller = new AbortController();
+    activeAbortController = controller;
     const currentRequestId = ++activeRequestId;
     const submittedConversationId = activeConversationId;
     const submittedConversation = conversations.find(conv => conv.id === submittedConversationId);
     if (submittedConversation) submittedConversation.pendingRequest = shouldRouteToReports ? "report" : "ask";
-    const signal = activeAbortController.signal;
-    const requestController = activeAbortController;
-
-    startRequest();
-
-    if (welcomeBanner) {
-      welcomeBanner.style.display = "none";
-    }
-
-    const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
-    const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
-    const gpsInfo = hasGps && attachedGpsLocation ? { ...attachedGpsLocation } : null;
-
-    const userMsgText = query || (!hasPhoto && !hasGps ? "" : !hasPhoto ? "Reported hotspot location." : "");
-    const userMediaPayload = {
-      photoDataUrl,
-      photoName,
-      hasGps,
-      gpsCoords: gpsInfo,
-    };
-
-    appendUserMessageDOM(userMsgText, userMediaPayload);
-    recordMessageInActiveConversation("user", { text: userMsgText, media: userMediaPayload });
-
-    questionInput.value = "";
-    questionInput.style.height = "auto";
-    charCounter.textContent = "";
-
-    let loadingFlow = "ask";
-    if (shouldRouteToReports) {
-      loadingFlow = hasPhoto ? "vision" : "report";
-    }
-    const loadingId = appendLoadingIndicator(loadingFlow);
-
+    const signal = controller.signal;
     const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
-    const timeoutId = setTimeout(() => {
-      requestController.abort();
-    }, requestTimeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), requestTimeoutMs);
+    let loadingId;
 
     try {
+      startRequest();
+
+      if (welcomeBanner) {
+        welcomeBanner.style.display = "none";
+      }
+
+      const photoDataUrl = hasPhoto && imagePreviewImg ? imagePreviewImg.src : null;
+      const photoName = hasPhoto && imagePreviewName ? imagePreviewName.textContent : null;
+      const gpsInfo = hasGps && attachedGpsLocation ? { ...attachedGpsLocation } : null;
+
+      const userMsgText = query || (!hasPhoto && !hasGps ? "" : !hasPhoto ? "Reported hotspot location." : "");
+      const userMediaPayload = {
+        photoDataUrl,
+        photoName,
+        hasGps,
+        gpsCoords: gpsInfo,
+      };
+
+      appendUserMessageDOM(userMsgText, userMediaPayload);
+      recordMessageInActiveConversation("user", { text: userMsgText, media: userMediaPayload });
+
+      questionInput.value = "";
+      questionInput.style.height = "auto";
+      charCounter.textContent = "";
+
+      let loadingFlow = "ask";
+      if (shouldRouteToReports) {
+        loadingFlow = hasPhoto ? "vision" : "report";
+      }
+      loadingId = appendLoadingIndicator(loadingFlow);
+
       if (shouldRouteToReports) {
         const formData = new FormData();
         if (query) formData.append("user_query", query);
@@ -1318,7 +1331,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (hasGps) {
           formData.append("latitude", attachedGpsLocation.latitude);
           formData.append("longitude", attachedGpsLocation.longitude);
-          formData.append("location_accuracy", attachedGpsLocation.accuracy);
+          if (Number.isFinite(attachedGpsLocation.accuracy)) {
+            formData.append("location_accuracy", attachedGpsLocation.accuracy);
+          }
         }
         const response = await fetch("/reports", {
           method: "POST",
@@ -1326,18 +1341,13 @@ document.addEventListener("DOMContentLoaded", () => {
           signal: signal,
         });
 
-        clearTimeout(timeoutId);
-
-        if (currentRequestId !== activeRequestId) return;
-
-        removeLoadingIndicator(loadingId);
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        const reportData = await readResponseBody(response, signal);
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
         if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          appendAssistantError(errData.detail || "Report submission failed.", query);
+          appendAssistantError(reportData.detail || "Report submission failed.", query);
         } else {
-          const reportData = await response.json();
-          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
           if (submittedConversation) submittedConversation.pendingRequest = null;
           appendCitizenReportCardDOM(reportData);
           recordMessageInActiveConversation("report", { report: reportData });
@@ -1359,23 +1369,17 @@ document.addEventListener("DOMContentLoaded", () => {
           signal: signal,
         });
 
-        clearTimeout(timeoutId);
-
+        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        const data = await readResponseBody(response, signal);
         if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
 
-        removeLoadingIndicator(loadingId);
-
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-          const detailMsg = errorData.detail || `Server error (${response.status})`;
+          const detailMsg = data.detail || data.answer || `Server error (${response.status})`;
           if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
             invalidateChatStaffSession();
           }
           appendAssistantError(detailMsg, query);
         } else {
-          const data = await response.json();
-          if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
           if (activeConversation && typeof data.conversation_id === "string") {
             activeConversation.serverConversationId = data.conversation_id;
           }
@@ -1391,10 +1395,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (hasGps) clearAttachedGps();
       }
     } catch (err) {
-      clearTimeout(timeoutId);
-      if (currentRequestId !== activeRequestId) return;
-      removeLoadingIndicator(loadingId);
-      if (err.name === "AbortError") {
+      if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+      if (signal.aborted && shouldRouteToReports) {
+        appendAssistantWarning("Report confirmation timed out after 35 seconds. Your report may have been saved. Check with staff before submitting it again.");
+      } else if (signal.aborted) {
         appendAssistantError(`Request timed out after ${requestTimeoutMs / 1000} seconds. Local LLM may be busy.`, query);
       } else {
         appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
@@ -1404,6 +1408,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (currentRequestId === activeRequestId) {
         if (submittedConversation) submittedConversation.pendingRequest = null;
         saveConversationsToStorage();
+        if (loadingId) removeLoadingIndicator(loadingId);
         finishRequest();
         closeReportWorkflow();
       }

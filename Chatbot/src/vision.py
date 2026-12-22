@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-_DEFAULT_LOCAL_OLLAMA_URL = "http://localhost:11434"
+from src.llm import _env_int
+
+_DEFAULT_LOCAL_OLLAMA_URL = "http://127.0.0.1:11434"
 
 
 def _resolve_ollama_base_url() -> str:
@@ -40,10 +42,14 @@ def _resolve_ollama_base_url() -> str:
     return raw.strip().rstrip("/")
 
 
+def _resolve_vision_timeout() -> int:
+    return _env_int("VISION_TIMEOUT", 15)
+
+
 OLLAMA_BASE_URL = _resolve_ollama_base_url()
 # Default to a lightweight, highly accurate vision model or configurable via env
-OLLAMA_VISION_MODEL = os.getenv("OLLAMA_VISION_MODEL", "qwen2.5-vl:3b")
-VISION_TIMEOUT = int(os.getenv("VISION_TIMEOUT", "15"))
+OLLAMA_VISION_MODEL = os.getenv("OLLAMA_VISION_MODEL", "qwen2.5-vl:3b").strip() or "qwen2.5-vl:3b"
+VISION_TIMEOUT = _resolve_vision_timeout()
 
 ALLOWED_ASSESSMENTS = {
     "possible_breeding_evidence",
@@ -169,10 +175,10 @@ class VisionAssessmentClient:
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
     ):
-        self.model = model or OLLAMA_VISION_MODEL
-        resolved = (base_url if base_url is not None else OLLAMA_BASE_URL) or ""
+        self.model = model or (os.getenv("OLLAMA_VISION_MODEL", OLLAMA_VISION_MODEL).strip() or OLLAMA_VISION_MODEL)
+        resolved = (base_url if base_url is not None else _resolve_ollama_base_url()) or ""
         self.base_url = resolved.strip().rstrip("/")
-        self.timeout = timeout or VISION_TIMEOUT
+        self.timeout = timeout if timeout is not None else _resolve_vision_timeout()
         self.generate_url = f"{self.base_url}/api/generate" if self.base_url else ""
 
     def assess_image(

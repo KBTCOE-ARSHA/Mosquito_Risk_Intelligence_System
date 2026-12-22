@@ -27,12 +27,12 @@ This explicit subset covers capability contracts and deterministic query normali
 
 No repository secrets are required. The frontend suite supplies blank/invalid map keys and mocks service responses. Live Google/LunchBox checks, database integration, drone processing, training and deployment are outside this workflow's coverage.
 
-All actions are pinned to full commit SHAs. On 26 October 2026, authenticated GitHub REST `git/ref/tags` lookups confirmed that the official tags resolve directly to these commits:
+All actions are pinned to full commit SHAs. On 21 December 2026, authenticated GitHub REST `git/ref/tags` lookups confirmed that the official tags resolve directly to these commits:
 
 | Action | Verified tag | Pinned commit |
 | --- | --- | --- |
 | [actions/checkout](https://github.com/actions/checkout) | `v7` | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
-| [actions/setup-node](https://github.com/actions/setup-node) | `v7` | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
+| [actions/setup-node](https://github.com/actions/setup-node) | `v7` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
 | [actions/upload-artifact](https://github.com/actions/upload-artifact) | `v7` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
 | [actions/setup-python](https://github.com/actions/setup-python) | `v6` | `ece7cb06caefa5fff74198d8649806c4678c61a1` |
 
@@ -42,17 +42,20 @@ The workflow grants read access to repository contents, disables persisted check
 
 After committing and pushing the workflow and its referenced source/tests, inspect **Actions → CI** in GitHub. Manual **Run workflow** becomes available once the workflow is on the default branch. If repository policy disables Actions or these official actions, a repository administrator must enable them.
 
-**Merge enforcement is blocked by the current GitHub plan.** On 26 October 2026, the API confirmed admin access and default branch `main`, but both ruleset and branch-protection reads returned HTTP 403: “Upgrade to GitHub Pro or make this repository public to enable this feature.” No remote protection settings were changed. GitHub documents [plan availability for protected branches](https://docs.github.com/en/rest/branches/branch-protection); for this organization-owned private repository, use a plan supporting private-repository protection, such as GitHub Team. The repository's visibility has not been changed.
+**Merge enforcement enabled — 22 December 2026 (Asia/Calcutta).** After the owner made the repository public, GitHub confirmed public visibility and administrator access. The earlier 26 October plan-related HTTP 403 is historical. There were no existing rulesets or classic branch protection to preserve.
 
-[main-ruleset.json](../.github/main-ruleset.json) is a prepared API payload, not an applied rule. It requires PRs into `main`, all three check names above, and testing against the latest `main`, with no bypass actors. It adds no mandatory approval count. After the plan supports enforcement and the workflow has produced its checks on a PR, inspect existing rulesets first, then create this rule if an equivalent rule does not already exist:
+The [active main ruleset](https://github.com/KBTCOE-ARSHA/Mosquito_Risk_Intelligence_System/rules/30234679), ID `30234679`, was created from [main-ruleset.json](../.github/main-ruleset.json). A subsequent read of the effective rules for `main` confirmed required PRs, `Frontend checks`, `Backend adapter checks`, `Chatbot unit checks`, and testing against the latest `main`. There are no bypass actors and no mandatory review approval count. Administrators are also subject to the ruleset.
+
+At activation, GitHub listed no workflow runs and returned HTTP 404 for `.github/workflows/ci.yml` on the default branch. The workflow must therefore be pushed on a feature branch and introduced through a PR into `main`; that PR must produce all three checks before merging. This record verifies active configuration, not a successful hosted run or an attempted blocked merge.
+
+To inspect the applied configuration from the repository root:
 
 ```sh
-gh api repos/KBTCOE-ARSHA/Mosquito_Risk_Intelligence_System/rulesets
-gh api --method POST repos/KBTCOE-ARSHA/Mosquito_Risk_Intelligence_System/rulesets --input .github/main-ruleset.json
+gh api repos/KBTCOE-ARSHA/Mosquito_Risk_Intelligence_System/rulesets/30234679
 gh api repos/KBTCOE-ARSHA/Mosquito_Risk_Intelligence_System/rules/branches/main
 ```
 
-Run these from the repository root with repository administration permission. Preserve existing rules; update an equivalent ruleset by ID instead of creating duplicates. Verify that the final read lists the required checks and PR rule. Until that succeeds, CI results are informational and merging is not gated by this change.
+Preserve existing rules and update this ruleset by ID instead of creating duplicates.
 
 Use the commands above locally to reproduce failures. Local Windows results do not establish that the hosted Ubuntu workflow has passed; the first GitHub run verifies that environment.
 

@@ -13,6 +13,7 @@ Provides:
 Phase 2.4.1: All routes return UnifiedResponse.to_dict() for schema consistency.
 """
 
+import logging
 import os
 import sys
 import json
@@ -65,8 +66,19 @@ from src.multilingual import (
     localized_entity_forms,
 )
 
+logger = logging.getLogger(__name__)
+
+
+def _resolve_log_dir() -> Path:
+    raw = os.getenv("ARSHA_LOG_DIR")
+    if raw and raw.strip():
+        candidate = Path(raw.strip())
+        return candidate if candidate.is_absolute() else (PROJECT_ROOT / candidate)
+    return PROJECT_ROOT / "logs"
+
+
 # ── Logging ──
-LOG_DIR = PROJECT_ROOT / "logs"
+LOG_DIR = _resolve_log_dir()
 LOG_FILE = LOG_DIR / "llm_pipeline.jsonl"
 
 
@@ -78,9 +90,12 @@ def write_log(entry: dict):
     request_id = request_timing.safe_request_id(entry.get("request_id"))
     entry = {key: value for key, value in entry.items() if key in allowed}
     entry["request_id"] = request_id
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    with open(LOG_FILE, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    except OSError as exc:
+        logger.warning("Skipping pipeline log write (%s)", type(exc).__name__)
 
 
 DISEASE_CASE_COLUMNS = {

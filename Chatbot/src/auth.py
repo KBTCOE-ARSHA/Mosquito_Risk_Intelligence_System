@@ -265,11 +265,25 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+_SQLITE_TIMEOUT = 30.0
+
+
+def _connect_staff_db(db_path: Path | str) -> sqlite3.Connection:
+    return sqlite3.connect(db_path, timeout=_SQLITE_TIMEOUT)
+
+
 def init_staff_db(db_path: Optional[Path | str] = None) -> None:
     """Ensure the staff_users table exists in reports.db (idempotent)."""
     target_path = _get_reports_db_path(db_path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(target_path) as conn:
+    if target_path.is_file():
+        with _connect_staff_db(target_path) as conn:
+            has_staff = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'staff_users'"
+            ).fetchone()
+            if has_staff is not None:
+                return
+    with _connect_staff_db(target_path) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS staff_users (
@@ -305,7 +319,7 @@ def is_staff_configured(db_path: Optional[Path | str] = None) -> bool:
     if not target_path.is_file():
         return False
     try:
-        with sqlite3.connect(target_path) as conn:
+        with _connect_staff_db(target_path) as conn:
             row = conn.execute(
                 "SELECT 1 FROM staff_users WHERE is_active = 1 LIMIT 1"
             ).fetchone()
@@ -331,7 +345,7 @@ def create_staff_user(
     scope_json = json.dumps(sorted(list(scope_zones))) if scope_zones is not None else None
     token_h = hash_token(token)
     now = datetime.now(timezone.utc).isoformat()
-    with sqlite3.connect(target_path) as conn:
+    with _connect_staff_db(target_path) as conn:
         conn.execute(
             """
             INSERT OR REPLACE INTO staff_users (
@@ -364,7 +378,7 @@ def _resolve_from_token(token: str, db_path: Optional[Path | str] = None) -> Opt
 
     tok_hash = hash_token(token)
     try:
-        with sqlite3.connect(target_path) as conn:
+        with _connect_staff_db(target_path) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 "SELECT staff_id, name, role, scope_zones FROM staff_users "

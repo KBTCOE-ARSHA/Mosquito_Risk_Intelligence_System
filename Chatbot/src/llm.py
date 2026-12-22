@@ -9,7 +9,7 @@ logging, and error handling.
 Environment Variables:
     OLLAMA_MODEL     — Model name (default: llama3.2:3b)
     OLLAMA_BASE_URL  — Ollama server URL (default local only when unset/blank:
-                       http://localhost:11434). Set this to a reachable remote
+                       http://127.0.0.1:11434). Set this to a reachable remote
                        Ollama endpoint in production (Render does not host Ollama).
     OLLAMA_TIMEOUT   — Request timeout in seconds (default: 50)
     OLLAMA_NUM_CTX   — Context window sent with every request (default: 8192)
@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-_DEFAULT_LOCAL_OLLAMA_URL = "http://localhost:11434"
+_DEFAULT_LOCAL_OLLAMA_URL = "http://127.0.0.1:11434"
 
 
 def _resolve_ollama_base_url() -> str:
@@ -42,9 +42,25 @@ def _resolve_ollama_base_url() -> str:
     return raw.strip().rstrip("/")
 
 
+def _env_int(name: str, default: int) -> int:
+    """Read an integer environment variable, ignoring blank values."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return int(raw.strip())
+
+
+def _env_float(name: str, default: float) -> float:
+    """Read a floating-point environment variable, ignoring blank values."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return float(raw.strip())
+
+
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 OLLAMA_BASE_URL = _resolve_ollama_base_url()
-OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "50"))
+OLLAMA_TIMEOUT = _env_int("OLLAMA_TIMEOUT", 50)
 
 
 @dataclass(frozen=True)
@@ -70,15 +86,15 @@ class TextModelProfile:
             provider=provider,
             model=os.getenv("OLLAMA_MODEL", OLLAMA_MODEL).strip() or OLLAMA_MODEL,
             base_url=_resolve_ollama_base_url(),
-            timeout=float(os.getenv("OLLAMA_TIMEOUT", str(OLLAMA_TIMEOUT))),
+            timeout=_env_float("OLLAMA_TIMEOUT", float(OLLAMA_TIMEOUT)),
             keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "60m").strip() or "60m",
             # Logged answers peak at ~384 tokens; the cap only stops runaway generations.
-            max_output_tokens=int(os.getenv("OLLAMA_MAX_OUTPUT_TOKENS", "512")),
+            max_output_tokens=_env_int("OLLAMA_MAX_OUTPUT_TOKENS", 512),
             # Sent explicitly: Ollama's 4096 default silently drops the start of the
             # prompt (the grounding rules) and RAG prompts already reach ~3,700 tokens.
-            context_tokens=int(os.getenv("OLLAMA_NUM_CTX", "8192")),
-            temperature=float(os.getenv("OLLAMA_TEMPERATURE", "0.1")),
-            ask_deadline_seconds=float(os.getenv("ASK_INFERENCE_BUDGET_SECONDS", "55")),
+            context_tokens=_env_int("OLLAMA_NUM_CTX", 8192),
+            temperature=_env_float("OLLAMA_TEMPERATURE", 0.1),
+            ask_deadline_seconds=_env_float("ASK_INFERENCE_BUDGET_SECONDS", 55.0),
         )
 
 

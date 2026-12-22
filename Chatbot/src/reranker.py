@@ -32,9 +32,14 @@ class CrossEncoderReranker:
         print(f"Loading Cross-Encoder model '{model_name}' on CPU...")
         start_time = time.time()
         try:
-            self.model = CrossEncoder(model_name, max_length=512, device='cpu')
+            self.model = CrossEncoder(
+                model_name,
+                max_length=512,
+                device='cpu',
+                local_files_only=True,
+            )
         except Exception:
-            self.model = CrossEncoder(model_name, max_length=512, device='cpu', local_files_only=True)
+            self.model = CrossEncoder(model_name, max_length=512, device='cpu')
         load_time = (time.time() - start_time) * 1000
         print(f"Cross-Encoder loaded successfully in {load_time:.2f} ms.")
 

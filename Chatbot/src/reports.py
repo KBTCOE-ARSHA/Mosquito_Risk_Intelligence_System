@@ -28,6 +28,15 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPORTS_DB_PATH = PROJECT_ROOT / "data" / "structured" / "reports.db"
 UPLOADS_DIR = PROJECT_ROOT / "data" / "uploads"
+_SQLITE_TIMEOUT = 30.0
+_ADDITIVE_REPORT_COLUMNS = (
+    "updated_at", "verified_at", "verified_by", "ai_assessment_snapshot",
+    "reviewed_at", "reviewed_by", "zone_source", "assigned_at", "assigned_by",
+)
+
+
+def _connect(db_path: Path | str) -> sqlite3.Connection:
+    return sqlite3.connect(db_path, timeout=_SQLITE_TIMEOUT)
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_LOCATION_ACCURACY_METERS = 100_000.0
@@ -171,19 +180,41 @@ def _migrate_status_check_constraint(conn: sqlite3.Connection) -> None:
         raise
 
 
+def _reports_schema_ready(conn: sqlite3.Connection) -> bool:
+    tables = {
+        row[0]: row[1]
+        for row in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+    }
+    citizen_ddl = tables.get("citizen_reports")
+    if not citizen_ddl or "report_events" not in tables or "staff_users" not in tables:
+        return False
+    if not all(f"'{status}'" in citizen_ddl for status in ALLOWED_REPORT_STATUSES):
+        return False
+    existing_columns = {row[1] for row in conn.execute("PRAGMA table_info(citizen_reports)")}
+    if not set(_ADDITIVE_REPORT_COLUMNS).issubset(existing_columns):
+        return False
+    has_null_updated = conn.execute(
+        "SELECT 1 FROM citizen_reports WHERE updated_at IS NULL LIMIT 1"
+    ).fetchone()
+    return has_null_updated is None
+
+
 def init_reports_db() -> None:
     """Create the separate citizen-report store and apply additive migrations."""
     REPORTS_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    if REPORTS_DB_PATH.is_file():
+        with _connect(REPORTS_DB_PATH) as conn:
+            if _reports_schema_ready(conn):
+                return
+
+    with _connect(REPORTS_DB_PATH) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
         cursor = conn.cursor()
         cursor.execute(_citizen_reports_ddl("citizen_reports"))
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
-        for column in (
-            "updated_at", "verified_at", "verified_by", "ai_assessment_snapshot",
-            "reviewed_at", "reviewed_by", "zone_source", "assigned_at", "assigned_by",
-        ):
+        for column in _ADDITIVE_REPORT_COLUMNS:
             if column not in existing_columns:
                 cursor.execute(f"ALTER TABLE citizen_reports ADD COLUMN {column} TEXT")
         _migrate_status_check_constraint(conn)
@@ -427,7 +458,7 @@ def save_report(
     try:
         if image_path is not None:
             image_path.write_bytes(image_bytes)
-        with sqlite3.connect(REPORTS_DB_PATH) as conn:
+        with _connect(REPORTS_DB_PATH) as conn:
             conn.execute(
                 """
                 INSERT INTO citizen_reports (
@@ -506,7 +537,7 @@ def _report_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
 def get_report_scope_data(report_id: str) -> Optional[Dict[str, Any]]:
     """Return minimal report metadata (report_id, detected_zone, status) for authorization checks."""
     init_reports_db()
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute(
             "SELECT report_id, detected_zone, status FROM citizen_reports WHERE report_id = ?",
@@ -549,7 +580,7 @@ def list_reports(
     query += " ORDER BY created_at DESC LIMIT ?"
     params.append(limit)
 
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(query, tuple(params)).fetchall()
     return [_report_row_to_dict(row) for row in rows]
@@ -559,7 +590,7 @@ def list_assignable_jurisdictions() -> List[str]:
     """Return configured staff jurisdiction names without inferring geographic boundaries."""
     init_reports_db()
     zones: set[str] = set()
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         rows = conn.execute(
             "SELECT scope_zones FROM staff_users WHERE is_active = 1 AND scope_zones IS NOT NULL"
         ).fetchall()
@@ -602,7 +633,7 @@ def assign_report_jurisdiction(
         raise ReportValidationError("Jurisdiction zone is not configured for an active staff scope.")
 
     assigned_at = _utc_now()
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         current = conn.execute(
             "SELECT detected_zone, status FROM citizen_reports WHERE report_id = ?", (report_id,)
@@ -665,7 +696,7 @@ def assign_report_jurisdiction(
 def get_report_image_path(report_id: str) -> Optional[Path]:
     """Return a contained, server-generated image path for an authorized request."""
     init_reports_db()
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         row = conn.execute(
             "SELECT image_filename FROM citizen_reports WHERE report_id = ?", (report_id,)
         ).fetchone()
@@ -706,7 +737,7 @@ def _record_event(
 def list_report_events(report_id: str) -> List[Dict[str, Any]]:
     """Return the append-only audit trail for one report, oldest first."""
     init_reports_db()
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT * FROM report_events WHERE report_id = ? ORDER BY event_id ASC",
@@ -764,7 +795,7 @@ def update_report_status(
 
     updated_at = _utc_now()
     verified_at = updated_at if new_status == "verified" else None
-    with sqlite3.connect(REPORTS_DB_PATH) as conn:
+    with _connect(REPORTS_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         current = conn.execute(
             "SELECT status FROM citizen_reports WHERE report_id = ?", (report_id,)
