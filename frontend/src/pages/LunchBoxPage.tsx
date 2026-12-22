@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import '../styles-lunchbox.css';
 
@@ -23,20 +23,68 @@ interface Observation {
 const basis = { frame_count: 'Count in one frame', interval_new: 'New detections during interval', trap_total: 'Total currently in trap' };
 const time = (value: string) => new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' });
 
+class AccessError extends Error {}
+
+async function sessionRequest(method: 'GET' | 'POST' | 'DELETE', signal: AbortSignal, token?: string) {
+  const response = await fetch('/api/operator-session', {
+    method, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    credentials: 'same-origin', cache: 'no-store',
+    headers: { 'X-LunchBox-Session': '1', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (response.status === 401) throw new AccessError('Access denied. Check the operator token and try again.');
+  if (response.status === 404) throw new Error('Browser sessions are not available on this server yet. The storage API needs the session update.');
+  if (!response.ok) throw new Error(`Unable to reach the session service (${response.status}). Check the backend connection and try again.`);
+  const value: unknown = await response.json();
+  if (typeof value !== 'object' || value === null || !('authenticated' in value)
+    || typeof value.authenticated !== 'boolean') throw new Error('The server returned an invalid session response.');
+  if (!value.authenticated) return null;
+  if (!('expires_at' in value) || typeof value.expires_at !== 'string'
+    || !Number.isFinite(Date.parse(value.expires_at))) throw new Error('The server returned an invalid session expiry.');
+  return value.expires_at;
+}
+
+function connectionError(failure: unknown) {
+  if (failure instanceof Error && failure.name === 'TimeoutError') return 'The server took too long to respond. Check the backend connection and try again.';
+  if (failure instanceof TypeError) return 'Unable to reach the server. Check the backend connection and try again.';
+  return failure instanceof Error ? failure.message : 'Unable to connect to the server.';
+}
+
 export function LunchBoxPage() {
   const [entry, setEntry] = useState('');
-  const [credential, setCredential] = useState('');
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(true);
+  const [showToken, setShowToken] = useState(false);
+  const authController = useRef<AbortController | null>(null);
   const [includeTest, setIncludeTest] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [campus, setCampus] = useState<Campus | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [error, setError] = useState('');
+  const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
   const [updated, setUpdated] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!credential) return;
+    const controller = new AbortController();
+    authController.current = controller;
+    void sessionRequest('GET', controller.signal).then(setExpiresAt).catch(failure => {
+      if (!controller.signal.aborted) setAuthError(connectionError(failure));
+    }).finally(() => { if (!controller.signal.aborted) setAuthBusy(false); });
+    return () => { authController.current?.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setTimeout(() => {
+      setExpiresAt(null); setCampus(null); setDevices([]); setObservations([]); setUpdated(null);
+      setError('Your session has expired. Enter the operator token to sign in again.');
+    }, Math.max(0, Date.parse(expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+
+  useEffect(() => {
+    if (!expiresAt || authBusy) return;
     let active = true;
     let controller: AbortController | undefined;
     const load = async () => {
@@ -45,8 +93,9 @@ export function LunchBoxPage() {
       const signal = controller.signal;
       setLoading(true);
       async function get<T>(path: string): Promise<T> {
-        const response = await fetch(`/api${path}`, { signal, cache: 'no-store', headers: { Authorization: `Bearer ${credential}` } });
-        if (!response.ok) throw new Error(response.status === 401 ? 'Access denied. Check the operator token and reconnect.' : `Server request failed (${response.status}). Check the backend connection.`);
+        const response = await fetch(`/api${path}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), cache: 'no-store', credentials: 'same-origin' });
+        if (response.status === 401) throw new AccessError('Your session has expired or ended. Enter the operator token to sign in again.');
+        if (!response.ok) throw new Error(`Server request failed (${response.status}). Check the backend connection.`);
         return response.json() as Promise<T>;
       }
       try {
@@ -63,7 +112,8 @@ export function LunchBoxPage() {
         setUpdated(new Date().toISOString()); setError('');
       } catch (failure) {
         if (!active || signal.aborted) return;
-        setError(failure instanceof Error ? failure.message : 'Unable to connect to the server.');
+        if (failure instanceof AccessError) setExpiresAt(null);
+        setError(connectionError(failure));
         setCampus(null); setDevices([]); setObservations([]); setUpdated(null);
       } finally {
         if (active && !signal.aborted) setLoading(false);
@@ -72,14 +122,36 @@ export function LunchBoxPage() {
     void load();
     const timer = window.setInterval(() => { void load(); }, 30_000);
     return () => { active = false; controller?.abort(); window.clearInterval(timer); };
-  }, [credential, includeTest, refresh]);
+  }, [expiresAt, authBusy, includeTest, refresh]);
 
-  function connect(event: FormEvent) {
-    event.preventDefault(); setError(''); setCredential(entry.trim()); setEntry(''); setRefresh(value => value + 1);
+  async function connect(event: FormEvent) {
+    event.preventDefault();
+    const token = entry.trim();
+    if (!token || authBusy) return;
+    setEntry(''); setShowToken(false); setError(''); setAuthError(''); setAuthBusy(true);
+    const controller = new AbortController();
+    authController.current = controller;
+    try {
+      const expiry = await sessionRequest('POST', controller.signal, token);
+      if (!controller.signal.aborted) {
+        if (!expiry) throw new Error('Sign-in was not accepted by the server. Try again.');
+        setExpiresAt(expiry); setIncludeTest(false);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setAuthError(connectionError(failure));
+    } finally { if (!controller.signal.aborted) setAuthBusy(false); }
   }
-  function disconnect() {
-    setCredential(''); setEntry(''); setCampus(null); setDevices([]); setObservations([]);
-    setError(''); setUpdated(null); setLoading(false); setIncludeTest(false);
+  async function disconnect() {
+    setEntry(''); setCampus(null); setDevices([]); setObservations([]);
+    setError(''); setAuthError(''); setUpdated(null); setLoading(false); setIncludeTest(false); setAuthBusy(true);
+    const controller = new AbortController();
+    authController.current = controller;
+    try {
+      await sessionRequest('DELETE', controller.signal);
+      if (!controller.signal.aborted) setExpiresAt(null);
+    } catch (failure) {
+      if (!controller.signal.aborted) setAuthError(`Sign-out could not be confirmed. ${connectionError(failure)}`);
+    } finally { if (!controller.signal.aborted) setAuthBusy(false); }
   }
 
   return <div className="page-stack lunchbox-page">
@@ -88,19 +160,22 @@ export function LunchBoxPage() {
       <span className="filter-chip">Ground verification not recorded</span>
     </section>
     <section className="panel lunchbox-access" aria-label="Server connection">
-      {!credential ? <form onSubmit={connect}>
+      {!expiresAt ? <form onSubmit={connect} aria-busy={authBusy}>
+        <h2>Sign in to LunchBox</h2>
+        <p>Use the private pilot token provided by your administrator to view stored survey and device records.</p>
         <label htmlFor="operator-token">Operator token</label>
-        <div className="lunchbox-controls"><input id="operator-token" type="password" value={entry} onChange={event => setEntry(event.target.value)} required autoComplete="off" placeholder="Enter your private pilot token" />
-          <button className="primary-button" type="submit" disabled={!entry.trim()}>Connect to server</button></div>
-        <p className="lunchbox-muted">Private pilot access. The token stays in memory for this page and is cleared when you disconnect or leave it.</p>
+        <div className="lunchbox-controls"><input id="operator-token" type={showToken ? 'text' : 'password'} value={entry} onChange={event => setEntry(event.target.value)} required autoComplete="off" spellCheck={false} autoCapitalize="none" disabled={authBusy} aria-describedby="session-help" placeholder="Enter your private pilot token" />
+          <button type="button" onClick={() => setShowToken(value => !value)} aria-pressed={showToken} disabled={authBusy}>{showToken ? 'Hide token' : 'Show token'}</button>
+          <button className="primary-button" type="submit" disabled={authBusy || !entry.trim()}>{authBusy ? 'Checking access…' : 'Connect to server'}</button></div>
+        <p id="session-help" className="lunchbox-muted">Stay signed in across navigation and reloads for up to 8 hours. Your token is exchanged for a protected browser session. Sign out when using a shared computer.</p>
       </form> : <div className="lunchbox-controls">
-        <span>{loading ? 'Fetching server records…' : updated ? `Last fetched ${time(updated)}` : 'Connection not established'}</span>
-        <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={loading}>Refresh</button>
-        <button type="button" onClick={disconnect}>Disconnect</button>
+        <div role="status"><strong>Signed in · Private pilot</strong><p className="lunchbox-muted">{loading ? 'Fetching server records…' : updated ? `Last fetched ${time(updated)}` : 'Records not loaded'}<br />Session expires {time(expiresAt)}</p></div>
+        <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={loading || authBusy}>Refresh</button>
+        <button type="button" onClick={disconnect} disabled={authBusy}>{authBusy ? 'Signing out…' : 'Sign out'}</button>
       </div>}
-      {error && <p role="alert">{error}</p>}
+      {(authError || error) && <p role="alert">{authError || error}</p>}
     </section>
-    {!credential && <section className="panel lunchbox-empty"><h2>Connect to view stored records</h2><p>No device observations have been loaded. Connect to see KBTCOE’s survey and any received LunchBox results.</p></section>}
+    {!expiresAt && !authBusy && <section className="panel lunchbox-empty"><h2>Connect to view stored records</h2><p>No device observations have been loaded. Connect to see KBTCOE’s survey and any received LunchBox results.</p></section>}
     {campus && <>
       <section className="panel lunchbox-section" aria-label="Registered college survey">
         <h2>{campus.name} · First drone survey</h2>

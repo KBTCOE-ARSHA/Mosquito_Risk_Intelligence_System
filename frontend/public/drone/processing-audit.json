@@ -1,7 +1,7 @@
 [
   {
     "id": "area-a",
-    "sourceFile": "Drone_First_Flight/data/photogrammetry/Area_A/orthophoto.tif",
+    "sourceFile": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_A/orthophoto.tif",
     "sourceBytes": 2110727540,
     "dimensions": [
       41225,
@@ -31,7 +31,7 @@
     ],
     "captureDate": "2026-08-19",
     "captureTimeAsReported": "09:04:05",
-    "dateSource": "Drone_First_Flight/data/photogrammetry/Area_A/report.pdf",
+    "dateSource": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_A/report.pdf",
     "tileCount": 663,
     "tileBytes": 66014975,
     "visiblePixelsAtMaxZoom": 20221460,
@@ -44,7 +44,7 @@
   },
   {
     "id": "area-b",
-    "sourceFile": "Drone_First_Flight/data/photogrammetry/Area_B/orthophoto.tif",
+    "sourceFile": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_B/orthophoto.tif",
     "sourceBytes": 338939382,
     "dimensions": [
       9918,
@@ -74,7 +74,7 @@
     ],
     "captureDate": "2026-08-19",
     "captureTimeAsReported": "11:03:38",
-    "dateSource": "Drone_First_Flight/data/photogrammetry/Area_B/report.pdf",
+    "dateSource": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_B/report.pdf",
     "tileCount": 136,
     "tileBytes": 10121484,
     "visiblePixelsAtMaxZoom": 3316513,
@@ -87,7 +87,7 @@
   },
   {
     "id": "area-c",
-    "sourceFile": "Drone_First_Flight/data/photogrammetry/Area_C/orthophoto.tif",
+    "sourceFile": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_C/orthophoto.tif",
     "sourceBytes": 1890482211,
     "dimensions": [
       13996,
@@ -117,7 +117,7 @@
     ],
     "captureDate": "2026-08-19",
     "captureTimeAsReported": "11:18:07",
-    "dateSource": "Drone_First_Flight/data/photogrammetry/Area_C/report.pdf",
+    "dateSource": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_C/report.pdf",
     "tileCount": 588,
     "tileBytes": 56664274,
     "visiblePixelsAtMaxZoom": 18622899,
@@ -130,7 +130,7 @@
   },
   {
     "id": "area-d",
-    "sourceFile": "Drone_First_Flight/data/photogrammetry/Area_D/orthophoto.tif",
+    "sourceFile": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_D/orthophoto.tif",
     "sourceBytes": 539390821,
     "dimensions": [
       9618,
@@ -160,7 +160,7 @@
     ],
     "captureDate": "2026-08-19",
     "captureTimeAsReported": "13:09:51",
-    "dateSource": "Drone_First_Flight/data/photogrammetry/Area_D/report.pdf",
+    "dateSource": "Aerial_Intelligence/Drone_First_Flight/data/photogrammetry/Area_D/report.pdf",
     "tileCount": 243,
     "tileBytes": 18734651,
     "visiblePixelsAtMaxZoom": 7227733,

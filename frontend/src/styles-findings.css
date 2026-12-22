@@ -1,0 +1,15 @@
+.finding-row { width:100%; display:flex; gap:10px; text-align:left; padding:13px 8px; background:white; border:0; border-bottom:1px solid #e7edf0; cursor:pointer; border-radius:5px; color:#253849; }
+.finding-row[aria-pressed=true] { background:#e4f3f0; outline:2px solid #147d74; outline-offset:-2px; }
+.finding-row strong,.finding-row small { display:block; margin-bottom:5px; }
+.finding-row strong { font-size:12px; }.finding-row small { color:#65758a; font-size:10px; }
+.finding-dot { width:10px; height:10px; display:inline-block; border-radius:50%; flex-shrink:0; margin-top:4px; }
+.finding-status { padding:5px 8px; background:#fff4d9; color:#805d16; border-radius:20px; font-size:10px; font-weight:700; }
+.finding-evidence-section summary { cursor:pointer; font-size:12px; font-weight:700; color:#34465a; }
+.finding-evidence-section summary span { float:right; font-size:10px; color:#65758a; font-weight:400; }
+.finding-operations h3 { font-size:13px; }.finding-operations p,.finding-operations li { font-size:11px; line-height:1.5; }
+.finding-operations form { display:grid; gap:10px; margin:14px 0; }.finding-operations label { display:grid; gap:5px; font-size:11px; }
+.finding-operations input,.finding-operations select,.finding-operations textarea { padding:9px; border:1px solid #cad6dc; border-radius:7px; width:100%; min-width:0; background:white; color:#253849; font-size:12px; }
+.finding-operations button { cursor:pointer; }.finding-operations details { margin:12px 0; }
+.finding-evidence { display:flex; gap:10px; overflow:auto; padding:12px 0; }.finding-evidence img { width:240px; max-width:100%; height:180px; object-fit:contain; background:#f1f4f6; border-radius:8px; }.finding-evidence a { flex:0 0 240px; }
+.finding-history { padding-left:18px; }.finding-history li { padding:5px 0; }
+.finding-list-summary { font-size:11px; color:#65758a; line-height:1.5; }.finding-list-summary button { display:block; margin-top:8px; }

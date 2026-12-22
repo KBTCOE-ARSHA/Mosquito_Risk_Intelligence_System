@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:routing": "node --test tests/backend-routing.test.mjs"
   },
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.1.3",

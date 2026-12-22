@@ -12,7 +12,8 @@
 		-Server
 	}
 
-	# Dashboard API calls (same contract as the Vite dev proxy: /api prefix stripped).
+	# Chatbot-only stack: /api goes to Chatbot, not the private storage pilot.
+	# This differs from Vite dev/preview; LunchBox/aerial are not connected here.
 	handle /api/* {
 		uri strip_prefix /api
 		# FastAPI schema/docs are not public.

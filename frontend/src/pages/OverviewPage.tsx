@@ -1,64 +1,76 @@
-import { AlertCircle, CheckCircle2, Clock3, SearchCheck } from 'lucide-react';
-import { demoSites, recentActivity } from '../data/demoData';
-import { MetricCard } from '../components/MetricCard';
-import { StatusBadge } from '../components/StatusBadge';
+import { ArrowDown, ArrowRight, ClipboardCheck, Layers, Map, MessageSquare, RadioTower, ScanLine } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+const workspaces = [
+  {
+    number: '01', category: 'Aerial intelligence', title: 'Explore the environment',
+    description: 'See survey imagery, environmental findings and ward boundaries in their geographic context.',
+    detail: 'Completed surveys remain available as evidence for future review.',
+    action: 'Open Sites & Map', to: '/sites', Icon: Map, tone: 'aerial', access: 'Map & survey evidence',
+  },
+  {
+    number: '02', category: 'Ground intelligence', title: 'Look closer on the ground',
+    description: 'Access LunchBox devices, deployments and trap observations through the private pilot.',
+    detail: 'Operator sign-in required. Simulated and unreviewed records are labelled.',
+    action: 'Open LunchBox', to: '/lunchbox', Icon: RadioTower, tone: 'ground', access: 'Private pilot',
+  },
+  {
+    number: '03', category: 'Knowledge & guidance', title: 'Ask ARSHA',
+    description: 'Explore questions about mosquitoes, prevention and surveillance with the knowledge assistant.',
+    detail: 'Check supporting sources and verify important guidance.',
+    action: 'Open Assistant', to: '/assistant', Icon: MessageSquare, tone: 'guidance', access: 'Public guidance',
+  },
+  {
+    number: '04', category: 'Citizen report review', title: 'Bring reports into view',
+    description: 'Review citizen reports and hotspot candidates in the staff workspace.',
+    detail: 'Staff access required. Report review has its own workflow.',
+    action: 'Open staff review', to: '/staff-review', Icon: ClipboardCheck, tone: 'review', access: 'Staff access',
+  },
+];
+
 export function OverviewPage() {
-  const awaiting = demoSites.filter((site) => site.status === 'Awaiting Verification').length;
-  const high = demoSites.filter((site) => site.priority === 'High').length;
-  const followUp = demoSites.filter((site) => site.status === 'Follow-up Due').length;
-
   return (
-    <div className="page-stack">
-      <section className="page-heading">
-        <div><span className="eyebrow">Overview</span><h1>What needs attention now?</h1><p>One pilot-area view of verification workload, follow-up and data quality.</p></div>
-        <div className="filter-chip"><span className="demo-dot" />Pilot Area · Demo dataset</div>
+    <div className="system-home">
+      <section className="system-hero" aria-labelledby="system-heading">
+        <div className="system-hero-copy">
+          <span className="system-eyebrow">Mosquito Risk Intelligence · Nashik</span>
+          <h1 id="system-heading">Understand the evidence.<br /><em>Guide the response.</em></h1>
+          <p>A mosquito surveillance system bringing aerial evidence, ground observations and community reports toward informed field action.</p>
+          <a className="system-primary" href="#workspaces">Choose a workspace <ArrowDown size={18} aria-hidden="true" /></a>
+        </div>
+        <div className="system-evidence" aria-label="Evidence sources informing human review">
+          <span className="system-eyebrow">Different perspectives. A shared purpose.</span>
+          <div className="system-source"><ScanLine size={22} aria-hidden="true" /><div><strong>From the air</strong><span>Surveys & environmental features</span></div></div>
+          <div className="system-source"><RadioTower size={22} aria-hidden="true" /><div><strong>On the ground</strong><span>Traps & field observations</span></div></div>
+          <div className="system-source"><MessageSquare size={22} aria-hidden="true" /><div><strong>From the community</strong><span>Reports & local knowledge</span></div></div>
+          <div className="system-evidence-footer"><Layers size={20} aria-hidden="true" /><span>Evidence gains meaning through human review.</span></div>
+        </div>
       </section>
 
-      <section className="metric-grid" aria-label="Operational summary">
-        <MetricCard label="Awaiting verification" value={String(awaiting)} note="Potential sites needing human review" icon={<SearchCheck size={18} />} />
-        <MetricCard label="High-priority sites" value={String(high)} note="Based on demo operational reasons" icon={<AlertCircle size={18} />} />
-        <MetricCard label="Follow-up due" value={String(followUp)} note="Sites requiring reassessment" icon={<Clock3 size={18} />} />
-        <MetricCard label="Completed today" value="1" note="Demo intervention completion" icon={<CheckCircle2 size={18} />} />
+      <section id="workspaces" className="system-workspaces" aria-labelledby="workspaces-heading">
+        <div className="system-section-heading"><div><span className="system-eyebrow">Start here</span><h2 id="workspaces-heading">Where would you like to work?</h2></div><p>Choose the evidence or task you want to explore.</p></div>
+        <div className="system-workspace-grid">
+          {workspaces.map(({ number, category, title, description, detail, action, to, Icon, tone, access }) => (
+            <article key={to} className={`system-workspace ${tone}`}>
+              <div className="system-card-top"><span className="system-card-icon"><Icon size={25} aria-hidden="true" /></span><span className="system-access">{access}</span></div>
+              <p className="system-category"><span>{number}</span> {category}</p>
+              <h3>{title}</h3><p className="system-description">{description}</p><p className="system-detail">{detail}</p>
+              <Link to={to}>{action}<ArrowRight size={18} aria-hidden="true" /></Link>
+            </article>
+          ))}
+        </div>
       </section>
 
-      <section className="overview-grid">
-        <article className="panel attention-panel">
-          <div className="panel-head"><div><span className="section-kicker">Operational queue</span><h2>Needs attention</h2></div><Link to="/sites" className="text-link">View all sites →</Link></div>
-          <div className="queue-list">
-            {demoSites.slice(0, 3).map((site, index) => (
-              <Link to={`/sites?site=${site.id}`} className="queue-row" key={site.id}>
-                <span className="queue-rank">0{index + 1}</span>
-                <div><strong>{site.label}</strong><span>{site.priorityReason}</span></div>
-                <StatusBadge status={site.status} />
-              </Link>
-            ))}
-          </div>
-        </article>
-
-        <article className="panel quality-panel">
-          <div className="panel-head"><div><span className="section-kicker">Trust & quality</span><h2>Data quality</h2></div></div>
-          <div className="quality-summary"><strong>2</strong><span>records require attention</span></div>
-          <div className="quality-list">
-            <div><AlertCircle size={17} /><span><strong>Approximate coordinates</strong><small>SITE-B-006 should not be displayed as precise GPS.</small></span></div>
-            <div><AlertCircle size={17} /><span><strong>Unverified model output</strong><small>SITE-A-018 remains machine evidence only.</small></span></div>
-          </div>
-        </article>
+      <section className="system-purpose" aria-labelledby="purpose-heading">
+        <div><span className="system-eyebrow">The bigger picture</span><h2 id="purpose-heading">From observation to follow-up.</h2><p>The aim is to follow a location over time: collect evidence, verify what is there, record a response and return to assess change.</p><span className="system-development">Field verification & response workflow · In development</span></div>
+        <ol className="system-steps">
+          <li><span>1</span><div><strong>Observe</strong><p>Gather surveys, trap observations and reports.</p></div></li>
+          <li><span>2</span><div><strong>Verify</strong><p>Review the evidence and investigate conditions in the field.</p></div></li>
+          <li><span>3</span><div><strong>Respond</strong><p>Assign appropriate action and record what was done.</p></div></li>
+          <li><span>4</span><div><strong>Follow up</strong><p>Revisit the location and compare new evidence.</p></div></li>
+        </ol>
       </section>
-
-      <section className="overview-grid lower-grid">
-        <article className="panel">
-          <div className="panel-head"><div><span className="section-kicker">Workflow</span><h2>Pilot loop</h2></div></div>
-          <div className="workflow-strip">
-            {['Detect', 'Review', 'Verify', 'Intervene', 'Follow up'].map((step, i) => <div key={step}><span>{i + 1}</span><strong>{step}</strong></div>)}
-          </div>
-        </article>
-        <article className="panel">
-          <div className="panel-head"><div><span className="section-kicker">Audit trail</span><h2>Recent activity</h2></div></div>
-          <div className="activity-list">{recentActivity.map((item) => <div key={`${item.time}-${item.text}`}><time>{item.time}</time><span>{item.text}</span></div>)}</div>
-        </article>
-      </section>
+      <footer className="system-note"><strong>Every source has a role.</strong> Environmental imagery, mosquito observations and human verification answer different questions. Their evidence needs to be reviewed before drawing conclusions about breeding or disease risk.</footer>
     </div>
   );
 }

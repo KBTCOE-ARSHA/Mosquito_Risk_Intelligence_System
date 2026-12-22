@@ -1,82 +1,22 @@
-import type { ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { Activity, ClipboardCheck, FileBarChart, Map, MessageSquare, RadioTower, Settings, ShieldCheck } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Menu, ShieldCheck, X } from 'lucide-react';
+import '../styles-overview.css';
 
-const primaryItems = [
-  { to: '/', label: 'Overview', icon: Activity },
-  { to: '/sites', label: 'Sites & Map', icon: Map },
-  { to: '/lunchbox', label: 'KBTCOE · LunchBox', icon: RadioTower },
-  { to: '/assistant', label: 'ARSHA Assistant', icon: MessageSquare },
-];
-
-const plannedItems = [
-  { label: 'Surveys', icon: RadioTower },
-  { label: 'Field Operations', icon: ClipboardCheck },
-  { label: 'Reports', icon: FileBarChart },
-  { label: 'Administration', icon: Settings },
-];
-
+const items = [ ['/', 'Overview'], ['/sites', 'Sites & Map'], ['/lunchbox', 'LunchBox'], ['/assistant', 'ARSHA Assistant'], ['/staff-review', 'Staff review'] ];
 export function AppShell({ children }: { children: ReactNode }) {
-  const isLunchBox = useLocation().pathname === '/lunchbox';
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-block">
-          <div className="brand-mark"><ShieldCheck size={21} /></div>
-          <div>
-            <strong>Mosquito Risk</strong>
-            <span>Intelligence</span>
-          </div>
-        </div>
-
-        <nav className="nav-stack" aria-label="Primary navigation">
-          <p className="nav-label">Workspace</p>
-          {primaryItems.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`}>
-              <Icon size={18} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-          {/* Backend-served staff review console (full page, its own backend-verified login). */}
-          <a href="/dashboard" className="nav-item">
-            <ClipboardCheck size={18} />
-            <span>Staff review</span>
-          </a>
-          <p className="nav-label planned-label">Planned</p>
-          {plannedItems.map(({ label, icon: Icon }) => (
-            <div key={label} className="nav-item planned" aria-disabled="true">
-              <Icon size={18} />
-              <span>{label}</span>
-              <em>soon</em>
-            </div>
-          ))}
-        </nav>
-
-        <div className="sidebar-foot">
-          <span className="demo-dot" />
-          <div>
-            <strong>{isLunchBox ? 'KBTCOE private pilot' : 'Demo workspace'}</strong>
-            <span>{isLunchBox ? 'Ground review pending' : 'Seed data · not live NMC data'}</span>
-          </div>
-        </div>
-      </aside>
-
-      <div className="main-column">
-        <header className="topbar">
-          <div>
-            <span className="eyebrow">Pilot operations</span>
-            <strong>{isLunchBox ? 'KBTCOE · LunchBox observations' : 'Surveillance Operations Dashboard'}</strong>
-          </div>
-          <div className="user-chip" aria-label={isLunchBox ? 'Private pilot access' : 'Current demo user'}>
-            <span>VD</span>
-            <div>
-              <strong>{isLunchBox ? 'Private pilot' : 'Demo Coordinator'}</strong>
-              <small>{isLunchBox ? 'Operator access' : 'Health Officer role'}</small>
-            </div>
-          </div>
-        </header>
-        <main className="page-area">{children}</main>
-      </div>
-    </div>
-  );
+  const location = useLocation();
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const open = menuPath === location.pathname;
+  return <div className={`app-shell horizontal-shell${location.pathname === '/assistant' ? ' app-shell-assistant' : ''}`}>
+    <a className="skip-link" href="#main-content">Skip to content</a>
+    <header className="workspace-header">
+      <Link className="workspace-brand" to="/" aria-label="Mosquito Risk Intelligence home"><span className="brand-mark"><ShieldCheck size={23} /></span><span><strong>Mosquito Risk</strong><small>Intelligence</small></span></Link>
+      <button className="navigation-toggle" aria-expanded={open} aria-controls="workspace-navigation" onClick={() => setMenuPath(open ? null : location.pathname)}>{open ? <X size={20} /> : <Menu size={20} />}{open ? 'Close menu' : 'Menu'}</button>
+      <nav id="workspace-navigation" className={`workspace-navigation${open ? ' is-open' : ''}`} aria-label="Primary navigation" onKeyDown={event => { if (event.key === 'Escape') { setMenuPath(null); document.querySelector<HTMLButtonElement>('.navigation-toggle')?.focus(); } }}>
+        {items.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} onClick={() => setMenuPath(null)}>{label}</NavLink>)}
+      </nav>
+    </header>
+    <div className="main-column"><main id="main-content" tabIndex={-1} className="page-area">{children}</main></div>
+  </div>;
 }

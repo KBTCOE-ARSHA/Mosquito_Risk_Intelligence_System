@@ -1,0 +1,893 @@
+{
+  "version": 1,
+  "captureDate": "2026-08-19",
+  "findings": [
+    {
+      "id": "AF-d73f455bdf539d5b",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016974034786283,
+        "lng": 73.76273373768797
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-c9e84cd125c60ee5",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016912736030154,
+        "lng": 73.76223085262878
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-3efda4db6f13232c",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-541a3616a461c564",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016555117005172,
+        "lng": 73.76207470670184
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-1cbe7249234efe46",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-c01b03e11cec5195",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-ad5760adc30b232e",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-c1203f2701dd8454",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-cc6d619a37f05408",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-460246f4463facdb",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-178862bc05d49dc0",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-0f5c6d4d5ab3183b",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-5d2e324b8a2a40a5",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-44937b244d008f7d",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-4bd0b8680a2064ed",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-3cca815b1fd1b5ee",
+      "className": "debris_accumulation",
+      "label": "Debris accumulation",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-6c2cd7123aaac9ba",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016956145742743,
+        "lng": 73.76256803513962
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-90f13d5573cadd0a",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016990220088324,
+        "lng": 73.76258406964912
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-6225dcdf266fa96f",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.017067129343463,
+        "lng": 73.76235528983125
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-9fd86821a0df5e0f",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-6a3eece6418d9e3f",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.017034350974104,
+        "lng": 73.7626193152061
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 5,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-460a2186159dd33a",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-766207ee1837b867",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-1ef5ab44a47bc676",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016612568807698,
+        "lng": 73.76201406242892
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-51fe8dd89e507543",
+      "className": "open_construction_pit_or_basin",
+      "label": "Construction pit or basin",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-2bf27587c7d5fd7f",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016993914192426,
+        "lng": 73.76253547738587
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-93317f17d1389f62",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.01692272068228,
+        "lng": 73.76222470450148
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-fd05ef7e26cc39be",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.017067746307802,
+        "lng": 73.76200689828072
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-7a5175e3904a8ec8",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-8d102b5adafe681b",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.014146062396946,
+        "lng": 73.76364059491281
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-b7d7f36d3582bb74",
+      "className": "open_container",
+      "label": "Open container",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-cd04270e85eafab8",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-a01eb2403338485d",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-41bf4908d2dfc751",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016565728564895,
+        "lng": 73.76408230222978
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-1310e97bedfe27d1",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016736858514676,
+        "lng": 73.76406375890564
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-732cd14a5215028a",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-e804346e30ed75d2",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-8c3964643dabbe51",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016425547593137,
+        "lng": 73.76215081682864
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-797f976c09f5af21",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-c26f0612a55cdbd1",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-f45ddc3d7a1dcd4e",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-35f11288b751b3f6",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.016262644799106,
+        "lng": 73.76203437230298
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-244db735e3ac375c",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.014149471974417,
+        "lng": 73.76372262725938
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-9ac9cfeef12331c4",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-c15490f985cd7d11",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-414e23b7df0e124a",
+      "className": "storage_tank",
+      "label": "Storage tank",
+      "areas": [
+        "Area D"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.01410813967845,
+        "lng": 73.7638104226367
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-cb4db8e963027423",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.017056720232574,
+        "lng": 73.76232816904958
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-0ac3c7fef0064a3e",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.017063264178564,
+        "lng": 73.76246691544002
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 3,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-94cce833590adb0c",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-4d8c070d8e00c1a2",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-97257ed330b2ad87",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area B"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-a75c9548ff82fe50",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-8727e8ec2146d13d",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-e63d92c3d39f487c",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": {
+        "lat": 20.01661233370986,
+        "lng": 73.76200673440118
+      },
+      "locationStatus": "mapped",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 4,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-a203faab9a57d978",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A",
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 2,
+      "hasRestrictions": false
+    },
+    {
+      "id": "AF-b5d53726b47120f5",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area A"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-203d61a2220e2464",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    },
+    {
+      "id": "AF-80474311a45286ea",
+      "className": "visible_water",
+      "label": "Visible water",
+      "areas": [
+        "Area C"
+      ],
+      "captureDate": "2026-08-19",
+      "position": null,
+      "locationStatus": "awaiting_location_review",
+      "fieldStatus": "Not inspected",
+      "evidenceCount": 1,
+      "hasRestrictions": true
+    }
+  ]
+}

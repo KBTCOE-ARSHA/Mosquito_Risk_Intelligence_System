@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('missing configuration is honest, records and routes work', async ({ page }) => {
-  await page.goto('/sites');
+  await page.goto('/sites?records=demo');
   await expect(page.getByText('Google Maps configuration required')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Sites (6)' }).click();
@@ -14,11 +14,11 @@ test('missing configuration is honest, records and routes work', async ({ page }
   await page.getByRole('button', { name: 'Close site list', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Demo sites' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Overview' }).click();
-  await expect(page).toHaveURL('http://127.0.0.1:5187/');
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 test('site and location search plus no-results state', async ({ page }) => {
-  await page.goto('/sites');
+  await page.goto('/sites?records=demo');
   const input = page.getByPlaceholder('Search locations, sites or wards…');
   await input.fill('NSK-SAT');
   await page.getByRole('button', { name: /NSK-SAT-011/ }).click();
@@ -32,7 +32,7 @@ test('site and location search plus no-results state', async ({ page }) => {
   await input.press('Escape'); await expect(input).toHaveValue('');
 });
 test('layers toggle independently and supplied survey imagery is ready', async ({ page }) => {
-  await page.goto('/sites');
+  await page.goto('/sites?records=demo');
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await page.getByLabel('Satellite', { exact: true }).check();
   await expect(page.getByText('Nashik · Satellite', { exact: true })).toBeVisible();
@@ -52,7 +52,7 @@ test('layers toggle independently and supplied survey imagery is ready', async (
   await expect(page.getByRole('complementary', { name: 'Selected survey' })).toContainText('Imagery enabled');
 });
 test('existing status, priority and area filters remain available', async ({ page }) => {
-  await page.goto('/sites');
+  await page.goto('/sites?records=demo');
   await page.getByLabel('Status', { exact: true }).selectOption('Verified');
   await expect(page.getByText('2/6 sites', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'More filters' }).click();
@@ -62,7 +62,7 @@ test('existing status, priority and area filters remain available', async ({ pag
   await expect(page.getByText('6/6 sites', { exact: true })).toBeVisible();
 });
 for (const width of [1440, 390]) test(`workspace is usable at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 }); await page.goto('/sites');
+  await page.setViewportSize({ width, height: 900 }); await page.goto('/sites?records=demo');
   await expect(page.getByRole('button', { name: 'Sites (6)' })).toBeInViewport();
   await page.getByRole('button', { name: 'Layers', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Satellite' })).toBeInViewport();

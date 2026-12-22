@@ -1,5 +1,15 @@
 # ARSHA deployment runbook (single VM)
 
+## Scope — reconciled 26 October 2026
+
+This incoming stack is for Chatbot/Ollama and the React frontend through Caddy. It is a procedure, not evidence of a running deployment. The existing private Ubuntu `mosquito-storage-pilot` is separately defined in [ubuntu/compose.yaml](ubuntu/compose.yaml) and documented in [storage operations](../Documentation/UBUNTU_STORAGE_PILOT.md). That pilot runs storage FastAPI, PostgreSQL/PostGIS and private evidence, publishing its API only on loopback `8091`; it does not run Chatbot or Ollama and remains separate from WebODM.
+
+The `arsha` stack below has separate SQLite databases, uploads and retrieval indexes in `arsha-data`, plus Ollama models and caches. Only Caddy publishes ports. **Its current `/api/*` handler forwards to Chatbot `app:8000`, so storage/LunchBox/aerial requests are unconnected and unsupported by this stack.** The diagram describes the checked-in Caddy configuration, not the combined development routing.
+
+For the supported local combined setup, use [the README](../Readme.md#connect-both-backends-locally): Vite sends `/api/*` to `STORAGE_API_TARGET` (default `8091`, prefix stripped) and adds `/chatbot` to legacy Chatbot routes on the same main backend. Its optional adapter uses backend `CHATBOT_BASE_URL` (default `8000`). The current Caddy file does not implement this adapter routing. See [service setup and failure containment](../Documentation/CHATBOT_SERVICE.md). These Vite settings do not configure Caddy or persist routing into static bundles.
+
+A combined deployment still needs a reviewed private storage upstream/access design, separate credential handling, aerial migration 003/package/import validation, and integration acceptance. Chatbot staff identities and citizen-report/candidate workflows remain separate from pilot/aerial cases; shared navigation does not synchronize them. No deployment or pilot exposure is part of the merge/routing work. The commands below are for a separately authorized Chatbot deployment.
+
 Status and evidence live in `Chatbot/TASKS.md` → **P0**. This file is just the procedure.
 
 ```

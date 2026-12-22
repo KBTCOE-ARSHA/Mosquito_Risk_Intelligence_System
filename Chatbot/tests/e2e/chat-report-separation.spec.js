@@ -19,6 +19,28 @@ async function openUi(page) {
  await page.route('**/health/ready', r => r.fulfill({json:{status:'ready'}}));
  await page.goto('/ui');
 }
+async function expectComposerReady(page) {
+  const input = page.locator('#questionInput');
+  const send = page.locator('#sendBtn');
+  await expect(input).toBeEditable();
+  await expect(input).toHaveValue('');
+  await expect(send).toBeDisabled();
+  await input.fill('Next question');
+  await expect(send).toBeEnabled();
+  await input.fill('');
+}
+
+test('a 503 displays the answer fallback and allows a new question', async ({page}) => {
+  await page.route('**/ask', route => route.fulfill({
+    status: 503, json: {answer: 'The local service is warming up.'},
+  }));
+  await openUi(page);
+  await page.locator('#questionInput').fill('How can I prevent dengue?');
+  await page.locator('#sendBtn').click();
+  await expect(page.locator('#chatStream')).toContainText('The local service is warming up.');
+  await expectComposerReady(page);
+});
+
 async function reportCount(request) {
  const r=await request.get('/reports', {headers:ADMIN_HEADERS});
  expect(r.status()).toBe(200); return (await r.json()).count;
@@ -28,7 +50,7 @@ async function ask(page, question) {
  const reply=page.waitForResponse(r=>r.url().endsWith('/ask') && r.request().method()==='POST');
  await page.locator('#sendBtn').click();
  const response=await reply; expect(response.status()).toBe(200);
- await expect(page.locator('#sendBtn')).toBeEnabled();
+ await expect(page.locator('#questionInput')).toBeEnabled();
  return await response.json();
 }
 test('ordinary multilingual chat never creates a report or success card', async ({page,request})=>{
@@ -56,7 +78,8 @@ test('attachments and report-like text cannot authorize a report', async ({brows
  }
  for(const text of ['Report: stagnant water','तक्रार: पाणी साचले','शिकायत: जलजमाव']) await ask(page,text);
  await page.locator('#photoInput').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:PHOTO});
- await page.locator('#sendBtn').click();
+ await expect(page.locator('#sendBtn')).toBeDisabled();
+ await page.locator('#askForm').evaluate(form => form.requestSubmit());
  expect(posts).toEqual(Array(6).fill('/ask'));expect(await reportCount(request)).toBe(before);
  await expect(page.locator('.report-card')).toHaveCount(0);await context.close();
 });
@@ -76,7 +99,7 @@ test('chat -> explicit report -> chat never inherits report state', async ({page
  await page.locator('#reportSubmitBtn').click(); const response=await pending;
  expect(response.status()).toBe(200);const receipt=await response.json();
  expect(receipt.status).toBe('pending_verification');
- await expect(page.locator('#sendBtn')).toBeEnabled();
+ await expect(page.locator('#questionInput')).toBeEnabled();
  await expect(page.locator('.report-card')).toHaveCount(1);
  await expect(page.locator('.msg-row.assistant').filter({hasText:receipt.report_id})).toContainText('STATUS: PENDING VERIFICATION');
  await expect(page.locator('#reportWorkflow')).toBeHidden();
@@ -137,7 +160,7 @@ test('D00 citizen history restores the demo label and Send works after reload', 
   await expect(stream.getByText(reply, {exact: true})).toBeVisible();
   expect(posts).toEqual([['POST', first], ['POST', second]]);
   await expect(page.locator('#questionInput')).toBeEditable();
-  await expect(page.locator('#sendBtn')).toBeEnabled();
+  await expectComposerReady(page);
   expect(errors).toEqual([]);
 });
 
@@ -207,7 +230,7 @@ for (const endpoint of ['/ask', '/reports']) {
         await expect(stream.locator('.typing-indicator')).toBeVisible();
         await page.clock.fastForward(6000);
         await expect(input).toBeEditable({timeout: 3000});
-        await expect(send).toBeEnabled();
+        await expectComposerReady(page);
         await expect(stream.locator('.typing-indicator')).toHaveCount(0);
         if (report) {
           await expect(stream.getByText(/timed out after 35 seconds.*may have been saved/i)).toBeVisible();
@@ -221,7 +244,7 @@ for (const endpoint of ['/ask', '/reports']) {
         await page.clock.fastForward(61000);
         expect(posts).toEqual([endpoint, '/ask']);
         await expect(input).toBeEditable();
-        await expect(send).toBeEnabled();
+        await expectComposerReady(page);
       });
     });
   }
@@ -240,7 +263,7 @@ test('D01 a superseded deadline cannot abort or reset the next chat', async ({pa
     // Saving the current citizen role resets the active request and conversation.
     await page.locator('#roleSwitchBtn').click();
     await page.locator('#saveRoleBtn').click();
-    await expect(send).toBeEnabled();
+    await expectComposerReady(page);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/ask', async route => {
@@ -262,7 +285,7 @@ test('D01 a superseded deadline cannot abort or reset the next chat', async ({pa
     await expect(page.getByText('Second reply', {exact: true})).toBeVisible();
     await expect(page.getByText(/timed out after/i)).toHaveCount(0);
     await expect(input).toBeEditable();
-    await expect(send).toBeEnabled();
+    await expectComposerReady(page);
   });
 });
 
@@ -276,6 +299,8 @@ test('browser reuses only the active server conversation id and starts fresh on 
     conversation_reset:false,context_used:bodies.length===2}});
  });
  await ask(page,'What does NMC do for mosquito control?');
+ await page.reload();
+ await expect(page.locator('#sendBtn')).toBeDisabled();
  await ask(page,'Does that include fogging?');
  expect(bodies[0].conversation_id).toBeUndefined();
  expect(bodies[1].conversation_id).toBe('server-public-1');
@@ -284,7 +309,8 @@ test('browser reuses only the active server conversation id and starts fresh on 
  await ask(page,'What is dengue?');
  expect(bodies[2].conversation_id).toBeUndefined();
  const stored=await page.evaluate(()=>localStorage.getItem('mosquito_rag_conversations_v1'));
- expect(stored).not.toContain('server-public-1');
+ expect(stored).toContain('server-public-1');
+ expect(stored).toContain('server-public-2');
 });
 
 test('staff server conversation id is discarded on role transition', async ({page})=>{

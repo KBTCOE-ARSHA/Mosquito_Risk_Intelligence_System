@@ -19,7 +19,8 @@ The Mosquito RAG system is a self-contained feature module designed to be integr
 - **Storage:** Separated SQLite databases (`hotspots.db`, `reports.db`, `operations.db`) and vector indexes.
 
 **Integration Strategy:**
-- *TBD / DEPENDENT ON PARENT APP*: The parent application can embed the frontend or communicate directly with the chatbot backend APIs (e.g., via mounted routes or API Gateway).
+- As of 29 October 2026, the parent React application uses a native text-chat page at `/assistant`, calling `/ask` and `/health/live`; `/staff-review` continues to embed `/dashboard`. Standalone `/ui` remains available for citizen reporting/voice and its existing history. Native chat stores public conversations and context IDs in tab session storage, separately from standalone local history; it sends no staff or storage credentials. Vite forwards legacy Chatbot UI/API routes to the main backend's `/chatbot/*` adapter (`STORAGE_API_TARGET`, default `8091`), or directly to the explicit `CHATBOT_LOCAL_TARGET` in local mode. The adapter calls `CHATBOT_BASE_URL` (default `http://127.0.0.1:8000`) with the original path. See [native page and failure containment](../../Documentation/CHATBOT_SERVICE.md). Parent `/api/*` requests go to the separate storage API with `/api` stripped. See the [route table and local setup](../../Readme.md#connect-both-backends-locally).
+- This is UI/proxy integration only: Chatbot authentication, SQLite/vector storage, citizen reports and candidate workflows remain separate from pilot/aerial identity and cases. The incoming Caddy stack does not connect the storage API; see [deployment scope](../../deploy/DEPLOYMENT.md).
 
 ## 2. External API Contract
 
@@ -33,7 +34,8 @@ The primary entry point for chat is the `/ask` endpoint.
 {
   "question": "str (required, non-empty)",
   "language": "str (optional, 'auto', 'en', 'mr', 'hi', default: 'auto')",
-  "request_id": "str (optional, client-supplied UUID for end-to-end tracing)"
+  "request_id": "str (optional, client-supplied UUID for end-to-end tracing)",
+  "conversation_id": "str (optional, opaque ID returned by an earlier /ask response)"
 }
 ```
 
@@ -74,6 +76,16 @@ The primary entry point for chat is the `/ask` endpoint.
 ```
 
 ### 2.2 Provenance Semantics & Distinctions
+
+**Conversation continuity (27 October 2026):** `/ask` can also return `conversation_id`,
+`conversation_reset` and `context_used`. These describe bounded server hints, not stored
+answer history or permission to access records. The process-local store expires after
+15 minutes of inactivity and reauthorizes each request. The citizen UI persists its public
+context ID alongside sanitized local history and keeps the selected local chat ID in tab
+session storage. Staff history/context stays in memory. Refresh does not resend a pending
+question or report; it marks a missing reply/receipt as interrupted. Old history with no
+context ID and server context resets are disclosed instead of claiming full continuity.
+
 The evidence contract preserves strict semantic boundaries:
 - **SYNTHETIC ≠ OFFICIAL**: Structured surveillance figures from `hotspots.db` are synthetic demo data, not NMC municipal surveillance.
 - **REFERENCE_DOCUMENT ≠ SYNTHETIC_DEMO**: Guideline literature (WHO, NVBDCP) is distinguished from numerical surveillance tables.

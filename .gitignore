@@ -19,6 +19,7 @@ blob-report/
 coverage/
 
 # Local/generated project data
+/local/
 tmp/
 Drone_First_Flight/
 
@@ -26,6 +27,8 @@ Drone_First_Flight/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest_tmp/
+.pytest_temp/
 .mypy_cache/
 .venv/
 venv/

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=arsha-ui-20261010" />
+  <link rel="stylesheet" href="/static/style.css?v=arsha-ui-20261027-refresh2" />
 </head>
 <body>
   <div class="app-layout">
@@ -234,6 +234,7 @@
                 <div class="input-wrapper">
                   <textarea
                     id="questionInput"
+                    disabled
                     placeholder="Ask about mosquitoes in Nashik..."
                     rows="1"
                     aria-label="Message input"
@@ -280,7 +281,7 @@
 
                     <div class="input-controls">
                       <button type="button" id="clearBtn" class="clear-btn" title="Clear Current Chat Stream" aria-label="Clear chat">Clear</button>
-                      <button type="submit" id="sendBtn" class="send-btn" aria-label="Send message">
+                      <button type="submit" id="sendBtn" class="send-btn" aria-label="Send message" disabled>
                         <span>Send</span>
                         <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <line x1="22" y1="2" x2="11" y2="13"></line>
@@ -548,6 +549,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=arsha-ui-20260927"></script>
+  <script src="/static/app.js?v=arsha-ui-20261221"></script>
 </body>
 </html>

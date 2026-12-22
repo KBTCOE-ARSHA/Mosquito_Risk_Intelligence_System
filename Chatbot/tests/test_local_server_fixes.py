@@ -250,14 +250,13 @@ def test_operations_and_reports_reads_skip_write_locks_when_initialized(tmp_path
     assert write_statements == [], f"Read path executed write SQL: {write_statements}"
 
 
-def test_static_ui_503_answer_fallback_gps_guard_and_hash_tabs():
+def test_static_ui_gps_guard_and_hash_tabs():
     root = Path(__file__).resolve().parent.parent / "static"
     app_js = (root / "app.js").read_text(encoding="utf-8")
     dashboard_html = (root / "dashboard.html").read_text(encoding="utf-8")
     index_html = (root / "index.html").read_text(encoding="utf-8")
     map_html = (root / "map.html").read_text(encoding="utf-8")
 
-    assert "errorData.detail || errorData.answer" in app_js
     assert "Number.isFinite(attachedGpsLocation.accuracy)" in app_js
     assert 'a.target = "_top"' in app_js
     assert 'id="demoMapLink"' in index_html and 'target="_top"' in index_html

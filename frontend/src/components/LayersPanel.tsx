@@ -10,9 +10,10 @@ interface Props {
   wardState: string;
   surveyState: string;
   lunchBoxCount: number;
+  findingState?: string;
   onClose: () => void;
 }
-export function LayersPanel({ layers, onChange, surveys, selectedSurveyId, onSurveySelect, wardState, surveyState, lunchBoxCount, onClose }: Props) {
+export function LayersPanel({ layers, onChange, surveys, selectedSurveyId, onSurveySelect, wardState, surveyState, lunchBoxCount, findingState, onClose }: Props) {
   return <aside className="layers-panel" aria-label="Layers panel">
     <div className="layers-heading"><h2>Map layers</h2><button className="icon-button" aria-label="Close layers" onClick={onClose}><X size={17} /></button></div>
     <fieldset><legend>Base map</legend>
@@ -25,6 +26,7 @@ export function LayersPanel({ layers, onChange, surveys, selectedSurveyId, onSur
       {layers.droneMap && !surveys.some(s => s.status === 'ready' && layers.surveys[s.id]) && <p className="layer-note">No ready survey areas enabled.</p>}
     </fieldset>
     <fieldset><legend>Operational layers</legend>
+      <label className="layer-row"><input type="checkbox" checked={Boolean(layers.findings)} onChange={() => onChange({ ...layers, findings: !layers.findings })} /><span><strong>Aerial findings</strong><small>{findingState || 'Environmental features'}</small></span></label>
       {(['hotspots', 'lunchboxes', 'wards'] as const).map(key => <label className="layer-row" key={key}>
         <input type="checkbox" checked={layers[key]} onChange={() => onChange({ ...layers, [key]: !layers[key] })} />
         <span><strong>{key === 'hotspots' ? 'Hotspots' : key === 'lunchboxes' ? 'LunchBoxes' : 'Ward boundaries'}</strong><small>{key === 'hotspots' ? 'Illustrative mosquito-risk locations' : key === 'lunchboxes' ? lunchBoxCount ? `${lunchBoxCount} supplied locations` : 'No LunchBox locations supplied' : wardState}</small></span>
