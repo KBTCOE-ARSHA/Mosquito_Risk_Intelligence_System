@@ -164,7 +164,7 @@ test('refresh during a pending reply explains interruption and never auto-submit
   await expect.poll(() => count).toBe(1);
   await page.reload();
   frame = page.frameLocator('iframe');
-  await expect(frame.getByText('The previous reply was interrupted', { exact: false })).toBeVisible();
+  await expect(frame.getByRole('log', { name: 'Conversation messages' }).getByText('The previous reply was interrupted')).toBeVisible();
   await expect(frame.locator('#sendBtn')).toBeDisabled();
   await frame.locator('#askForm').evaluate((form: HTMLFormElement) => form.requestSubmit());
   expect(count).toBe(1);
@@ -189,7 +189,7 @@ test('expired server context is disclosed without losing saved messages', async 
   frame = page.frameLocator('iframe');
   await frame.locator('#questionInput').fill('follow up');
   await frame.locator('#questionInput').press('Enter');
-  await expect(frame.getByText('Earlier conversation context has expired.', { exact: false })).toBeVisible();
+  await expect(frame.getByRole('log', { name: 'Conversation messages' }).getByText('Earlier conversation context has expired.')).toBeVisible();
   await expect(frame.locator('.formatted-answer').first()).toHaveText('First answer');
 });
 
@@ -212,8 +212,10 @@ test('legacy history stays readable without pretending its missing context was r
   let count = 0;
   await page.route('**/ask', route => { count++; return route.fulfill({ json: answer() }); });
   const frame = await chatbot(page);
-  await expect(frame.getByText('Earlier answer', { exact: true })).toBeVisible();
-  await expect(frame.getByText('This saved chat has no resumable conversation context.', { exact: false })).toBeVisible();
+  // The live region can announce the warning while it is visible in the log.
+  const messages = frame.getByRole('log', { name: 'Conversation messages' });
+  await expect(messages.getByText('Earlier answer', { exact: true })).toBeVisible();
+  await expect(messages.getByText('This saved chat has no resumable conversation context.')).toBeVisible();
   await expect(frame.locator('#sendBtn')).toBeDisabled();
   expect(count).toBe(0);
 });
