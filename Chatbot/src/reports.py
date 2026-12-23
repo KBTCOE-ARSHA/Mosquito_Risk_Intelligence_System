@@ -164,20 +164,13 @@ def _migrate_status_check_constraint(conn: sqlite3.Connection) -> None:
         return
 
     columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(citizen_reports)"))
-    conn.commit()
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("DROP TABLE IF EXISTS citizen_reports_migrating")
-        conn.execute(_citizen_reports_ddl("citizen_reports_migrating"))
-        conn.execute(
-            f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
-        )
-        conn.execute("DROP TABLE citizen_reports")
-        conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+    # The caller owns the transaction including all additive changes.
+    conn.execute(_citizen_reports_ddl("citizen_reports_migrating").replace("IF NOT EXISTS ", ""))
+    conn.execute(
+        f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
+    )
+    conn.execute("DROP TABLE citizen_reports")
+    conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
 
 
 def _reports_schema_ready(conn: sqlite3.Connection) -> bool:
@@ -211,6 +204,10 @@ def init_reports_db() -> None:
 
     with _connect(REPORTS_DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
+        # Serialize inspection and DDL across processes, then refresh the snapshot.
+        conn.execute("BEGIN IMMEDIATE")
+        if _reports_schema_ready(conn):
+            return
         cursor = conn.cursor()
         cursor.execute(_citizen_reports_ddl("citizen_reports"))
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
