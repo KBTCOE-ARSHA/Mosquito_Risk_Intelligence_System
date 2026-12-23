@@ -432,13 +432,15 @@ def test_record_lookup_with_no_evidence_never_uses_general_fallback():
 def test_rag_with_good_evidence_keeps_existing_grounded_answer():
     p = build_fake_pipeline()
 
+    supported = "Aedes aegypti breeds in stagnant water containers [Chunk 1]."
+    p.llm.generate.return_value["response"] = supported
     result = p.answer("How can mosquito breeding be prevented?")
 
     assert result["capability"] == "RAG"
     assert result["metadata"]["route"] == "rag"
     assert result["metadata"].get("answer_mode") != "general_fallback"
     assert result["sources"]
-    assert result["answer"] == "Mock LLM answer."
+    assert result["answer"] == supported.replace(" [Chunk 1]", "")
     p.prompt_builder.build.assert_called_once()
     p.prompt_builder.build_general.assert_not_called()
 

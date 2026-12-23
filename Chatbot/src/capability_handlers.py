@@ -1174,7 +1174,8 @@ class RAGHandler(CapabilityHandler):
         # rejected chunk is available to this check.
         from src.capability_routing import can_general_fallback
 
-        if (not verify_grounded_answer(raw_response, expanded_docs)
+        deterministic = bool(localized_recovery) or not llm_result.get("success")
+        if (not verify_grounded_answer(raw_response, expanded_docs, deterministic=deterministic)
                 or language_problem(raw_response, lang, request.raw_query)
                 or prevention_problem(raw_response, facts)
                 or (lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I))):
@@ -1199,6 +1200,8 @@ class RAGHandler(CapabilityHandler):
             llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
         )
 
+        from src.answer_verification import cited_documents
+        expanded_docs = cited_documents(raw_response, expanded_docs)
         # 7. Deduplicated Source Entries
         sources: List[SourceEntry] = []
         seen_sources: Set[tuple] = set()
@@ -1597,6 +1600,8 @@ class HybridHandler(CapabilityHandler):
             llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
         )
 
+        from src.answer_verification import cited_documents
+        expanded_docs = cited_documents(raw_response, expanded_docs)
         # 7. Deduplicated Source Entries (documents + database)
         sources: List[SourceEntry] = []
         seen_sources: Set[tuple] = set()
