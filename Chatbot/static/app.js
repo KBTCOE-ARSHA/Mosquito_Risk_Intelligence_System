@@ -1595,6 +1595,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (shouldRouteToReports) {
         protectReport(true);
         const formData = new FormData();
+        // The optional parent gateway forwards form bodies but filters custom headers.
+        if (reportKey) formData.append("idempotency_key", reportKey);
         if (query) formData.append("user_query", query);
         formData.append("language", langSelect ? langSelect.value : "auto");
         if (hasPhoto) formData.append("photo", attachedPhotoFile);

@@ -389,7 +389,13 @@ for (const outcome of ['receipt', 'network', 'invalid', '503']) {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+    const retryKeys = [];
     await page.route('**/reports', async route => {
+      const key = route.request().headers()['idempotency-key'];
+      expect(key).toMatch(/^[0-9a-f-]{36}$/);
+      expect(route.request().postDataBuffer().toString()).toContain('name="idempotency_key"\r\n\r\n' + key);
+      retryKeys.push(key);
+      expect(key).toBe(retryKeys[0]);
       if (posts.length === 1) {
         await gate;
         if (outcome === 'network') return route.abort('connectionreset');

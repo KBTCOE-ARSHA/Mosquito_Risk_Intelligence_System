@@ -1113,8 +1113,13 @@ async def create_citizen_report(
     language: Optional[str] = Form("en", max_length=16),
     photo: Optional[UploadFile] = File(None),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    form_key: Optional[str] = Form(None, alias="idempotency_key", max_length=36),
 ) -> Dict[str, Any]:
     """Accept a public report while returning only a privacy-preserving receipt."""
+    if idempotency_key is not None and form_key is not None and form_key != idempotency_key:
+        raise HTTPException(status_code=409, detail="Conflicting report retry keys.")
+    if idempotency_key is None:
+        idempotency_key = form_key
     image_bytes = None
     image_extension = None
     if photo is not None:

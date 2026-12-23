@@ -82,7 +82,9 @@ are process-local. Run one worker for these guarantees.
 ## Report recovery
 
 A client can supply a random UUID v4 in `Idempotency-Key` on `POST /reports`.
-Reuse it only for an unchanged submission after uncertain delivery. The service
+The same key can be supplied in the idempotency_key form field for gateways
+that filter custom headers. Conflicting keys return 409. Reuse a key only for
+an unchanged submission after uncertain delivery. The service
 stores a hashed key and payload fingerprint with the report transaction. Matching
 retries return the original submission receipt. A changed payload returns 409.
 The standalone client keeps retry keys in memory when browser UUID generation is
