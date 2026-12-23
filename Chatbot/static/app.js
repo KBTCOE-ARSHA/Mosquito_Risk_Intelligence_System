@@ -171,6 +171,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Local copy only. Server detail, provider text and exception messages are untrusted.
   const messages = {
+    history: ["Save chats on this device for 30 days", "इस डिवाइस पर चैट 30 दिन रखें", "या डिव्हाइसवर गप्पा ३० दिवस साठवा"],
     invalid: ["Check your question and edit it before sending.", "अपना प्रश्न जाँचें और सुधारकर भेजें।", "प्रश्न तपासून दुरुस्त करा आणि पुन्हा पाठवा."],
     empty: ["Enter a question first.", "पहले प्रश्न लिखें।", "आधी प्रश्न लिहा."],
     long: ["Shorten your question to 4000 characters or fewer.", "प्रश्न 4000 अक्षरों तक छोटा करें।", "प्रश्न 4000 अक्षरांपर्यंत लहान करा."],
@@ -230,6 +231,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (langSelect) {
     langSelect.addEventListener("change", () => {
       const selectedLang = langSelect.value;
+      document.getElementById("historyLabel").textContent = local("history");
       if (selectedLang === "mr") {
         document.documentElement.lang = "mr";
       } else if (selectedLang === "hi") {
@@ -691,13 +693,37 @@ document.addEventListener("DOMContentLoaded", () => {
     return {
       id: conv.id,
       title: typeof conv.title === "string" ? conv.title : "New Conversation",
-      createdAt: conv.createdAt,
+      createdAt: conv.createdAt || new Date().toISOString(),
       access_mode: "citizen",
       messages,
     };
   }
 
+  const preferenceKey = STORAGE_KEY + "_disabled";
+  const saveHistory = document.getElementById("saveCitizenHistory");
+  function recent(conv) {
+    const age = Date.now() - Date.parse(conv.createdAt);
+    return age >= 0 && age < 30 * 86400000;
+  }
+  saveHistory.addEventListener("change", () => {
+    if (saveHistory.checked) {
+      tryStorage(() => localStorage.removeItem(preferenceKey));
+    } else {
+      tryStorage(() => localStorage.removeItem(STORAGE_KEY));
+      tryStorage(() => localStorage.setItem(preferenceKey, "1"));
+    }
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === preferenceKey) saveHistory.checked = event.newValue !== "1";
+  });
+
   function loadConversationsFromStorage() {
+    document.getElementById("historyPreference").hidden = currentRole !== "citizen";
+    tryStorage(() => { saveHistory.checked = localStorage.getItem(preferenceKey) !== "1"; });
+    if (!saveHistory.checked) {
+      conversations = [];
+      return;
+    }
     if (currentRole !== "citizen") {
       conversations = [];
       return;
@@ -707,7 +733,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const parsed = raw ? JSON.parse(raw) : [];
       conversations = Array.isArray(parsed)
         ? parsed.filter((conv) => conv && conv.access_mode === "citizen" &&
-            typeof conv.id === "string" && conv.id).map(safeCitizenConversation)
+            typeof conv.id === "string" && conv.id).map(safeCitizenConversation).filter(recent)
         : [];
     } catch {
       conversations = [];
@@ -718,11 +744,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function saveConversationsToStorage() {
-    if (currentRole !== "citizen") return;
+    if (currentRole !== "citizen" || !saveHistory.checked) return;
     try {
       const publicConversations = conversations
         .filter((conv) => conv && conv.access_mode === "citizen")
-        .map(safeCitizenConversation);
+        .map(safeCitizenConversation).filter(recent);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(publicConversations));
     } catch (e) {
       console.warn("Failed to save conversations to storage:", e);

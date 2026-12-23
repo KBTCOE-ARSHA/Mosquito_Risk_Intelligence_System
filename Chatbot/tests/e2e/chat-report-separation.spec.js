@@ -879,3 +879,21 @@ test('document labels survive reload without exposing paths or chunk IDs', async
     await expect(page.locator('.evidence-item')).toHaveText(['Guide.pdf']);
   }
 });
+
+test('citizen history expires and opt-out survives reload', async ({page}) => {
+  const storage = 'mosquito_rag_conversations_v1';
+  await openUi(page);
+  await page.evaluate(key => localStorage.setItem(key, JSON.stringify([{
+    id: 'expired', access_mode: 'citizen', title: 'Expired conversation',
+    createdAt: new Date(Date.now() - 31 * 86400000).toISOString(), messages: []
+  }])), storage);
+  await page.reload();
+  await expect(page.locator('#conversationList')).not.toContainText('Expired conversation');
+  await page.locator('#sidebarToggleBtn').click();
+  await page.locator('#saveCitizenHistory').uncheck();
+  await page.keyboard.press('Escape');
+  await ask(page, 'What can you do?');
+  expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBeNull();
+  await page.reload();
+  await expect(page.locator('#saveCitizenHistory')).not.toBeChecked();
+});
