@@ -256,7 +256,8 @@ class GeneralHandler(CapabilityHandler):
             else None
         )
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
         answer = llm_result["response"].strip()
         from src.localized_answers import language_instruction, language_problem
@@ -664,7 +665,8 @@ class StructuredSQLHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens
+            llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
         response = UnifiedResponse.create_structured(
@@ -840,7 +842,8 @@ class RAGHandler(CapabilityHandler):
             else None
         )
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
         formatted = UnifiedResponse.create_general(
             answer=answer,
@@ -1200,7 +1203,8 @@ class RAGHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
         from src.answer_verification import cited_documents
@@ -1604,7 +1608,8 @@ class HybridHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
         from src.answer_verification import cited_documents

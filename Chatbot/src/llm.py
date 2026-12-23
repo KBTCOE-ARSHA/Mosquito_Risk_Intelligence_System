@@ -190,6 +190,7 @@ class PolicyClient:
             return dict(success=False, model=self.model, response="", latency_ms=0,
                         error="External inference blocked by policy", error_type="policy")
         result = self._generate(prompt)
+        result["provider"] = self.profile.provider
         trace = current()
         if trace is not None:
             trace.generation(result)
@@ -401,8 +402,10 @@ class OllamaLLM(PolicyClient):
                 result["error"] = error
                 return result
             result["response"] = data.get("response", "").strip()
-            result["prompt_tokens"] = data.get("prompt_eval_count")
-            result["completion_tokens"] = data.get("eval_count")
+            for field, key in (("prompt_tokens", "prompt_eval_count"), ("completion_tokens", "eval_count")):
+                value = data.get(key)
+                if type(value) is int and 0 <= value <= 100_000_000:
+                    result[field] = value
             for key in ("load_duration", "prompt_eval_duration", "eval_duration"):
                 value = data.get(key)
                 result[key + "_ms"] = round(value / 1_000_000, 2) if isinstance(value, (int, float)) else None

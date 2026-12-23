@@ -58,7 +58,18 @@ class RequestTiming:
         self.stages_ms[name] = round(self.stages_ms.get(name, 0.0) + elapsed_ms, 2)
 
     def generation(self, result: dict) -> None:
-        self.add("first_ollama_generation" if not self.model_calls else "retry_ollama_generation",
+        import hashlib
+        from src.cost_tracker import CostTracker
+
+        provider = "compatible" if result.get("provider") == "compatible" else "ollama"
+        model = str(result.get("model") or "unknown")
+        def count(key):
+            value = result.get(key)
+            return value if type(value) is int and 0 <= value <= 100_000_000 else None
+
+        prompt, completion = count("prompt_tokens"), count("completion_tokens")
+        attempt = "retry" if self.model_calls else "first"
+        self.add(f"{attempt}_{provider}_generation",
                  float(result.get("latency_ms") or 0))
         category = result.get("failure_category") or result.get("error_type")
         self.model_calls.append({
@@ -68,8 +79,11 @@ class RequestTiming:
             ) else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
-            "prompt_tokens": result.get("prompt_tokens"),
-            "completion_tokens": result.get("completion_tokens"),
+            "provider": provider,
+            "model_id": hashlib.sha256(model.encode()).hexdigest()[:12],
+            "cost_usd": CostTracker().calculate_cost(model, prompt, completion, provider=provider),
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
             "load_ms": result.get("load_duration_ms"),
             "prompt_eval_ms": result.get("prompt_eval_duration_ms"),
             "eval_ms": result.get("eval_duration_ms"),
