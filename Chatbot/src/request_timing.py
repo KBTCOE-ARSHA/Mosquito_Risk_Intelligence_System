@@ -58,15 +58,34 @@ class RequestTiming:
         self.stages_ms[name] = round(self.stages_ms.get(name, 0.0) + elapsed_ms, 2)
 
     def generation(self, result: dict) -> None:
-        self.add("first_ollama_generation" if not self.model_calls else "retry_ollama_generation",
+        import hashlib
+        from src.cost_tracker import CostTracker
+
+        provider = "compatible" if result.get("provider") == "compatible" else "ollama"
+        model = str(result.get("model") or "unknown")
+        def count(key):
+            value = result.get(key)
+            return value if type(value) is int and 0 <= value <= 100_000_000 else None
+
+        prompt, completion = count("prompt_tokens"), count("completion_tokens")
+        attempt = "retry" if self.model_calls else "first"
+        self.add(f"{attempt}_{provider}_generation",
                  float(result.get("latency_ms") or 0))
-        category = result.get("failure_category")
+        category = result.get("failure_category") or result.get("error_type")
         self.model_calls.append({
-            "failure": category if category in ("connect_timeout", "connection", "model_timeout") else None,
+            "failure": category if category in (
+                "connect_timeout", "connection", "model_timeout", "timeout", "read_timeout", "rate_limit",
+                "quota", "credentials", "model", "malformed", "budget", "upstream", "transport",
+            ) else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
-            "prompt_tokens": result.get("prompt_tokens"),
-            "completion_tokens": result.get("completion_tokens"),
+            "provider": provider,
+            "retry_after": count("retry_after"),
+            "attempted": result.get("attempted") is not False,
+            "model_id": hashlib.sha256(model.encode()).hexdigest()[:12],
+            "cost_usd": CostTracker().calculate_cost(model, prompt, completion, provider=provider),
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
             "load_ms": result.get("load_duration_ms"),
             "prompt_eval_ms": result.get("prompt_eval_duration_ms"),
             "eval_ms": result.get("eval_duration_ms"),
@@ -74,6 +93,11 @@ class RequestTiming:
         })
 
     def finish(self) -> dict:
+        attempts = [call for call in self.model_calls if call.get("attempted", True)]
+        usage = {}
+        for metric in ("prompt_tokens", "completion_tokens", "cost_usd"):
+            values = [call.get(metric) for call in attempts]
+            usage[metric] = sum(values) if None not in values else None
         return {
             "path": "/ask",
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -84,7 +108,8 @@ class RequestTiming:
             "response_complete": self.response_complete,
             "stages_ms": self.stages_ms,
             "model_calls": self.model_calls,
-            "model_call_count": len(self.model_calls),
+            "model_call_count": len(attempts),
+            "usage": usage,
             "verifier_rejections": self.verifier_rejections,
             "total_ms": round(((self.ended or perf_counter()) - self.started) * 1000, 2),
         }

@@ -112,6 +112,10 @@
             <span class="history-title">Conversations</span>
             <button type="button" id="clearHistoryBtn" class="clear-history-btn" title="Clear all saved chats" aria-label="Clear chat history">Clear</button>
           </div>
+          <label id="historyPreference">
+            <input type="checkbox" id="saveCitizenHistory" checked>
+            <span id="historyLabel">Save chats on this device for 30 days</span>
+          </label>
           <div id="conversationList" class="conversation-list" role="list" aria-label="Conversation history">
             <!-- Dynamically injected conversation items -->
           </div>
@@ -324,12 +328,12 @@
             <div class="proof-card-header">
               <span class="proof-check">✓</span>
               <div class="proof-text-col">
-                <div class="proof-title">Local AI</div>
-                <div class="proof-badge-label">Models execute locally</div>
+                <div class="proof-title">Text processing</div>
+                <div class="proof-badge-label" id="text-processing">Check server settings</div>
               </div>
             </div>
             <div class="proof-detail">
-              Inference runs via local Ollama runtime and on-device embeddings. Prompts and queries never transmit to third-party cloud APIs.
+              The server may send public questions and public evidence to an external model. Avoid entering personal details.
             </div>
           </div>
 

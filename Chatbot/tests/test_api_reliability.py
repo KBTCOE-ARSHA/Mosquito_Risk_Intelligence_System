@@ -225,7 +225,7 @@ def test_readiness_checks_do_not_return_exception_or_endpoint_details(monkeypatc
         def is_available(self):
             raise RuntimeError("internal ollama endpoint detail")
 
-    monkeypatch.setattr(api, "OllamaLLM", FailingOllama)
+    monkeypatch.setattr(api, "create_text_generator", lambda profile: FailingOllama())
     ollama = api._check_ollama()
     assert ollama["error"] == "Ollama check failed"
     assert "base_url" not in ollama
@@ -262,7 +262,7 @@ def _stub_ollama(monkeypatch, available=True):
         def is_available(self):
             return available
 
-    monkeypatch.setattr(api, "OllamaLLM", StubOllama)
+    monkeypatch.setattr(api, "create_text_generator", lambda profile: StubOllama())
 
 
 def _stub_pipeline_build(monkeypatch):

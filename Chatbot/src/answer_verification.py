@@ -69,16 +69,62 @@ def authorized_evidence_text(documents: Iterable[object]) -> str:
     )
 
 
+def cited_documents(answer, documents):
+    """Resolve one-based prompt positions only within the authorized list."""
+    docs = list(documents)
+    text = _HEADER_LINE.sub("", answer)
+    if re.search(r"\[\s*chunk", _CITATION.sub("", text), re.I):
+        return []
+    selected = {}
+    for citation in _CITATION.findall(text):
+        for number in re.findall(r"\d+", citation):
+            if len(number) > 9 or not 1 <= int(number) <= len(docs):
+                return []
+            selected[int(number)] = docs[int(number) - 1]
+    return list(selected.values()) if selected else docs
+
+
+def _claim_supported(answer, evidence):
+    # Conservative English lexical screen. Translated text also has separate
+    # language, number, place and bounded recovery checks in the handlers.
+    source = _content_tokens(evidence)
+    attributes = {"always", "only", "never", "exclusively", "night", "daytime",
+                  "cure", "cures", "fatal", "harmless", "guaranteed", "not"}
+    from src.response_formatter import strip_model_preamble
+    clean = strip_model_preamble(_CITATION.sub("", _HEADER_LINE.sub("", answer)))
+    for sentence in re.split(r"[.!?\n]+", clean):
+        tokens = _content_tokens(sentence)
+        if not tokens or re.search(r"[\u0900-\u097f]", sentence):
+            continue
+        # A supported second clause must not mask an invented attribute.
+        # Check the object of possession separately from the subject and
+        # other predicates, allowing only attributes found in the evidence.
+        for attribute in re.findall(
+            r"\b(?:has|have|having|features|possesses)\s+(.+?)(?=\s+(?:and|but|or|which|that)\b|[,;:]|$)",
+            sentence, re.I,
+        ):
+            terms = _content_tokens(attribute)
+            if terms and not any(terms <= _content_tokens(line) for line in evidence.splitlines()):
+                return False
+        if (tokens & attributes) - source:
+            return False
+        if len(tokens) >= 2 and len(tokens & source) * 2 < len(tokens):
+            return False
+    return True
+
+
 def verify_grounded_answer(
     answer: str,
     authorized_documents: Iterable[object],
     *,
     require_lexical_support: bool = False,
+    deterministic: bool = False,
 ) -> bool:
     from src.request_timing import span
     with span("verification"):
         accepted = _verify_grounded_answer(
-            answer, authorized_documents, require_lexical_support=require_lexical_support
+            answer, authorized_documents, require_lexical_support=require_lexical_support,
+            deterministic=deterministic
         )
     if not accepted:
         from src.request_timing import current
@@ -93,6 +139,7 @@ def _verify_grounded_answer(
     authorized_documents: Iterable[object],
     *,
     require_lexical_support: bool = False,
+    deterministic: bool = False,
 ) -> bool:
     """Reject deterministic high-risk claims absent from authorized evidence.
 
@@ -102,7 +149,10 @@ def _verify_grounded_answer(
     """
     if not isinstance(answer, str) or not answer.strip():
         return False
-    evidence = authorized_evidence_text(authorized_documents)
+    selected = cited_documents(answer, authorized_documents)
+    evidence = authorized_evidence_text(selected)
+    if not deterministic and not _claim_supported(answer, evidence):
+        return False
     if not evidence.strip():
         return False
 

@@ -32,8 +32,8 @@ For a failed chat request, match the browser’s X-Request-ID header to the entr
 3. **Structured answers from the database.** Deterministic, parameterized, read-only SQL over
    the synthetic surveillance DB; values in answers come from SQLite, not the model, and are
    labelled as demo data.
-4. **Local LLM** (Ollama `llama3.2:3b`) phrases grounded answers and safe general knowledge;
-   it must not invent current, official or NMC-specific facts.
+4. **Text inference** defaults to Ollama `llama3.2:3b` for grounded answers and general knowledge.
+   The model must not invent current, official or NMC-specific facts.
 5. **Citizen reporting.** Photo + optional GPS submission. An optional local vision model
    (`qwen2.5-vl:3b`) adds an **advisory** assessment; the citizen gets a receipt without
    location, zone or staff data.
@@ -52,7 +52,7 @@ For a failed chat request, match the browser’s X-Request-ID header to the entr
   boundaries. Jurisdiction is assigned by a human dispatcher, not derived from GPS.
 - Staff identity is local bearer tokens (no SSO/OIDC); rate limiting and state are
   per-process. Use one worker. SQLite stores operational records, with Chroma or Pinecone for retrieval.
-- Answer quality depends on the small local model; without Ollama, RAG answers fall back to
+- When text generation fails, RAG answers can fall back to
   extractive guideline text and general questions return limited responses.
 - Citizens cannot yet track report status; there are no structured observation fields or
   officer intervention lifecycle (deferred P1 items in `TASKS.md`).
@@ -103,6 +103,7 @@ python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
   instead of demo data, set `ADMIN_TOKEN` and run `python -m src.staff_cli bootstrap --name "<name>"`.
 - Pinecone is optional; leave `PINECONE_API_KEY` unset to use the local Chroma index.
   Copying `.env.example` to `.env` is optional — the defaults are local.
+- See [text provider setup, privacy and readiness](docs/TEXT_PROVIDERS.md) before enabling external processing.
 - The text model is selected by configuration: `LLM_PROVIDER=ollama` and
   `OLLAMA_MODEL=llama3.2:3b` by default. `OLLAMA_BASE_URL`, `OLLAMA_TIMEOUT`,
   `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_OUTPUT_TOKENS`, `OLLAMA_NUM_CTX`, `OLLAMA_TEMPERATURE`,
@@ -117,7 +118,7 @@ Open:
 
 - Citizen assistant (ARSHA): `http://127.0.0.1:8000/ui`
 - Staff dashboard: `http://127.0.0.1:8000/dashboard` (paste a staff token)
-- Health: `http://127.0.0.1:8000/health/ready` returns 503 until the background pipeline, serving index, synthetic surveillance DB and configured model tag are available. Use `/health/live` for process liveness.
+- Health: `http://127.0.0.1:8000/health/ready` returns 503 until the background pipeline, serving index, synthetic surveillance DB and selected provider checks pass. Compatible mode checks configuration only. Use `/health/live` for process liveness.
 
 ---
 
@@ -130,12 +131,12 @@ python scripts/seed_demo.py
 python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
-1. For live chat, run `python scripts/bootstrap.py --require-ollama` during preparation.
+1. For local Ollama chat, run `python scripts/bootstrap.py --require-ollama` during preparation.
    A successful warm-up confirms a completed text response at that moment. The default
    demo mode warns on failure. Read-only `--check` lists models without generating text.
 2. **`python scripts/seed_demo.py`:** keep the two printed staff tokens for the dashboard.
 3. **Start the server,** then check `http://127.0.0.1:8000/health/ready` until it reports
-   `"status":"ready"`. Before routing public traffic run `python scripts/check_chat_ready.py` on the API host and require exit code 0. See [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for lazy startup and degraded service.
+   `"status":"ready"`. For local Ollama admission run `python scripts/check_chat_ready.py` on the API host and require exit code 0. See [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for lazy startup and degraded service.
 4. **Optional rehearsal:** with the server running, `python eval/demo_questions.py
    http://127.0.0.1:8000` asks the tested demo questions. It prints each answer's route and
    sources and fails if an answer claims official NMC facts or omits the synthetic-data notice.

@@ -28,6 +28,17 @@ from src.response_schema import UnifiedResponse, REFUSAL_ANSWER
 
 # ── Answer Sanitization (Task 8 Integration Surface) ──────────────────
 
+def strip_model_preamble(text: str) -> str:
+    # Remove common model preambles while preserving any factual sentence that
+    # follows them. These phrases describe prompt mechanics, not the answer.
+    return re.sub(
+        r'(?im)^\s*(?:based on|according to)\s+(?:the\s+)?(?:provided|retrieved|available)\s+'
+        r'(?:context|data|documents?|information)\s*[,;:]?\s*',
+        '',
+        text,
+    )
+
+
 def sanitize_answer_text(text: str) -> str:
     """
     Clean backend answer text before it crosses the integration boundary.
@@ -44,16 +55,7 @@ def sanitize_answer_text(text: str) -> str:
     if not text:
         return ""
 
-    sanitized = text
-
-    # Remove common model preambles while preserving any factual sentence that
-    # follows them. These phrases describe prompt mechanics, not the answer.
-    sanitized = re.sub(
-        r'(?im)^\s*(?:based on|according to)\s+(?:the\s+)?(?:provided|retrieved|available)\s+'
-        r'(?:context|data|documents?|information)\s*[,;:]?\s*',
-        '',
-        sanitized,
-    )
+    sanitized = strip_model_preamble(text)
 
     # Remove chunk metadata headers that leaked into the answer
     # e.g., "[Chunk 1] | Source: who_guidelines.pdf | Chunk ID: 5"

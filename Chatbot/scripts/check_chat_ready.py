@@ -32,7 +32,7 @@ def valid_reply(capability, data):
     return True
 
 
-def check(client, base):
+def check(client, base, *, allow_external=False):
     stage = "readiness"
     try:
         response = client.get(base + "/health/ready", timeout=5, allow_redirects=False)
@@ -42,6 +42,9 @@ def check(client, base):
         if (health.get("status") != "ready" or health.get("pipeline_loaded") is not True
                 or health.get("structured_data_ready") is not True):
             return stage
+        provider = health.get("text_provider") or {}
+        if not allow_external and (health.get("external_text") or provider.get("provider") == "compatible"):
+            return "external generation disabled"
         for stage, question in CASES:
             response = client.post(base + "/ask", json={"question": question, "language": "en"},
                                    timeout=60, allow_redirects=False)
@@ -57,9 +60,11 @@ def check(client, base):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--allow-external", action="store_true",
+                        help="Send synthetic questions to the configured external model. May incur charges.")
     args = parser.parse_args()
     with requests.Session() as session:
         session.trust_env = False
-        failure = check(session, f"http://127.0.0.1:{args.port}")
+        failure = check(session, f"http://127.0.0.1:{args.port}", allow_external=args.allow_external)
     print(f"FAIL {failure}" if failure else "PASS readiness and representative chat requests")
     raise SystemExit(int(failure is not None))

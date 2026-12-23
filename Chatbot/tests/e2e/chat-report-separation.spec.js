@@ -389,7 +389,13 @@ for (const outcome of ['receipt', 'network', 'invalid', '503']) {
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     page.on('request', r => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+    const retryKeys = [];
     await page.route('**/reports', async route => {
+      const key = route.request().headers()['idempotency-key'];
+      expect(key).toMatch(/^[0-9a-f-]{36}$/);
+      expect(route.request().postDataBuffer().toString()).toContain('name="idempotency_key"\r\n\r\n' + key);
+      retryKeys.push(key);
+      expect(key).toBe(retryKeys[0]);
       if (posts.length === 1) {
         await gate;
         if (outcome === 'network') return route.abort('connectionreset');
@@ -879,3 +885,102 @@ test('document labels survive reload without exposing paths or chunk IDs', async
     await expect(page.locator('.evidence-item')).toHaveText(['Guide.pdf']);
   }
 });
+
+test('citizen history expires and opt-out survives reload', async ({page}) => {
+  const storage = 'mosquito_rag_conversations_v1';
+  await openUi(page);
+  await page.evaluate(key => localStorage.setItem(key, JSON.stringify([{
+    id: 'expired', access_mode: 'citizen', title: 'Expired conversation',
+    createdAt: new Date(Date.now() - 31 * 86400000).toISOString(), messages: []
+  }])), storage);
+  await page.reload();
+  await expect(page.locator('#conversationList')).not.toContainText('Expired conversation');
+  await page.locator('#sidebarToggleBtn').click();
+  await page.locator('#saveCitizenHistory').uncheck();
+  await page.keyboard.press('Escape');
+  await ask(page, 'What can you do?');
+  expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBeNull();
+  await page.reload();
+  await expect(page.locator('#saveCitizenHistory')).not.toBeChecked();
+});
+
+for (const embedded of [false, true]) {
+  test('provider recovery on ' + (embedded ? 'embedded dashboard' : 'mobile chat'), async ({page}) => {
+    await page.setViewportSize({width: 390, height: 844});
+    await page.route('https://**', route => route.abort());
+    await page.route('**/health/ready', route => route.fulfill({json: {
+      status: 'ready', external_text: true,
+      text_provider: {provider: 'compatible', available: true, check: 'configuration_only'}
+    }}));
+    let calls = 0;
+    await page.route('**/ask', route => ++calls === 1
+      ? route.fulfill({status: 503, headers: {'Retry-After':'5'}, json: {
+        metadata: {error_type:'llm_unavailable', provider_error:'rate_limit'}, detail:'private error'}})
+      : route.fulfill({json: {answer:'Recovered answer', sources:[], metadata:{route:'general'}}}));
+    if (embedded) {
+      await page.route('**/fixture-host', route => route.fulfill({contentType:'text/html',
+        body:'<style>body{margin:0}iframe{border:0;width:100%;height:100vh}</style><iframe sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" src="/dashboard"></iframe>'}));
+      await page.goto('/fixture-host');
+      await page.frameLocator('iframe').locator('a[href="/ui"]').click();
+    } else await page.goto('/ui');
+    const ui = embedded ? page.frameLocator('iframe') : page;
+    await expect(ui.locator('#statusIndicator')).toContainText('Configured');
+    await ui.locator('#questionInput').fill('Hello');
+    await ui.locator('#sendBtn').click();
+    await expect(ui.locator('#chatStream')).toContainText('Try again in 5 seconds');
+    await expect(ui.locator('#chatStream')).not.toContainText('private error');
+    await ui.getByRole('button', {name:'Retry query'}).click();
+    await expect(ui.locator('#chatStream')).toContainText('Recovered answer');
+    await expect(ui.locator('#questionInput')).toBeEnabled();
+    expect(calls).toBe(2);
+  });
+}
+
+test('a completed chat preserves trust dialog focus', async ({page}) => {
+  await openUi(page);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/ask', async route => {
+    await pending;
+    await route.fulfill({json: {answer:'Delayed answer'}});
+  });
+  await page.locator('#questionInput').fill('Hello');
+  await page.locator('#sendBtn').click();
+  await page.locator('#sovereigntyToggleBtn').click();
+  await expect(page.locator('#sovereigntyCloseBtn')).toBeFocused();
+  release();
+  await expect(page.locator('#sendBtn')).toBeEnabled();
+  await expect(page.locator('#sovereigntyCloseBtn')).toBeFocused();
+});
+
+for (const [lang, ready, setup, badge, sources] of [
+  ['en', 'Configured', 'administrator', 'Demo data', 'Sources'],
+  ['hi', 'कॉन्फ़िगर', 'व्यवस्थापक', 'डेमो डेटा', 'स्रोत'],
+  ['mr', 'संरचित', 'प्रशासक', 'नमुना माहिती', 'संदर्भ'],
+]) {
+  test('localized provider and provenance at mobile width ' + lang, async ({page}) => {
+    await page.setViewportSize({width: 360, height: 780});
+    await page.route('https://**', r => r.abort());
+    await page.route('**/health/ready', r => r.fulfill({json: {
+      status:'ready', external_text:true, text_provider:{check:'configuration_only', available:true}
+    }}));
+    let calls = 0;
+    await page.route('**/ask', r => ++calls === 1
+      ? r.fulfill({status:503, json:{metadata:{error_type:'llm_unavailable',provider_error:'credentials'}}})
+      : r.fulfill({json:{answer:'Sample', sources:[{document:'guide.pdf'}],
+          metadata:{language:lang, route:'structured', data_provenance:'synthetic_demo_surveillance_database'}}}));
+    await page.goto('/ui');
+    await page.locator('#langSelect').selectOption(lang);
+    await expect(page.locator('#statusIndicator')).toContainText(ready);
+    await page.locator('#questionInput').fill('Hello');
+    await page.locator('#questionInput').press('Enter');
+    await expect(page.locator('#chatStream')).toContainText(setup);
+    await expect(page.locator('#chatStream .msg-row.assistant button[data-query="Hello"]')).toHaveCount(0);
+    await ask(page, 'Demo figures');
+    await expect(page.locator('.demo-note')).toContainText(badge);
+    await expect(page.locator('.evidence-summary')).toContainText(sources);
+    await page.locator('.evidence-summary').press('Enter');
+    await expect(page.locator('.evidence-list')).toContainText('guide.pdf');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+}

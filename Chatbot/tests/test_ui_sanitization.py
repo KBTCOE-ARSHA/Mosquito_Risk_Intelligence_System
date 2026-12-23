@@ -106,6 +106,9 @@ const localStorage = {{
   setItem: (key, value) => values.set(key, value),
   removeItem: (key) => values.delete(key),
 }};
+const window = {{ addEventListener() {{}} }};
+const document = {{ getElementById: () => ({{ checked: true, addEventListener() {{}} }}) }};
+function tryStorage(operation) {{ operation(); }}
 let currentRole = {json.dumps(role)};
 let conversations = {json.dumps(in_memory or [])};
 {storage_functions}

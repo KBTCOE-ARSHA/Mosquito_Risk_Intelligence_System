@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
+from src.llm import generate_public
 from src.access_policy import filter_authorized_documents
 from src.multilingual import retrieval_query
 from src.hotspot_provider import HotspotProvider, HotspotQuery, HotspotState, SQLiteHotspotProvider, query_hotspots
@@ -44,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 def _form_retry_has_budget(started_at: float, first_result: dict) -> bool:
     """One wording retry is useful only while it can still fit the chat budget."""
-    if not first_result.get("success"):
+    if not first_result.get("success") or first_result.get("provider") == "compatible":
         return False
     budget = _env_float("OLLAMA_RETRY_BUDGET_SECONDS", 20.0)
     return budget > 0 and (time.time() - started_at) < budget
@@ -212,7 +213,7 @@ class GeneralHandler(CapabilityHandler):
                 request.raw_query, language=request.language,
                 normalized_question=request.normalized_query,
             )
-        llm_result = self.llm.generate(prompt)
+        llm_result = generate_public(self.llm, prompt, request)
         llm_ms = llm_result.get("latency_ms", 0.0)
 
         if not llm_result.get("success") or not llm_result.get("response"):
@@ -255,7 +256,8 @@ class GeneralHandler(CapabilityHandler):
             else None
         )
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
         answer = llm_result["response"].strip()
         from src.localized_answers import language_instruction, language_problem
@@ -663,7 +665,8 @@ class StructuredSQLHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens
+            llm_result.get("model", "structured_engine"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
         response = UnifiedResponse.create_structured(
@@ -729,11 +732,14 @@ class StructuredSQLHandler(CapabilityHandler):
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "structured_engine"),
-                capability=Capability.STRUCTURED_SQL.value,
-            ),
         )
+        if llm_result.get("success") and raw_response != deterministic_answer:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "structured_engine"),
+                    capability=Capability.STRUCTURED_SQL.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,
@@ -836,7 +842,8 @@ class RAGHandler(CapabilityHandler):
             else None
         )
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
         formatted = UnifiedResponse.create_general(
             answer=answer,
@@ -1082,7 +1089,7 @@ class RAGHandler(CapabilityHandler):
             )
 
         # 6. LLM Generation
-        llm_result = self.llm.generate(prompt)
+        llm_result = generate_public(self.llm, prompt, request, expanded_docs)
         llm_ms = llm_result.get("latency_ms", 0.0)
         generation_attempts = 1
         retry_reason = None
@@ -1173,7 +1180,8 @@ class RAGHandler(CapabilityHandler):
         # rejected chunk is available to this check.
         from src.capability_routing import can_general_fallback
 
-        if (not verify_grounded_answer(raw_response, expanded_docs)
+        deterministic = bool(localized_recovery) or not llm_result.get("success")
+        if (not verify_grounded_answer(raw_response, expanded_docs, deterministic=deterministic)
                 or language_problem(raw_response, lang, request.raw_query)
                 or prevention_problem(raw_response, facts)
                 or (lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I))):
@@ -1195,9 +1203,12 @@ class RAGHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
+        from src.answer_verification import cited_documents
+        expanded_docs = cited_documents(raw_response, expanded_docs)
         # 7. Deduplicated Source Entries
         sources: List[SourceEntry] = []
         seen_sources: Set[tuple] = set()
@@ -1293,12 +1304,14 @@ class RAGHandler(CapabilityHandler):
                     classification=cls_val,
                 ))
 
-        evidence_items = tuple(doc_evidence) + (
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "unknown"),
-                capability=Capability.RAG.value,
-            ),
-        )
+        evidence_items = tuple(doc_evidence)
+        if not deterministic:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "unknown"),
+                    capability=Capability.RAG.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,
@@ -1575,6 +1588,7 @@ class HybridHandler(CapabilityHandler):
                 if guidance.strip():
                     raw_response = f"{deterministic_db_answer}\n\n{guidance.strip()}"
 
+        model_guidance = bool(llm_result.get("success") and raw_response != deterministic_db_answer)
         if lang in ("mr", "hi") and deterministic_db_answer:
             from src.localized_answers import language_problem, prevention_facts, prevention_problem, render_prevention_facts
             from src.answer_verification import guidance_only_text, verify_grounded_answer
@@ -1584,6 +1598,7 @@ class HybridHandler(CapabilityHandler):
                     or prevention_problem(guidance, facts)
                     or not re.search(r"\[Chunk\s+\d+\]", guidance, re.I)):
                 raw_response = deterministic_db_answer
+                model_guidance = False
                 if facts:
                     supported = render_prevention_facts(facts)
                     if verify_grounded_answer(supported, expanded_docs):
@@ -1593,9 +1608,12 @@ class HybridHandler(CapabilityHandler):
         completion_tokens = llm_result.get("completion_tokens")
         total_tokens = (prompt_tokens + completion_tokens) if (prompt_tokens is not None and completion_tokens is not None) else None
         cost_usd = self.cost_tracker.calculate_cost(
-            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens
+            llm_result.get("model", "unknown"), prompt_tokens, completion_tokens,
+            provider=llm_result.get("provider"),
         )
 
+        from src.answer_verification import cited_documents
+        expanded_docs = cited_documents(raw_response, expanded_docs)
         # 7. Deduplicated Source Entries (documents + database)
         sources: List[SourceEntry] = []
         seen_sources: Set[tuple] = set()
@@ -1701,11 +1719,14 @@ class HybridHandler(CapabilityHandler):
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "unknown"),
-                capability=Capability.HYBRID_RAG_SQL.value,
-            ),
         )
+        if model_guidance:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "unknown"),
+                    capability=Capability.HYBRID_RAG_SQL.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,
