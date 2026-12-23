@@ -47,3 +47,33 @@ def test_single_attempt(config, monkeypatch, status, body, error):
     assert result.get("error_type") == error
     assert result["success"] == (error is None)
     assert "dummy-private" not in repr((client.profile, result))
+
+
+@pytest.mark.parametrize("exc,category", [
+    (requests.ConnectTimeout, "connect_timeout"),
+    (requests.ReadTimeout, "read_timeout"),
+    (requests.ConnectionError, "connection"),
+])
+def test_transport_categories(config, monkeypatch, exc, category):
+    monkeypatch.setattr(requests.Session, "post", Mock(side_effect=exc("private")))
+    result = create_text_generator().generate("question", public=True)
+    assert result["error_type"] == category
+    assert "private" not in str(result)
+
+
+def test_rate_limit_blocks_repeated_transport_until_cooldown(config, monkeypatch):
+    from src import llm
+    now = Mock(return_value=10)
+    monkeypatch.setattr(llm, "monotonic", now, raising=False)
+    reply = Mock(status_code=429, headers={"Retry-After": "12"})
+    reply.json.return_value = {}
+    post = Mock(return_value=reply)
+    monkeypatch.setattr(requests.Session, "post", post)
+    client = create_text_generator()
+    assert client.generate("one", public=True)["retry_after"] == 12
+    now.return_value = 15
+    assert client.generate("two", public=True)["retry_after"] == 7
+    post.assert_called_once()
+    now.return_value = 23
+    client.generate("three", public=True)
+    assert post.call_count == 2

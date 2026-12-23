@@ -74,12 +74,14 @@ class RequestTiming:
         category = result.get("failure_category") or result.get("error_type")
         self.model_calls.append({
             "failure": category if category in (
-                "connect_timeout", "connection", "model_timeout", "timeout", "rate_limit",
+                "connect_timeout", "connection", "model_timeout", "timeout", "read_timeout", "rate_limit",
                 "quota", "credentials", "model", "malformed", "budget", "upstream", "transport",
             ) else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
             "provider": provider,
+            "retry_after": count("retry_after"),
+            "attempted": result.get("attempted") is not False,
             "model_id": hashlib.sha256(model.encode()).hexdigest()[:12],
             "cost_usd": CostTracker().calculate_cost(model, prompt, completion, provider=provider),
             "prompt_tokens": prompt,

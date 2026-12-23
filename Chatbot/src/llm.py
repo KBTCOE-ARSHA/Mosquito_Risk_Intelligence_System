@@ -19,6 +19,9 @@ from typing import Protocol
 from urllib.parse import urlsplit
 import os
 import time
+from math import ceil
+from threading import Lock
+from time import monotonic
 from dataclasses import dataclass, field
 from typing import Dict, Any, Optional
 
@@ -205,6 +208,8 @@ class CompatibleClient(PolicyClient):
         self.profile = profile
         self.model = profile.model
         self.base_url = profile.base_url
+        self._cooldown_lock = Lock()
+        self._retry_at = 0.0
 
     def is_available(self):
         return bool(self.profile.api_key and self.profile.allow_external)
@@ -227,6 +232,11 @@ class CompatibleClient(PolicyClient):
         try:
             if remaining <= 0:
                 return fail("budget")
+            with self._cooldown_lock:
+                delay = self._retry_at - monotonic()
+            if delay > 0:
+                result.update(retry_after=ceil(delay), attempted=False)
+                return fail("rate_limit")
             with requests.Session() as session:
                 session.trust_env = False
                 response = session.post(
@@ -243,6 +253,13 @@ class CompatibleClient(PolicyClient):
                         return fail("quota")
                 except (KeyError, TypeError, ValueError):
                     pass
+                raw_delay = response.headers.get("Retry-After")
+                delay = (int(raw_delay) if isinstance(raw_delay, str) and len(raw_delay) <= 9
+                         and raw_delay.isdecimal() else 5)
+                with self._cooldown_lock:
+                    now = monotonic()
+                    self._retry_at = max(self._retry_at, now + min(300, max(1, delay)))
+                    result["retry_after"] = ceil(self._retry_at - now)
                 return fail("rate_limit")
             if status != 200:
                 return fail({401: "credentials", 403: "credentials", 404: "model",
@@ -260,8 +277,14 @@ class CompatibleClient(PolicyClient):
                         result[name] = count
             result.update(success=True, response=answer.strip())
             return result
+        except requests.ConnectTimeout:
+            return fail("connect_timeout")
+        except requests.ReadTimeout:
+            return fail("read_timeout")
         except requests.Timeout:
             return fail("timeout")
+        except requests.ConnectionError:
+            return fail("connection")
         except (KeyError, TypeError, IndexError, ValueError):
             return fail("malformed")
         except requests.RequestException:

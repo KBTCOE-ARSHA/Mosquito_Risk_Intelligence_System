@@ -1052,8 +1052,8 @@ async def ask(
                 reason = trace.model_calls[-1].get("failure")
                 if reason:
                     result["metadata"]["provider_error"] = reason
-                    if reason in {"rate_limit", "upstream", "transport", "connection"}:
-                        response.headers["Retry-After"] = "5"
+                    if reason in {"rate_limit", "upstream", "transport", "connection", "connect_timeout"}:
+                        response.headers["Retry-After"] = str(trace.model_calls[-1].get("retry_after") or 5)
             response.status_code = 503
         if conversation is not None:
             result.update(conversation_id=conversation.conversation_id,
