@@ -68,7 +68,7 @@ The architecture strictly maintains **two distinct levels of authorization**:
 
 ## 5. Typed Execution Contracts
 
-Defined in [`src/capability_contracts.py`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/src/capability_contracts.py):
+Defined in [`src/capability_contracts.py`](../src/capability_contracts.py):
 
 ### `CapabilityRequest`
 ```python

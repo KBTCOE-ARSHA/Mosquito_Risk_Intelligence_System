@@ -34,7 +34,10 @@ src/response_formatter.py (Presentation Layer)
   That database is **synthetic/demo data** seeded by `src/seed_db.py`, not authoritative
   NMC surveillance data (see `DATASET.md`). Citizen reports stay separate in
   `data/structured/reports.db`.
-- `src/api.py`: FastAPI app serving the ARSHA UI (`/ui`), staff dashboard (`/dashboard`), `/ask`, citizen reports, hotspot candidates, operational GIS and health probes. The pipeline is lazy-loaded; `/health/ready` requires a non-empty retrieval index (local Chroma by default, Pinecone when `PINECONE_API_KEY` is set) and a reachable Ollama model.
+- `src/api.py` serves the UI, dashboard, chat, report and GIS routes. Background preload is the default. With `ARSHA_PRELOAD_PIPELINE=0`, a private chat request must initialize the pipeline. Readiness requires a loaded pipeline, a positive active index count, usable structured hotspot data and the configured model tag.
+- `src/rate_limit.py` applies browser and peer windows before body processing. The session cookie groups browser requests independently of staff identity. Clients without a valid cookie share a peer allowance.
+- `src/inference_capacity.py` shares a process-local slot pool across ordinary chat and optional photo assessment. Busy chat returns 503 with Retry-After. Reports can continue to human review with indeterminate assessment.
+- `src/request_timing.py` observes POST /ask through HTTP response handling, including early rejections and response validation. A completed application send cannot establish browser receipt.
 - `src/hybrid_retriever.py`: Combines dense vector search (`all-MiniLM-L6-v2`; local Chroma by default, optional Pinecone) and sparse BM25. Retrieved evidence is filtered by the caller's role before any prompt is built (`docs/AUTHORIZATION_AWARE_RETRIEVAL.md`).
 - `src/reranker.py`: Rescores top candidates using Cross-Encoder model.
 - `src/parent_child_retriever.py`: Swaps 500-char child chunks with 1500-char parent context.
@@ -52,4 +55,4 @@ src/response_formatter.py (Presentation Layer)
 - `src/reports.py`: Citizen reports intake, multimodal vision screening snapshots, verification state machine, and audit log in `data/structured/reports.db`.
 - `src/operations.py`: Hotspot candidates, human-only decisions and explicit promotion to operational hotspots (with a promotion-time jurisdiction snapshot), audit events, and staff GIS coordinates resolved from verified report GPS in `data/structured/operations.db`. Public operational GIS is fail-closed.
 - `src/policy_engine.py` / `src/access_policy.py`: Centralized server-side authorization decisions (role, permission, zone scope, classification).
-- `scripts/bootstrap.py`: Idempotent local setup and `--check` preflight; `scripts/seed_demo.py`: synthetic demo staff/reports/candidates.
+- `scripts/bootstrap.py`: Local preparation, strict generation verification with `--require-ollama` and a separate read-only `--check` inventory; `scripts/seed_demo.py`: synthetic demo staff/reports/candidates.

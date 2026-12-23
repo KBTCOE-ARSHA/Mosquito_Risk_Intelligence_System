@@ -42,12 +42,8 @@ def _report_result(*, image: bool = False) -> dict[str, object]:
 def isolated_report_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(reports, "REPORTS_DB_PATH", tmp_path / "reports.db")
     monkeypatch.setattr(reports, "UPLOADS_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(
-        api.app.state,
-        "public_rate_limiter",
-        SlidingWindowRateLimiter(
-            {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
-        ),
+    api.app.state.public_rate_limiter = SlidingWindowRateLimiter(
+        {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
     )
     reports.init_reports_db()
 
@@ -137,12 +133,8 @@ def test_successful_async_submission_preserves_persistence_and_audit(monkeypatch
     )
 
     with TestClient(api.app) as client:
-        monkeypatch.setattr(
-            api.app.state,
-            "public_rate_limiter",
-            SlidingWindowRateLimiter(
-                {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
-            ),
+        api.app.state.public_rate_limiter = SlidingWindowRateLimiter(
+            {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
         )
         response = client.post(
             "/reports",
@@ -177,12 +169,8 @@ def test_vision_failure_remains_advisory_and_report_is_persisted(monkeypatch):
     monkeypatch.setattr(vision.VisionAssessmentClient, "assess_image", failing_assessment)
 
     with TestClient(api.app) as client:
-        monkeypatch.setattr(
-            api.app.state,
-            "public_rate_limiter",
-            SlidingWindowRateLimiter(
-                {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
-            ),
+        api.app.state.public_rate_limiter = SlidingWindowRateLimiter(
+            {"ask": 100, "reports": 100}, window_seconds=60, max_keys=100
         )
         response = client.post(
             "/reports",
@@ -210,12 +198,8 @@ def test_rate_limited_report_never_reaches_upload_or_processing(monkeypatch):
     monkeypatch.setattr(api, "_read_validated_photo", read_photo)
 
     with TestClient(api.app) as client:
-        monkeypatch.setattr(
-            api.app.state,
-            "public_rate_limiter",
-            SlidingWindowRateLimiter(
-                {"ask": 100, "reports": 1}, window_seconds=60, max_keys=100
-            ),
+        api.app.state.public_rate_limiter = SlidingWindowRateLimiter(
+            {"ask": 100, "reports": 1}, window_seconds=60, max_keys=100
         )
         allowed = client.post("/reports", data={"user_query": "Allowed"})
         rejected = client.post(

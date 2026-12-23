@@ -717,15 +717,26 @@
       }
     }
 
+    const SESSION_TIMEOUT_MS = 10000;
     authBtn.addEventListener("click", async () => {
       const val = tokenInput.value.trim();
-      if (!val) return;
+      if (!val || authBtn.disabled) return;
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), SESSION_TIMEOUT_MS);
       authBtn.disabled = true;
+      tokenInput.disabled = true;
+      authStatusText.textContent = "Verifying staff access…";
+      authStatusText.style.color = "var(--text-secondary)";
       try {
         const resp = await fetch(`${API_BASE}/auth/session`, {
           headers: { "Authorization": `Bearer ${val}` },
           cache: "no-store",
+          signal: controller.signal,
         });
+        if (!resp.ok) {
+          resp.body?.cancel().catch(() => {});
+          if (![401, 403].includes(resp.status)) throw new Error("Session unavailable");
+        }
         const session = resp.ok ? await resp.json() : null;
         if (!session || !session.authenticated) {
           staffSessionEpoch += 1;
@@ -743,9 +754,13 @@
         tokenInput.value = "";
         updateAuthUI();
       } catch (err) {
-        authStatusText.textContent = `Could not verify token: ${err.message}`;
+        authStatusText.textContent = controller.signal.aborted
+          ? "Staff verification timed out. Please try again."
+          : "Could not verify staff access. Please try again.";
         authStatusText.style.color = "#ef4444";
       } finally {
+        clearTimeout(deadline);
+        tokenInput.disabled = false;
         authBtn.disabled = false;
       }
     });
@@ -1022,20 +1037,19 @@
         }
 
         if (resp.status === 409) {
-          const err = await resp.json().catch(() => ({}));
-          alert(`Not applied: ${err.detail || "this report was already reviewed"}. Reloading the queue.`);
-          loadReports();
-          return;
-        }
-        if (!resp.ok) {
-          const err = await resp.json().catch(() => ({}));
-          alert(`Update failed: ${err.detail || resp.statusText}`);
-          return;
+          alert("This report has changed. Reloading the queue.");
+        } else if (!resp.ok) {
+          alert("Update not confirmed. Check the queue before making another change.");
+        } else {
+          // Consume the no-store PATCH receipt before refreshing the queue.
+          await resp.json();
+          if (!isCurrentStaffRequest(requestContext)) return;
         }
         loadReports();
-      } catch (err) {
+      } catch {
         if (!isCurrentStaffRequest(requestContext)) return;
-        alert(`Error updating report: ${err.message}`);
+        alert("Update not confirmed. Check the queue before making another change.");
+        loadReports();
       }
     }
 

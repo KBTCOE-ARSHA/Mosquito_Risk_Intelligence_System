@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+from src import inference_capacity
 from PIL import Image
 from dotenv import load_dotenv
 
@@ -235,11 +236,17 @@ class VisionAssessmentClient:
         }
 
         try:
-            resp = requests.post(
-                self.generate_url,
-                json=payload,
-                timeout=self.timeout,
-            )
+            slots = inference_capacity.slots
+            if not slots.acquire(blocking=False):
+                return self._fallback_result(error="Inference capacity busy")
+            try:
+                resp = requests.post(
+                    self.generate_url,
+                    json=payload,
+                    timeout=self.timeout,
+                )
+            finally:
+                slots.release()
             if resp.status_code != 200:
                 logger.warning(
                     "Ollama vision request returned status %s",

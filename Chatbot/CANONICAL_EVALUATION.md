@@ -1,7 +1,6 @@
 # Canonical Evaluation Snapshot — Mosquito RAG Nashik
 
-> **This is the single authoritative evaluation reference for the project.**
-> All other evaluation reports are historical benchmarks from earlier development phases.
+> **Historical quality benchmark, 29 August 2026.** Use these figures for the specified 37-case dataset. See [current regression results](TEST_RESULTS.md) for December deployment work.
 
 **Snapshot Date**: 2026-08-29
 **Golden Dataset**: `eval/golden_dataset.json` v2.1 — **37 canonical cases**

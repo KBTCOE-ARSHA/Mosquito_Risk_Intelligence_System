@@ -291,6 +291,7 @@ class TestBackendResponseSanitization:
 
 # ── 5. Authentication & Anti-Spoofing Invariants ─────────────────────────
 
+@pytest.mark.usefixtures("offline_pipeline_models")
 class TestAuthenticationAntiSpoofing:
     """Verify spoofed headers cannot elevate privileges; valid tokens succeed."""
 
@@ -339,6 +340,7 @@ class TestAuthenticationAntiSpoofing:
 
 # ── 6. End-to-End HTTP /ask Integration Tests ────────────────────────────
 
+@pytest.mark.usefixtures("offline_pipeline_models")
 class TestEndToEndIntegrationBoundary:
     """Verify complete HTTP POST /ask pipeline produces safe, filtered response."""
 

@@ -173,8 +173,8 @@ All operational routes (`/reports`, `/reports/{id}/image`, `/reports/{id}`, `/re
 
 ## 8. Summary of Files Changed & Added
 
-- **[NEW]** [`src/policy_engine.py`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/src/policy_engine.py): Centralized PDP and PEP boundary.
-- **[NEW]** [`docs/CENTRALIZED_POLICY_GOVERNANCE.md`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/docs/CENTRALIZED_POLICY_GOVERNANCE.md): Architecture documentation.
-- **[NEW]** [`tests/test_policy_engine.py`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/tests/test_policy_engine.py): Comprehensive unit and integration test suite.
-- **[MODIFY]** [`src/capability_orchestrator.py`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/src/capability_orchestrator.py): Delegated capability authorization to `PolicyEngine`.
-- **[MODIFY]** [`src/api.py`](file:///d:/CLAUDE-WORKSPACE/Mosquito_Risk_Intelligence_System/Chatbot/src/api.py): Delegated operational and GIS resource checks to `PolicyEngine`.
+- **[NEW]** [`src/policy_engine.py`](../src/policy_engine.py): Centralized PDP and PEP boundary.
+- **[NEW]** [`docs/CENTRALIZED_POLICY_GOVERNANCE.md`](../docs/CENTRALIZED_POLICY_GOVERNANCE.md): Architecture documentation.
+- **[NEW]** [`tests/test_policy_engine.py`](../tests/test_policy_engine.py): Comprehensive unit and integration test suite.
+- **[MODIFY]** [`src/capability_orchestrator.py`](../src/capability_orchestrator.py): Delegated capability authorization to `PolicyEngine`.
+- **[MODIFY]** [`src/api.py`](../src/api.py): Delegated operational and GIS resource checks to `PolicyEngine`.

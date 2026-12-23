@@ -15,7 +15,6 @@ from typing import Any, Dict, List
 
 from src.response_schema import UnifiedResponse, ResponseMetadata
 from src.llm import OLLAMA_MODEL
-from src.system_intent import system_info_topic
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -114,39 +113,7 @@ class SystemResponseGenerator:
         Formats the system intent response in standard pipeline dictionary format.
         Uses UnifiedResponse.create_system() for schema consistency (Phase 2.4.1).
         """
-        topic = system_info_topic(question)
-        if topic == "model":
-            model = self.meta["llm_model"]
-            answers = {
-                "en": f"I am ARSHA. My configured text model is {model}, served through Ollama. "
-                      "Some replies come directly from application rules or database queries rather than the model. "
-                      "The Ready indicator checks model and retrieval availability; it does not guarantee answer quality.",
-                "hi": f"मैं ARSHA हूँ। मेरा कॉन्फ़िगर किया गया टेक्स्ट मॉडल {model} है, जो Ollama के माध्यम से चलता है। "
-                      "कुछ उत्तर मॉडल के बजाय एप्लिकेशन नियमों या डेटाबेस से आते हैं। Ready स्थिति उपलब्धता बताती है, उत्तर की गुणवत्ता की गारंटी नहीं।",
-                "mr": f"मी ARSHA आहे. माझे कॉन्फिगर केलेले टेक्स्ट मॉडेल {model} आहे आणि ते Ollama द्वारे चालते. "
-                      "काही उत्तरे मॉडेलऐवजी अनुप्रयोगाच्या नियमांतून किंवा डेटाबेसमधून येतात. Ready स्थिती उपलब्धता दर्शवते; उत्तराच्या गुणवत्तेची हमी देत नाही.",
-            }
-            answer_text = answers.get(language, answers["en"])
-        elif topic == "sources":
-            answers = {
-                "en": "By documents, I mean the reference texts indexed for ARSHA: public guidance from WHO, CDC, "
-                      "NCVBDC and ICMR-NIMR, published NMC material, and separately labelled ARSHA project notes. "
-                      "This describes the reference collection, not the documents used for a particular reply. "
-                      "Document-grounded replies list their sources in the evidence panel. "
-                      "An insufficient-information reply means I could not produce a supported answer; it does not mean the collection is empty. "
-                      "Ward-level surveillance figures in the demo database are synthetic, not official NMC records.",
-                "hi": "दस्तावेज़ों से मेरा मतलब ARSHA के लिए अनुक्रमित संदर्भ सामग्री है: WHO, CDC, NCVBDC और ICMR-NIMR के सार्वजनिक दिशानिर्देश, "
-                      "प्रकाशित NMC सामग्री और अलग से चिह्नित ARSHA परियोजना नोट्स। यह संग्रह का परिचय है, किसी विशेष उत्तर के स्रोतों की सूची नहीं। "
-                      "दस्तावेज़-आधारित उत्तरों के स्रोत evidence panel में दिखते हैं। अपर्याप्त जानकारी का अर्थ है कि समर्थित उत्तर नहीं बन सका, संग्रह खाली होना नहीं। "
-                      "डेमो डेटाबेस के वार्ड-स्तरीय आँकड़े कृत्रिम हैं, आधिकारिक NMC रिकॉर्ड नहीं।",
-                "mr": "दस्तऐवज म्हणजे ARSHA साठी अनुक्रमित संदर्भ मजकूर: WHO, CDC, NCVBDC आणि ICMR-NIMR चे सार्वजनिक मार्गदर्शक, "
-                      "प्रकाशित NMC साहित्य आणि स्वतंत्रपणे चिन्हांकित ARSHA प्रकल्प टिपा. हे संग्रहाचे वर्णन आहे, एखाद्या विशिष्ट उत्तरासाठी वापरलेल्या स्रोतांची यादी नाही. "
-                      "दस्तऐवजांवर आधारित उत्तरांचे स्रोत evidence panel मध्ये दिसतात. अपुऱ्या माहितीचा अर्थ समर्थित उत्तर देता आले नाही; संग्रह रिकामा आहे असा नाही. "
-                      "डेमो डेटाबेसमधील प्रभागस्तरीय आकडे कृत्रिम आहेत, अधिकृत NMC नोंदी नाहीत.",
-            }
-            answer_text = answers.get(language, answers["en"])
-        else:
-            answer_text = self.get_capabilities_response(language)
+        answer_text = self.get_capabilities_response(language)
 
         response = UnifiedResponse.create_system(
             answer=answer_text,

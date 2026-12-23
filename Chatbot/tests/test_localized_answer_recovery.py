@@ -246,3 +246,32 @@ def test_hindi_hybrid_outage_retains_authoritative_sql_values_in_hindi():
     assert "Retrieved Technical Guidance" not in result["answer"]
     assert "आधिकारिक" in result["answer"]
     assert pipeline.llm.generate.call_count == 1
+
+
+def test_water_recovery_uses_authorized_evidence_for_rejected_and_off_topic_answers():
+    for question, evidence, reply in [
+        ("How do mosquitoes breed?", "Larvae hatch from mosquito eggs and live in water.",
+         "The official count in Pune is 999."),
+        ("Is stagnant water dangerous?",
+         "Adult female Culex mosquitoes lay eggs on the surface of fresh or stagnant water.",
+         "Use a window screen."),
+    ]:
+        pipeline = build_fake_pipeline()
+        pipeline.parent_child.expand_context.return_value[0].page_content = "- " + evidence
+        pipeline.llm.generate.return_value.update(response=reply, success=True)
+        result = pipeline.answer(question, language="en")
+        assert result["metadata"]["localized_recovery"] == "authorized_bounded_facts"
+        assert "water" in result["answer"] and reply not in result["answer"]
+        assert result["sources"] and result["evidence"]
+
+
+def test_water_recovery_requires_matching_positive_evidence():
+    from src.localized_answers import water_context_answer
+
+    question = "How do mosquitoes breed?"
+    evidence = Document(page_content="Larvae hatch from mosquito eggs and live in water.")
+    unrelated = Document(page_content="Water quality report.")
+    assert water_context_answer(question, [], "en") is None
+    assert water_context_answer(question, [unrelated], "en") is None
+    assert water_context_answer(question, [evidence], "mr") is None
+    assert water_context_answer(question, [unrelated, evidence], "en").endswith("[Chunk 2]")

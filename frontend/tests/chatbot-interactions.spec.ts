@@ -33,40 +33,47 @@ for (const width of [1440, 390]) test(`real chat Send, reload, Enter and New Cha
   const input = () => frame.getByRole('textbox', { name: 'Message input' });
   await input().fill('hello');
   await frame.getByRole('button', { name: 'Send message' }).click();
-  await expect(frame.locator('.formatted-answer')).toHaveText('Hello from ARSHA');
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveText('Hello from ARSHA');
   const beforeReload = await page.evaluate(() => JSON.parse(localStorage.getItem('mosquito_rag_conversations_v1') || '[]'));
-  expect(beforeReload[0].serverConversationId).toBe('server-conversation');
+  expect(beforeReload[0]).not.toHaveProperty('serverConversationId');
   // Saved assistant history previously threw before the send listeners were attached.
   await page.reload();
   frame = page.frameLocator('iframe');
-  await expect(frame.locator('.formatted-answer')).toHaveText('Hello from ARSHA');
-  await expect(frame.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveText('Hello from ARSHA');
+  await expect(frame.getByRole('button', { name: 'Send message' })).toBeEnabled();
   await frame.locator('#askForm').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await input().press('Enter');
-  await expect(frame.locator('.msg-row')).toHaveCount(2);
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveCount(1);
   expect(requests).toHaveLength(1);
   await input().fill('follow up');
   await input().press('Shift+Enter');
   await expect(input()).toHaveValue('follow up\n');
   expect(requests).toHaveLength(1);
   await input().press('Enter');
-  await expect(frame.locator('.formatted-answer')).toHaveCount(2);
-  expect(requests[1].conversation_id).toBe('server-conversation');
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveCount(2);
+  expect(requests[1]).not.toHaveProperty('conversation_id');
   await input().fill('another follow up');
   await input().press('Enter');
-  await expect(frame.locator('.formatted-answer')).toHaveCount(3);
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveCount(3);
   expect(requests[2].conversation_id).toBe('server-conversation');
   await frame.getByRole('button', { name: 'Open navigation and conversations' }).click();
   await frame.getByRole('button', { name: 'Start new conversation' }).click();
   await expect(frame.locator('.msg-row')).toHaveCount(0);
   await input().fill('fresh question');
   await input().press('Enter');
-  await expect(frame.locator('.formatted-answer')).toHaveCount(1);
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveCount(1);
   expect(requests[3]).not.toHaveProperty('conversation_id');
-  await frame.getByRole('button', { name: 'Clear chat', exact: true }).click();
+  if (width === 390) {
+    // The dev mobile layout intentionally hides the inline Clear button.
+    await expect(frame.locator('#clearBtn')).toBeHidden();
+    await frame.locator('#sidebarToggleBtn').click();
+    await frame.getByRole('button', { name: 'Start new conversation' }).click();
+  } else {
+    await frame.getByRole('button', { name: 'Clear chat', exact: true }).click();
+  }
   await input().fill('after clear');
   await input().press('Enter');
-  await expect(frame.locator('.formatted-answer')).toHaveCount(1);
+  await expect(frame.locator('.formatted-answer').filter({ hasText: /^Hello from ARSHA$/ })).toHaveCount(1);
   expect(requests[4]).not.toHaveProperty('conversation_id');
   await expect(page).toHaveURL(/\/standalone-chatbot-test$/);
   expect(page.frames()).toHaveLength(2);
@@ -76,7 +83,7 @@ for (const width of [1440, 390]) test(`real chat Send, reload, Enter and New Cha
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('New Chat cancels a pending request and leaves the composer ready', async ({ page }) => {
+test('New Chat leaves a pending reply with its originating conversation', async ({ page }) => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   let count = 0;
@@ -92,12 +99,17 @@ test('New Chat cancels a pending request and leaves the composer ready', async (
   await expect(input).toBeDisabled();
   await frame.getByRole('button', { name: 'Open navigation and conversations' }).click();
   await frame.getByRole('button', { name: 'Start new conversation' }).click();
-  await expect(input).toBeEnabled();
+  await expect(input).toBeDisabled();
   release();
+  await expect(input).toBeEnabled();
+  await expect(frame.locator('.formatted-answer')).toHaveCount(0);
   await input.fill('new question');
   await input.press('Enter');
   await expect(frame.locator('.formatted-answer')).toHaveText('New answer');
   await expect(frame.locator('.msg-row.user')).toHaveCount(1);
+  await frame.locator('#sidebarToggleBtn').click();
+  await frame.locator('.conv-title').filter({ hasText: /^slow question$/ }).click();
+  await expect(frame.locator('.formatted-answer')).toHaveText('Old answer');
 });
 
 test('empty input, IME composition, API errors and retry remain usable', async ({ page }) => {
@@ -108,7 +120,7 @@ test('empty input, IME composition, API errors and retry remain usable', async (
   });
   const frame = await chatbot(page);
   const input = frame.getByRole('textbox', { name: 'Message input' });
-  await expect(frame.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await expect(frame.getByRole('button', { name: 'Send message' })).toBeEnabled();
   await frame.locator('#askForm').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await input.fill('   ');
   await input.press('Enter');
@@ -116,14 +128,14 @@ test('empty input, IME composition, API errors and retry remain usable', async (
   await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
   expect(count).toBe(0);
   await input.press('Enter');
-  await expect(frame.getByText('Temporarily unavailable', { exact: false })).toBeVisible();
+  await expect(frame.locator('#chatStream')).toContainText(/सेवा अस्थायी रूप से उपलब्ध नहीं है|सेवा तात्पुरती उपलब्ध नाही/);
   await expect(input).toBeEnabled();
-  await frame.getByRole('button', { name: 'Retry query' }).click();
+  await frame.getByRole('button', { name: /Retry query|फिर पूछें|पुन्हा विचारा/ }).click();
   await expect(frame.locator('.formatted-answer').last()).toHaveText('Hello from ARSHA');
   expect(count).toBe(2);
 });
 
-test('refresh restores the selected older chat and its own server context', async ({ page }) => {
+test('refresh restores public history without persisting server context', async ({ page }) => {
   const requests: Record<string, unknown>[] = [];
   await page.route('**/ask', route => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -143,14 +155,17 @@ test('refresh restores the selected older chat and its own server context', asyn
   await frame.locator('.conv-title').filter({ hasText: /^first topic$/ }).click();
   await page.reload();
   frame = page.frameLocator('iframe');
+  await expect(frame.locator('.formatted-answer')).toHaveText('second topic');
+  await frame.locator('#sidebarToggleBtn').click();
+  await frame.locator('.conv-title').filter({ hasText: /^first topic$/ }).click();
   await expect(frame.locator('.formatted-answer')).toHaveText('first topic');
   await frame.locator('#questionInput').fill('follow up on first');
   await frame.locator('#questionInput').press('Enter');
   await expect(frame.locator('.formatted-answer')).toHaveCount(2);
-  expect(requests[2].conversation_id).toBe('context-first');
+  expect(requests[2]).not.toHaveProperty('conversation_id');
 });
 
-test('refresh during a pending reply explains interruption and never auto-submits', async ({ page }) => {
+test('refresh during a pending reply restores the question without auto-submitting', async ({ page }) => {
   let count = 0;
   await page.route('**/ask', route => {
     count++;
@@ -164,19 +179,20 @@ test('refresh during a pending reply explains interruption and never auto-submit
   await expect.poll(() => count).toBe(1);
   await page.reload();
   frame = page.frameLocator('iframe');
-  await expect(frame.getByRole('log', { name: 'Conversation messages' }).getByText('The previous reply was interrupted')).toBeVisible();
-  await expect(frame.locator('#sendBtn')).toBeDisabled();
+  await expect(frame.getByRole('log', { name: 'Conversation messages' }).getByText('Hello Arsha')).toBeVisible();
+  await expect(frame.locator('.formatted-answer')).toHaveCount(0);
+  await expect(frame.locator('#sendBtn')).toBeEnabled();
   await frame.locator('#askForm').evaluate((form: HTMLFormElement) => form.requestSubmit());
   expect(count).toBe(1);
-  await frame.getByRole('button', { name: 'Retry query' }).click();
+  await frame.locator('#questionInput').fill('Hello Arsha');
+  await frame.locator('#questionInput').press('Enter');
   await expect(frame.locator('.formatted-answer').last()).toHaveText('Retried answer');
   expect(count).toBe(2);
   await page.reload();
-  await expect(page.frameLocator('iframe').getByText('The previous reply was interrupted', { exact: false })).toHaveCount(0);
   await expect(page.frameLocator('iframe').locator('.formatted-answer')).toHaveText('Retried answer');
 });
 
-test('expired server context is disclosed without losing saved messages', async ({ page }) => {
+test('fresh server context after refresh does not lose saved messages', async ({ page }) => {
   let count = 0;
   await page.route('**/ask', route => route.fulfill({ json: {
     ...answer(++count === 1 ? 'First answer' : 'Please name the earlier topic'), conversation_reset: count > 1,
@@ -189,7 +205,7 @@ test('expired server context is disclosed without losing saved messages', async 
   frame = page.frameLocator('iframe');
   await frame.locator('#questionInput').fill('follow up');
   await frame.locator('#questionInput').press('Enter');
-  await expect(frame.getByRole('log', { name: 'Conversation messages' }).getByText('Earlier conversation context has expired.')).toBeVisible();
+  await expect(frame.locator('.formatted-answer').last()).toHaveText('Please name the earlier topic');
   await expect(frame.locator('.formatted-answer').first()).toHaveText('First answer');
 });
 
@@ -212,10 +228,9 @@ test('legacy history stays readable without pretending its missing context was r
   let count = 0;
   await page.route('**/ask', route => { count++; return route.fulfill({ json: answer() }); });
   const frame = await chatbot(page);
-  // The live region can announce the warning while it is visible in the log.
+  // History is display-only; no request or context restoration happens automatically.
   const messages = frame.getByRole('log', { name: 'Conversation messages' });
   await expect(messages.getByText('Earlier answer', { exact: true })).toBeVisible();
-  await expect(messages.getByText('This saved chat has no resumable conversation context.')).toBeVisible();
-  await expect(frame.locator('#sendBtn')).toBeDisabled();
+  await expect(frame.locator('#sendBtn')).toBeEnabled();
   expect(count).toBe(0);
 });

@@ -9,7 +9,12 @@ import logging
 import os
 from pathlib import Path
 from time import perf_counter
-from uuid import UUID
+from uuid import UUID, uuid4
+from threading import Lock
+import asyncio
+
+from fastapi.exceptions import ResponseValidationError
+from starlette.responses import JSONResponse
 
 
 def safe_request_id(value):
@@ -20,6 +25,7 @@ def safe_request_id(value):
         return None
 
 _logger = logging.getLogger(__name__)
+_WRITE_LOCK = Lock()
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -42,7 +48,10 @@ class RequestTiming:
     stages_ms: dict[str, float] = field(default_factory=dict)
     model_calls: list[dict] = field(default_factory=list)
     route: str | None = None
-    status: int = 200
+    status: int | None = None
+    failure: str | None = None
+    response_complete: bool = False
+    ended: float | None = None
     verifier_rejections: int = 0
 
     def add(self, name: str, elapsed_ms: float) -> None:
@@ -51,7 +60,9 @@ class RequestTiming:
     def generation(self, result: dict) -> None:
         self.add("first_ollama_generation" if not self.model_calls else "retry_ollama_generation",
                  float(result.get("latency_ms") or 0))
+        category = result.get("failure_category")
         self.model_calls.append({
+            "failure": category if category in ("connect_timeout", "connection", "model_timeout") else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
             "prompt_tokens": result.get("prompt_tokens"),
@@ -64,15 +75,18 @@ class RequestTiming:
 
     def finish(self) -> dict:
         return {
+            "path": "/ask",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "request_id": safe_request_id(self.request_id),
             "route": self.route,
             "status": self.status,
+            "failure": self.failure,
+            "response_complete": self.response_complete,
             "stages_ms": self.stages_ms,
             "model_calls": self.model_calls,
             "model_call_count": len(self.model_calls),
             "verifier_rejections": self.verifier_rejections,
-            "total_ms": round((perf_counter() - self.started) * 1000, 2),
+            "total_ms": round(((self.ended or perf_counter()) - self.started) * 1000, 2),
         }
 
 
@@ -103,7 +117,71 @@ def write(trace: RequestTiming) -> None:
     """The timing log intentionally contains no question, prompt, answer or identity."""
     try:
         _LOG.parent.mkdir(parents=True, exist_ok=True)
-        with _LOG.open("a", encoding="utf-8") as handle:
+        with _WRITE_LOCK, _LOG.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(trace.finish(), ensure_ascii=False) + "\n")
-    except OSError as exc:
+    except (OSError, TypeError, ValueError) as exc:
         _logger.warning("Skipping timing log write (%s)", type(exc).__name__)
+
+
+class AskTimingMiddleware:
+    """Observe one POST /ask across admission, validation and response delivery."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or scope["method"] != "POST"
+                or scope["path"] != "/ask"):
+            return await self.app(scope, receive, send)
+
+        trace = RequestTiming(str(uuid4()))
+        scope.setdefault("state", {})["ask_trace"] = trace
+
+        async def observe(message):
+            if message["type"] == "http.response.start":
+                trace.status = message["status"]
+                trace.add("response_start", (perf_counter() - trace.started) * 1000)
+                message["headers"] = [
+                    (k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"
+                ] + [(b"x-request-id", trace.request_id.encode("ascii"))]
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                trace.response_complete = True
+                trace.ended = perf_counter()
+
+        try:
+            await self.app(scope, receive, observe)
+        except ResponseValidationError:
+            # A rejected result may contain arbitrary data in the route field.
+            trace.route = None
+            trace.failure = "response_validation"
+            _logger.error("/ask response validation failed (request_id=%s)", trace.request_id)
+            if trace.status is not None:
+                raise
+            await JSONResponse({"detail": "Unable to prepare the chat response."},
+                               status_code=500)(scope, receive, observe)
+        except asyncio.CancelledError:
+            trace.failure = "cancelled"
+            raise
+        except Exception:
+            if trace.status is None:
+                # Starlette's outer ServerErrorMiddleware emits the fallback 500.
+                trace.status = 500
+                trace.failure = "unhandled_error"
+            else:
+                trace.failure = "response_interrupted"
+            raise
+        finally:
+            trace.ended = trace.ended or perf_counter()
+            if not trace.failure:
+                if not trace.response_complete:
+                    trace.failure = "response_incomplete"
+                elif trace.status and trace.status >= 400:
+                    trace.failure = {
+                        400: "bad_request", 401: "unauthorized", 403: "forbidden",
+                        413: "body_too_large", 422: "request_validation", 429: "rate_limited",
+                    }.get(trace.status, "http_error")
+            try:
+                await asyncio.to_thread(write, trace)
+            except Exception as exc:
+                _logger.warning("Skipping request timing (%s)", type(exc).__name__)
