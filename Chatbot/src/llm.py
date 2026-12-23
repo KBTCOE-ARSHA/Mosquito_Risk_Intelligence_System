@@ -19,7 +19,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Any, Optional
 
 import requests
@@ -90,6 +90,7 @@ class TextModelProfile:
     temperature: float
     ask_deadline_seconds: float
     allow_external: bool = False
+    api_key: str = field(default="", repr=False)
 
     def __post_init__(self):
         url = urlsplit(self.base_url)
@@ -105,6 +106,20 @@ class TextModelProfile:
     @classmethod
     def from_env(cls) -> "TextModelProfile":
         provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+        if provider == "compatible":
+            key = os.getenv("LLM_API_KEY", "").strip()
+            model = os.getenv("LLM_MODEL", "").strip()
+            base = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
+            if (os.getenv("ALLOW_EXTERNAL_TEXT", "").strip().lower() != "true"
+                    or not base.startswith("https://") or not model or not model.isprintable()
+                    or not key or not key.isascii() or not key.isprintable() or " " in key):
+                raise ValueError("Invalid compatible provider configuration or missing opt-in")
+            return cls(provider=provider, model=model, base_url=base, api_key=key,
+                       timeout=_env_float("LLM_TIMEOUT", 50), keep_alive="",
+                       max_output_tokens=_env_int("LLM_MAX_OUTPUT_TOKENS", 512),
+                       context_tokens=_env_int("LLM_CONTEXT_TOKENS", 8192),
+                       temperature=_env_float("LLM_TEMPERATURE", 0.1),
+                       ask_deadline_seconds=inference_budget(), allow_external=True)
         if provider != "ollama":
             raise ValueError("Unsupported text LLM provider")
         return cls(
@@ -126,6 +141,8 @@ class TextModelProfile:
 
 def create_text_generator(profile: Optional[TextModelProfile] = None) -> TextGenerator:
     profile = profile or TextModelProfile.from_env()
+    if profile.provider == "compatible":
+        return CompatibleClient(profile)
     if profile.provider == "ollama":
         return OllamaLLM(profile=profile)
     raise ValueError("Unsupported text LLM provider")
@@ -179,6 +196,79 @@ class PolicyClient:
         return result
 
 
+class CompatibleClient(PolicyClient):
+    """Single-attempt chat completions transport. Readiness is configuration only."""
+    external = True
+
+    def __init__(self, profile):
+        self.profile = profile
+        self.model = profile.model
+        self.base_url = profile.base_url
+
+    def is_available(self):
+        return bool(self.profile.api_key and self.profile.allow_external)
+
+    def _generate(self, prompt):
+        from src.request_timing import current
+
+        started = time.perf_counter()
+        trace = current()
+        remaining = self.profile.ask_deadline_seconds
+        if trace is not None:
+            remaining -= started - trace.started
+        result = dict(success=False, model=self.model, response="", provider="compatible",
+                      prompt_tokens=None, completion_tokens=None, error=None)
+
+        def fail(kind):
+            result.update(error_type=kind, error="Text generation failed: " + kind)
+            return result
+
+        try:
+            if remaining <= 0:
+                return fail("budget")
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.post(
+                    self.base_url + "/chat/completions",
+                    headers={"Authorization": "Bearer " + self.profile.api_key},
+                    json={"model": self.model, "messages": [{"role": "user", "content": prompt}],
+                          "max_tokens": self.profile.max_output_tokens,
+                          "temperature": self.profile.temperature, "stream": False},
+                    allow_redirects=False, timeout=min(remaining, self.profile.timeout))
+            status = response.status_code
+            if status == 429:
+                try:
+                    if response.json()["error"]["code"] == "insufficient_quota":
+                        return fail("quota")
+                except (KeyError, TypeError, ValueError):
+                    pass
+                return fail("rate_limit")
+            if status != 200:
+                return fail({401: "credentials", 403: "credentials", 404: "model",
+                             408: "timeout"}.get(status, "upstream"))
+            data = response.json()
+            choice = data["choices"][0]
+            answer = choice["message"]["content"]
+            if choice["finish_reason"] != "stop" or not isinstance(answer, str) or not answer.strip():
+                return fail("malformed")
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                for name in ("prompt_tokens", "completion_tokens"):
+                    count = usage.get(name)
+                    if type(count) is int and count >= 0:
+                        result[name] = count
+            result.update(success=True, response=answer.strip())
+            return result
+        except requests.Timeout:
+            return fail("timeout")
+        except (KeyError, TypeError, IndexError, ValueError):
+            return fail("malformed")
+        except requests.RequestException:
+            return fail("transport")
+        finally:
+            result["latency_ms"] = (time.perf_counter() - started) * 1000
+
+
 class OllamaLLM(PolicyClient):
     """Lightweight Ollama HTTP client for single-turn generation."""
 
@@ -191,6 +281,8 @@ class OllamaLLM(PolicyClient):
     ):
         profile = profile or TextModelProfile.from_env()
         self.profile = profile
+        if profile.provider != "ollama":
+            raise ValueError("Ollama client requires an Ollama profile")
         self.model = model or profile.model
         resolved = (base_url if base_url is not None else profile.base_url) or ""
         self.base_url = resolved.strip().rstrip("/")
