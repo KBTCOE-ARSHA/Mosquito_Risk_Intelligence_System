@@ -1441,7 +1441,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (status === 408 || status === 504) return "wait";
     if (status === 503) {
       const type = data?.metadata?.error_type;
-      if (["credentials", "quota", "model"].includes(data?.metadata?.provider_error)) return "setup";
+      if (["credentials", "quota", "model", "configuration"].includes(data?.metadata?.provider_error)) return "setup";
       if (type === "retrieval_failed") return "retrieval";
       if (["pipeline_not_ready", "inference_busy", "llm_unavailable"].includes(type)) return type;
     }

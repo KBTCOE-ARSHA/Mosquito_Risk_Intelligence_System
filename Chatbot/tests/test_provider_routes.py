@@ -70,3 +70,21 @@ def test_cloud_deadline_holds_own_capacity_until_worker_finishes(monkeypatch):
         assert cloud.acquire(False)
 
     asyncio.run(check())
+
+
+def test_invalid_startup_config_is_safe_and_stable(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "compatible")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setattr(api, "_pipeline", None)
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
+    answer = Mock(side_effect=AssertionError("invalid configuration reached pipeline"))
+    monkeypatch.setattr(api, "_answer_with_pipeline", answer)
+    with TestClient(api.app) as client:
+        monkeypatch.setenv("LLM_PROVIDER", "ollama")
+        monkeypatch.setattr(llm.OllamaLLM, "is_available", lambda self: True)
+        ready = client.get("/health/ready")
+        assert ready.json()["text_provider"]["provider"] == "invalid"
+        reply = client.post("/ask", json={"question": "Hello"})
+        assert reply.status_code == 503
+        assert reply.json()["metadata"]["provider_error"] == "configuration"
+        answer.assert_not_called()

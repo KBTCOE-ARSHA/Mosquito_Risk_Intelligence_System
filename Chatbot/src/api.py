@@ -109,7 +109,7 @@ from src.policy_engine import (
 )
 from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM, inference_budget, is_external, TextModelProfile
+from src.llm import OllamaLLM, create_text_generator, inference_budget, is_external, TextModelProfile
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -264,7 +264,9 @@ def _get_pipeline() -> Any:
                 # Acquire/share the vector store under _store_lock only, so /health/ready stays
                 # non-blocking while the reranker and BM25 index finish initializing.
                 store = _ensure_health_store()
-                _pipeline = RAGPipeline(vectorstore=store)
+                _pipeline = RAGPipeline(
+                    vectorstore=store, text_generator=create_text_generator(_active_profile())
+                )
     return _pipeline
 
 
@@ -349,11 +351,18 @@ def _check_retrieval() -> Dict[str, Any]:
     return detail
 
 
+def _active_profile():
+    if getattr(app.state, "configuration_failed", False):
+        raise ValueError("Invalid provider settings")
+    profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+    if isinstance(profile, TextModelProfile):
+        return profile
+    return getattr(app.state, "text_profile", None) or TextModelProfile.from_env()
+
+
 def _check_text():
     try:
-        profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
-        if not isinstance(profile, TextModelProfile):
-            profile = TextModelProfile.from_env()
+        profile = _active_profile()
     except ValueError:
         return dict(ok=False, provider="invalid", model=None, error="Invalid text provider settings")
     if profile.provider == "compatible":
@@ -368,7 +377,7 @@ def _check_text():
 
 def _check_ollama() -> Dict[str, Any]:
     """Check configured Ollama endpoint reachability without loading the pipeline."""
-    llm = OllamaLLM()
+    llm = create_text_generator(_active_profile())
     detail: Dict[str, Any] = {
         "ok": False,
         "model": llm.model,
@@ -420,7 +429,15 @@ def _schedule_preload(application: FastAPI) -> None:
 async def lifespan(application: FastAPI):
     """Load environment-backed process state at server/test-client startup."""
     application.state.public_rate_limiter = build_public_rate_limiter()
-    application.state.preload_enabled = os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0"
+    try:
+        application.state.text_profile = TextModelProfile.from_env()
+        application.state.configuration_failed = False
+    except ValueError:
+        application.state.text_profile = None
+        application.state.configuration_failed = True
+        logger.error("Invalid text provider configuration")
+    application.state.preload_enabled = (not application.state.configuration_failed and
+                                         os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0")
     application.state.preload_thread = None
     application.state.probes = {}
     application.state.retry_after = 0.0
@@ -429,6 +446,8 @@ async def lifespan(application: FastAPI):
         yield
     finally:
         application.state.preload_enabled = False
+        application.state.text_profile = None
+        application.state.configuration_failed = False
 
 
 app = FastAPI(
@@ -851,6 +870,8 @@ class InferenceBusy(Exception):
 
 async def _admit_chat(http_request, started, *args):
     profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+    if not isinstance(profile, TextModelProfile):
+        profile = getattr(app.state, "text_profile", None)
     provider = (profile.provider if isinstance(profile, TextModelProfile)
                 else os.getenv("LLM_PROVIDER", "ollama").strip().lower())
     budget = profile.ask_deadline_seconds if isinstance(profile, TextModelProfile) else inference_budget()
@@ -994,6 +1015,13 @@ async def ask(
             if conversation is not None:
                 result.update(conversation_id=conversation.conversation_id,
                               conversation_reset=conversation.reset, context_used=False)
+            return result
+        if getattr(app.state, "configuration_failed", False):
+            trace.failure = "configuration"
+            response.status_code = 503
+            result = _canonical_api_error(request.question, started_at, request_id=req_id,
+                                          error_type="llm_unavailable")
+            result["metadata"]["provider_error"] = "configuration"
             return result
         # Location and clarification above are independent of pipeline startup.
         # Never queue ordinary traffic behind the background initialization lock.
