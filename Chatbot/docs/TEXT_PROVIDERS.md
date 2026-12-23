@@ -97,11 +97,10 @@ output. A timeout cannot establish whether the server completed inference.
 
 ## Offline acceptance record (23 December 2026)
 
-On Windows CPython 3.13.2, 743 tests passed in the following 50 modules. The
-temporary virtual environment inherited the installed Python packages and
-added the two hash-checked integration wheels from the Windows lock. Both
-retrieval imports passed. A fresh installation of the entire lock remains
-unverified. Run from Chatbot after preparing the QA environment.
+At 28f420c, 789 tests passed across the 52 release modules below. A clean
+Windows CPython 3.13.2 installation matched all 146 locked versions. Both
+retrieval imports and `pip check` passed. Run from Chatbot with the QA
+environment activated.
 
 ```powershell
 $env:PYTHON_DOTENV_DISABLED = '1'
@@ -118,15 +117,33 @@ local_server_fixes ollama_readiness_f11 security_hardening observability request
 vision_assessment report_submission_to_queue report_verification report_async workflow_evidence_contract
 evidence_semantics rate_limiting retrieval_failure_status_f12 conversation_context response_schema_formatter
 general_capability application_help integration_adapters integration_boundary access_policy
-policy_engine capability_contracts capability_orchestrator dashboard_security provenance
+policy_engine capability_contracts capability_orchestrator dashboard_security provenance safe_general_fallback ui_sanitization
 "@
 $paths = ($modules -split '\s+' | Where-Object { $_ } | ForEach-Object { "tests/test_$_.py" })
 python -B -m pytest -q -p no:cacheprovider --tb=short @paths
 .\node_modules\.bin\playwright.cmd test --output "$env:ARSHA_LOG_DIR\browser"
 ```
 
-All 54 Chrome tests passed. The embedded test loads the real dashboard and follows
+The broader offline run passed all 1,768 tests in 102 modules, including
+the release subset. It used an isolated Chatbot snapshot with a copy of `data/structured/hotspots.db`
+and excluded the live Pinecone smoke module. Without that dataset, the
+same 85 tests failed on both 793f65b and 28f420c. Keep report and operations
+databases isolated from production when running the full suite.
+
+All 57 Chrome tests passed. The embedded test loads the real dashboard and follows
 its chat link in an iframe with the parent page's sandbox flags. A simulated
 503 with Retry-After precedes a successful answer. The Python route tests use
-mocked transports. No real keys, provider authentication, deployed reverse proxy,
-parent React build, production databases or model weights were validated.
+mocked transports. Citation and attribute tests cover specific unsupported
+claims and invalid references. The verifier cannot establish entailment for
+every paraphrase.
+
+The isolated parent React build processed 1,620 modules. Five gateway checks
+and 12 direct proxy checks passed. Four original frontend routing configurations
+failed because they expected a literal trailing question mark. Node 22.17.1
+`fetch` sent `/ui` for `/ui?` even to a loopback HTTP echo server without Vite.
+The test compares the backend URL against the original string. All five tests
+passed with the empty query normalized in the diagnostic expectation. The
+original frontend tests remain unchanged. Preserve nonempty query parameters.
+
+Live credentials, provider responses, model weights, production databases
+and deployed proxy behavior remain unverified.
