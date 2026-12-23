@@ -171,6 +171,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Local copy only. Server detail, provider text and exception messages are untrusted.
   const messages = {
+    configured: ["Configured", "कॉन्फ़िगर किया गया", "सेवा संरचित आहे"],
+    remote: ["External processing possible", "बाहरी सेवा का उपयोग संभव है", "बाह्य प्रक्रिया शक्य आहे"],
+    serverLocal: ["Server-local text model", "सर्वर पर स्थानीय मॉडल", "सर्व्हरवरील स्थानिक मॉडेल"],
+    setup: ["Chat needs administrator attention.", "चैट के लिए व्यवस्थापक से संपर्क करें।", "चॅटसाठी प्रशासकाशी संपर्क साधा."],
+    retrieval: ["Reference sources are unavailable.", "संदर्भ स्रोत उपलब्ध नहीं हैं।", "संदर्भ स्रोत उपलब्ध नाहीत."],
     history: ["Save chats on this device for 30 days", "इस डिवाइस पर चैट 30 दिन रखें", "या डिव्हाइसवर गप्पा ३० दिवस साठवा"],
     invalid: ["Check your question and edit it before sending.", "अपना प्रश्न जाँचें और सुधारकर भेजें।", "प्रश्न तपासून दुरुस्त करा आणि पुन्हा पाठवा."],
     empty: ["Enter a question first.", "पहले प्रश्न लिखें।", "आधी प्रश्न लिहा."],
@@ -232,6 +237,7 @@ document.addEventListener("DOMContentLoaded", () => {
     langSelect.addEventListener("change", () => {
       const selectedLang = langSelect.value;
       document.getElementById("historyLabel").textContent = local("history");
+      if (lastHealth) showHealth(...lastHealth);
       if (selectedLang === "mr") {
         document.documentElement.lang = "mr";
       } else if (selectedLang === "hi") {
@@ -249,6 +255,23 @@ document.addEventListener("DOMContentLoaded", () => {
   const SESSION_TIMEOUT_MS = 10000;
   let sessionCheck = null;
 
+  let lastHealth;
+  function showHealth(ok, data) {
+    const processing = document.getElementById("text-processing");
+    if (processing) processing.textContent = local(data.external_text === false ? "serverLocal" : "remote");
+    if (ok && data.status === "ready") {
+      const configured = data.text_provider?.check === "configuration_only";
+      updateStatus("ready", local(configured ? "configured" : "ready"));
+    } else if (data.retrieval?.connected || data.text_provider?.available) {
+      updateStatus("loading", local("limited"));
+    } else {
+      updateStatus("offline", local("down"));
+    }
+    const engine = data.text_provider || data.ollama;
+    if (mLLMEngine) mLLMEngine.textContent = engine?.available
+      ? engine.model || local("configured") : local("down");
+  }
+
   async function checkHealth() {
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
@@ -256,16 +279,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await fetch("/health/ready", { cache: "no-store", signal: controller.signal });
       const data = await response.json();
 
-      const processing = document.getElementById("text-processing");
-      if (processing) processing.textContent = data.external_text === false
-        ? "Server-local text model" : "External processing possible";
-      if (response.ok && data.status === "ready") {
-        updateStatus("ready", local("ready"));
-      } else if (data.retrieval && data.retrieval.connected) {
-        updateStatus("loading", local("limited"));
-      } else {
-        updateStatus("offline", local("down"));
-      }
+      lastHealth = [response.ok, data];
+      showHealth(...lastHealth);
 
       // Update Modal Metrics
       if (mVectorDB && data.retrieval) {
@@ -273,15 +288,12 @@ document.addEventListener("DOMContentLoaded", () => {
           ? `${data.retrieval.backend || "Vector store"} (${data.retrieval.vector_count} vecs)`
           : "Disconnected";
       }
-      if (mLLMEngine && data.ollama) {
-        mLLMEngine.textContent = data.ollama.available
-          ? data.ollama.model
-          : "Offline / Fallback";
-      }
       if (mApiVersion && data.version) {
         mApiVersion.textContent = data.version;
       }
     } catch (err) {
+      lastHealth = null;
+      showHealth(false, {});
       updateStatus("offline", controller.signal.aborted ? local("health") : local("offline"));
       if (mVectorDB) mVectorDB.textContent = "Unreachable";
       if (mLLMEngine) mLLMEngine.textContent = "Unreachable";
@@ -1376,6 +1388,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function startRequest() {
     isRequestPending = true;
+    askForm.setAttribute("aria-busy", "true");
     if (sendBtn) sendBtn.disabled = true;
     reportSubmitBtn.disabled = true;
     cancelReportBtn.disabled = true;
@@ -1391,6 +1404,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function finishRequest() {
     isRequestPending = false;
+    askForm.setAttribute("aria-busy", "false");
     activeAbortController = null;
     const wasReport = pendingTurn?.report;
     pendingTurn = null;
@@ -1400,7 +1414,9 @@ document.addEventListener("DOMContentLoaded", () => {
     cancelReportBtn.disabled = false;
     if (questionInput) {
       questionInput.disabled = false;
-      questionInput.focus();
+      if (document.activeElement === document.body || askForm.contains(document.activeElement)) {
+        questionInput.focus({ preventScroll: true });
+      }
     }
     if (voiceBtn) voiceBtn.disabled = false;
     if (photoBtn) photoBtn.disabled = false;
@@ -1425,6 +1441,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (status === 408 || status === 504) return "wait";
     if (status === 503) {
       const type = data?.metadata?.error_type;
+      if (["credentials", "quota", "model"].includes(data?.metadata?.provider_error)) return "setup";
+      if (type === "retrieval_failed") return "retrieval";
       if (["pipeline_not_ready", "inference_busy", "llm_unavailable"].includes(type)) return type;
     }
     if (report && status === 413) return "size";
@@ -1636,7 +1654,8 @@ document.addEventListener("DOMContentLoaded", () => {
             appendAssistantWarning(local("expired", lang));
             return;
           }
-          const retry = [408, 429].includes(response.status) || response.status >= 500;
+          const retry = failureKey(response, data, false) !== "setup" &&
+            ([408, 429].includes(response.status) || response.status >= 500);
           const hint = [429, 503].includes(response.status) ? retryHint(response, lang) : "";
           appendAssistantError(local(failureKey(response, data, false), lang) + hint, query, owner, lang, retry);
         } else if (!appendAssistantMessageDOM(data, owner.id === activeConversationId)) {
