@@ -95,6 +95,16 @@ def _claim_supported(answer, evidence):
         tokens = _content_tokens(sentence)
         if not tokens or re.search(r"[\u0900-\u097f]", sentence):
             continue
+        # A supported second clause must not mask an invented attribute.
+        # Check the object of possession separately from the subject and
+        # other predicates, allowing only attributes found in the evidence.
+        for attribute in re.findall(
+            r"\b(?:has|have|having|features|possesses)\s+(.+?)(?=\s+(?:and|but|or|which|that)\b|[,;:]|$)",
+            sentence, re.I,
+        ):
+            terms = _content_tokens(attribute)
+            if terms and not any(terms <= _content_tokens(line) for line in evidence.splitlines()):
+                return False
         if (tokens & attributes) - source:
             return False
         if len(tokens) >= 2 and len(tokens & source) * 2 < len(tokens):
