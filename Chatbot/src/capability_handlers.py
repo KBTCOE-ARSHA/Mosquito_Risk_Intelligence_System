@@ -730,11 +730,14 @@ class StructuredSQLHandler(CapabilityHandler):
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "structured_engine"),
-                capability=Capability.STRUCTURED_SQL.value,
-            ),
         )
+        if llm_result.get("success") and raw_response != deterministic_answer:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "structured_engine"),
+                    capability=Capability.STRUCTURED_SQL.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,
@@ -1297,12 +1300,14 @@ class RAGHandler(CapabilityHandler):
                     classification=cls_val,
                 ))
 
-        evidence_items = tuple(doc_evidence) + (
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "unknown"),
-                capability=Capability.RAG.value,
-            ),
-        )
+        evidence_items = tuple(doc_evidence)
+        if not deterministic:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "unknown"),
+                    capability=Capability.RAG.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,
@@ -1579,6 +1584,7 @@ class HybridHandler(CapabilityHandler):
                 if guidance.strip():
                     raw_response = f"{deterministic_db_answer}\n\n{guidance.strip()}"
 
+        model_guidance = bool(llm_result.get("success") and raw_response != deterministic_db_answer)
         if lang in ("mr", "hi") and deterministic_db_answer:
             from src.localized_answers import language_problem, prevention_facts, prevention_problem, render_prevention_facts
             from src.answer_verification import guidance_only_text, verify_grounded_answer
@@ -1588,6 +1594,7 @@ class HybridHandler(CapabilityHandler):
                     or prevention_problem(guidance, facts)
                     or not re.search(r"\[Chunk\s+\d+\]", guidance, re.I)):
                 raw_response = deterministic_db_answer
+                model_guidance = False
                 if facts:
                     supported = render_prevention_facts(facts)
                     if verify_grounded_answer(supported, expanded_docs):
@@ -1707,11 +1714,14 @@ class HybridHandler(CapabilityHandler):
                 source_kind=SourceType(structured_provenance["source_type"]),
                 verification_status=VerificationStatus(structured_provenance["trust"]),
             ),
-            Evidence.for_model_output(
-                model_name=llm_result.get("model", "unknown"),
-                capability=Capability.HYBRID_RAG_SQL.value,
-            ),
         )
+        if model_guidance:
+            evidence_items += (
+                Evidence.for_model_output(
+                    model_name=llm_result.get("model", "unknown"),
+                    capability=Capability.HYBRID_RAG_SQL.value,
+                ),
+            )
 
         return CapabilityResult(
             success=True,

@@ -480,6 +480,8 @@ def test_rag_fallback_on_llm_failure():
     assert result["metadata"]["route"] == "rag"
     assert "Retrieved Technical Guidance" not in result["answer"]
     assert "Aedes aegypti breeds in stagnant water containers." in result["answer"]
+    assert result["sources"]
+    assert not any(item["is_model_generated"] for item in result["evidence"])
 
 
 def test_empty_question():
