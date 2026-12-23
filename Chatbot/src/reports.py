@@ -334,6 +334,8 @@ def _ai_snapshot(
     """
     return {
         "ai_ran": ai_ran,
+        "admitted": result.attempted or ai_ran,
+        "attempted": result.attempted or ai_ran,
         "model": model,
         "generated_at": _utc_now(),
         "assessment": result.assessment,
@@ -376,7 +378,7 @@ def assess_visual_evidence(
         try:
             client = VisionAssessmentClient()
             result = client.assess_image(image_bytes=image_bytes, user_notes=user_query)
-            return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=True)
+            return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=result.success)
         except Exception as exc:
             logger.warning("Vision client execution failed (type=%s)", type(exc).__name__)
             result = VisionAssessmentResult(
@@ -494,6 +496,7 @@ def save_report(
         "created_at": created_at,
         "user_query": normalized_query,
         "image_filename": image_filename,
+        "vision_generated": bool(snapshot and snapshot.get("ai_ran")),
         "latitude": lat,
         "longitude": lon,
         "location_accuracy": accuracy,

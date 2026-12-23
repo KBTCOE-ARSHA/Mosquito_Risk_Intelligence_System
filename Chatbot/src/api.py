@@ -1103,7 +1103,7 @@ async def create_citizen_report(
             verification_status=VerificationStatus.PENDING_VERIFICATION,
         ),
     ]
-    if report.get("image_filename"):
+    if report.get("vision_generated"):
         # A photo was analysed. The structured assessment detail stays on the staff
         # surface; the citizen gets only the marker that this output is model-generated.
         internal_evidence.append(
@@ -1299,6 +1299,9 @@ def update_report(
     # The AI assessment evidence stays UNVERIFIED and model-generated even when the
     # human just marked the report verified: human verification applies to the
     # report, never retroactively to the model's output.
+    snapshot = _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
+    vision_items = ([Evidence.for_vision_assessment(report_id, snapshot)]
+                    if snapshot.get("ai_ran") and snapshot.get("success", True) else [])
     updated["evidence"] = build_workflow_evidence(
         capability=Capability.CITIZEN_REPORT,
         intent=Intent.OPERATIONAL_ACTION,
@@ -1310,9 +1313,7 @@ def update_report(
                     updated.get("status"), VerificationStatus.UNVERIFIED
                 ),
             ),
-            Evidence.for_vision_assessment(
-                report_id, _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
-            ),
+            *vision_items,
         ],
         policy_decision=decision,
     )
