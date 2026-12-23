@@ -52,7 +52,7 @@ from src.reports import (
     ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_BYTES,
     ReportConflictError,
-    ReportValidationError,
+    ReportValidationError, ReportKeyConflict,
     assign_report_jurisdiction,
     get_report_image_path,
     get_report_scope_data,
@@ -109,7 +109,7 @@ from src.policy_engine import (
 )
 from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM, TextModelProfile
+from src.llm import OllamaLLM, create_text_generator, inference_budget, is_external, TextModelProfile
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -264,7 +264,9 @@ def _get_pipeline() -> Any:
                 # Acquire/share the vector store under _store_lock only, so /health/ready stays
                 # non-blocking while the reranker and BM25 index finish initializing.
                 store = _ensure_health_store()
-                _pipeline = RAGPipeline(vectorstore=store)
+                _pipeline = RAGPipeline(
+                    vectorstore=store, text_generator=create_text_generator(_active_profile())
+                )
     return _pipeline
 
 
@@ -349,12 +351,37 @@ def _check_retrieval() -> Dict[str, Any]:
     return detail
 
 
+def _active_profile():
+    if getattr(app.state, "configuration_failed", False):
+        raise ValueError("Invalid provider settings")
+    profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+    if isinstance(profile, TextModelProfile):
+        return profile
+    return getattr(app.state, "text_profile", None) or TextModelProfile.from_env()
+
+
+def _check_text():
+    try:
+        profile = _active_profile()
+    except ValueError:
+        return dict(ok=False, provider="invalid", model=None, error="Invalid text provider settings")
+    if profile.provider == "compatible":
+        return dict(ok=True, model=profile.model, provider=profile.provider,
+                    external=True, check="configuration_only")
+    if is_external(profile.base_url) and not (
+            profile.allow_external and profile.base_url.startswith("https://")):
+        return dict(ok=False, provider="ollama", external=True, model=profile.model,
+                    error="External text processing requires HTTPS and opt-in")
+    return _check_ollama()
+
+
 def _check_ollama() -> Dict[str, Any]:
     """Check configured Ollama endpoint reachability without loading the pipeline."""
-    llm = OllamaLLM()
+    llm = create_text_generator(_active_profile())
     detail: Dict[str, Any] = {
         "ok": False,
         "model": llm.model,
+        "external": is_external(llm.base_url),
         "error": None,
     }
     if not llm.base_url:
@@ -402,7 +429,15 @@ def _schedule_preload(application: FastAPI) -> None:
 async def lifespan(application: FastAPI):
     """Load environment-backed process state at server/test-client startup."""
     application.state.public_rate_limiter = build_public_rate_limiter()
-    application.state.preload_enabled = os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0"
+    try:
+        application.state.text_profile = TextModelProfile.from_env()
+        application.state.configuration_failed = False
+    except ValueError:
+        application.state.text_profile = None
+        application.state.configuration_failed = True
+        logger.error("Invalid text provider configuration")
+    application.state.preload_enabled = (not application.state.configuration_failed and
+                                         os.getenv("ARSHA_PRELOAD_PIPELINE", "1") != "0")
     application.state.preload_thread = None
     application.state.probes = {}
     application.state.retry_after = 0.0
@@ -411,6 +446,8 @@ async def lifespan(application: FastAPI):
         yield
     finally:
         application.state.preload_enabled = False
+        application.state.text_profile = None
+        application.state.configuration_failed = False
 
 
 app = FastAPI(
@@ -770,7 +807,7 @@ async def health_ready(response: Response) -> Dict[str, Any]:
     loaded = _pipeline is not None
     retrieval, ollama, sql_ready = await asyncio.gather(
         _probe_active_store(),
-        _bounded_probe(_check_ollama),
+        _bounded_probe(_check_text),
         _bounded_probe(structured_data_ready),
     )
     if retrieval is None:
@@ -794,10 +831,17 @@ async def health_ready(response: Response) -> Dict[str, Any]:
             "pinecone_configured": retrieval["pinecone_configured"],
             "index": retrieval["index"],
         },
-        "ollama": {
+        "text_provider": {
+            "provider": ollama.get("provider", "ollama"),
+            "available": ollama["ok"],
+            "check": ollama.get("check", "model_inventory"),
+            "model": ollama["model"],
+        },
+        "ollama": None if ollama.get("provider", "ollama") != "ollama" else {
             "available": ollama["ok"],
             "model": ollama["model"],
         },
+        "external_text": ollama.get("external"),
         "pipeline_loaded": loaded,
         "structured_data_ready": sql_ready is True,
         "health_check_ms": round((time.perf_counter() - t0) * 1000, 2),
@@ -825,13 +869,20 @@ class InferenceBusy(Exception):
 
 
 async def _admit_chat(http_request, started, *args):
-    slots = inference_capacity.slots
+    profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+    if not isinstance(profile, TextModelProfile):
+        profile = getattr(app.state, "text_profile", None)
+    provider = (profile.provider if isinstance(profile, TextModelProfile)
+                else os.getenv("LLM_PROVIDER", "ollama").strip().lower())
+    budget = profile.ask_deadline_seconds if isinstance(profile, TextModelProfile) else inference_budget()
+    slots = (inference_capacity.compatible_slots if provider == "compatible"
+             else inference_capacity.slots)
     if not slots.acquire(blocking=False):
         raise InferenceBusy
 
     def answer():
         # Include body ingress and any wait for a general-purpose worker.
-        if time.perf_counter() - started >= TextModelProfile.from_env().ask_deadline_seconds:
+        if time.perf_counter() - started >= budget:
             raise InferenceBusy
         return _answer_with_pipeline(*args)
 
@@ -846,7 +897,11 @@ async def _admit_chat(http_request, started, *args):
     # Client cancellation must not release a slot while the worker still runs.
     task = asyncio.create_task(run())
     try:
-        return await asyncio.shield(task)
+        done, _ = await asyncio.wait([task], timeout=max(0, budget - (time.perf_counter() - started)))
+        if not done:
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            raise InferenceBusy
+        return task.result()
     except asyncio.CancelledError:
         task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
         raise
@@ -961,6 +1016,13 @@ async def ask(
                 result.update(conversation_id=conversation.conversation_id,
                               conversation_reset=conversation.reset, context_used=False)
             return result
+        if getattr(app.state, "configuration_failed", False):
+            trace.failure = "configuration"
+            response.status_code = 503
+            result = _canonical_api_error(request.question, started_at, request_id=req_id,
+                                          error_type="llm_unavailable")
+            result["metadata"]["provider_error"] = "configuration"
+            return result
         # Location and clarification above are independent of pipeline startup.
         # Never queue ordinary traffic behind the background initialization lock.
         if _pipeline is None and getattr(app.state, "preload_enabled", False):
@@ -986,6 +1048,12 @@ async def ask(
         trace.route = (result.get("metadata") or {}).get("route")
         if (result.get("metadata") or {}).get("error_type") in ("retrieval_failed", "llm_unavailable"):
             trace.failure = result["metadata"]["error_type"]
+            if trace.failure == "llm_unavailable" and trace.model_calls:
+                reason = trace.model_calls[-1].get("failure")
+                if reason:
+                    result["metadata"]["provider_error"] = reason
+                    if reason in {"rate_limit", "upstream", "transport", "connection", "connect_timeout"}:
+                        response.headers["Retry-After"] = str(trace.model_calls[-1].get("retry_after") or 5)
             response.status_code = 503
         if conversation is not None:
             result.update(conversation_id=conversation.conversation_id,
@@ -1044,8 +1112,14 @@ async def create_citizen_report(
     location_accuracy: Optional[float] = Form(None),
     language: Optional[str] = Form("en", max_length=16),
     photo: Optional[UploadFile] = File(None),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    form_key: Optional[str] = Form(None, alias="idempotency_key", max_length=36),
 ) -> Dict[str, Any]:
     """Accept a public report while returning only a privacy-preserving receipt."""
+    if idempotency_key is not None and form_key is not None and form_key != idempotency_key:
+        raise HTTPException(status_code=409, detail="Conflicting report retry keys.")
+    if idempotency_key is None:
+        idempotency_key = form_key
     image_bytes = None
     image_extension = None
     if photo is not None:
@@ -1056,6 +1130,7 @@ async def create_citizen_report(
         # image write/cleanup, and the SQLite report + audit transaction.
         report = await run_in_threadpool(
             save_report,
+            idempotency_key=idempotency_key,
             user_query=user_query,
             image_bytes=image_bytes,
             image_extension=image_extension,
@@ -1064,6 +1139,8 @@ async def create_citizen_report(
             location_accuracy=location_accuracy,
             language=language or "en",
         )
+    except ReportKeyConflict as exc:
+        raise HTTPException(status_code=409, detail="Report retry content changed.") from exc
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -1078,7 +1155,7 @@ async def create_citizen_report(
             verification_status=VerificationStatus.PENDING_VERIFICATION,
         ),
     ]
-    if report.get("image_filename"):
+    if report.get("vision_generated"):
         # A photo was analysed. The structured assessment detail stays on the staff
         # surface; the citizen gets only the marker that this output is model-generated.
         internal_evidence.append(
@@ -1274,6 +1351,9 @@ def update_report(
     # The AI assessment evidence stays UNVERIFIED and model-generated even when the
     # human just marked the report verified: human verification applies to the
     # report, never retroactively to the model's output.
+    snapshot = _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
+    vision_items = ([Evidence.for_vision_assessment(report_id, snapshot)]
+                    if snapshot.get("ai_ran") and snapshot.get("success", True) else [])
     updated["evidence"] = build_workflow_evidence(
         capability=Capability.CITIZEN_REPORT,
         intent=Intent.OPERATIONAL_ACTION,
@@ -1285,9 +1365,7 @@ def update_report(
                     updated.get("status"), VerificationStatus.UNVERIFIED
                 ),
             ),
-            Evidence.for_vision_assessment(
-                report_id, _parse_ai_snapshot(updated.get("ai_assessment_snapshot"))
-            ),
+            *vision_items,
         ],
         policy_decision=decision,
     )

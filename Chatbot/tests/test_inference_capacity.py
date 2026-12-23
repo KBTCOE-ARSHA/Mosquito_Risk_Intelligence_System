@@ -66,3 +66,44 @@ def test_expired_request_skips_pipeline_and_releases_capacity(monkeypatch):
     work.assert_not_called()
     assert slots.acquire(False)
     slots.release()
+
+
+@pytest.mark.parametrize("provider", ["ollama", "compatible"])
+def test_repeated_cancellation_and_expiry_never_release_running_worker(monkeypatch, provider):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("ASK_INFERENCE_BUDGET_SECONDS", "0.3")
+    slots = threading.BoundedSemaphore(1)
+    name = "slots" if provider == "ollama" else "compatible_slots"
+    monkeypatch.setattr(inference_capacity, name, slots)
+    monkeypatch.setattr(api, "_pipeline", None)
+    started = threading.Event()
+    release = threading.Event()
+
+    def work():
+        started.set()
+        assert release.wait(5)
+
+    worker = Mock(side_effect=work)
+    monkeypatch.setattr(api, "_answer_with_pipeline", worker)
+
+    async def exercise():
+        for cancel in (True, False, True, False):
+            started.clear()
+            release.clear()
+            task = asyncio.create_task(api._admit_chat(object(), time.perf_counter()))
+            try:
+                assert await asyncio.to_thread(started.wait, 2)
+                if cancel:
+                    task.cancel()
+                with pytest.raises(asyncio.CancelledError if cancel else api.InferenceBusy):
+                    await task
+                for _ in range(8):
+                    with pytest.raises(api.InferenceBusy):
+                        await api._admit_chat(object(), time.perf_counter())
+            finally:
+                release.set()
+            assert await asyncio.to_thread(slots.acquire, True, 2)
+            slots.release()
+        assert worker.call_count == 4
+
+    asyncio.run(exercise())

@@ -292,3 +292,17 @@ def test_busy_vision_preserves_manual_review(monkeypatch):
         assert result.assessment == "indeterminate"
         assert result.error == "Inference capacity busy"
         post.assert_not_called()
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_snapshot_distinguishes_admission_from_transport_failure(monkeypatch, busy):
+    slots = MagicMock()
+    slots.acquire.return_value = not busy
+    monkeypatch.setattr(vision.inference_capacity, "slots", slots)
+    with patch("src.vision.requests.post", side_effect=requests.Timeout) as post:
+        _, _, snapshot = reports.assess_visual_evidence(True, image_bytes=create_test_image_bytes())
+    assert post.call_count == int(not busy)
+    assert snapshot["ai_ran"] is False
+    assert snapshot["attempted"] is (not busy)
+    assert snapshot["admitted"] is (not busy)
+    assert not snapshot["success"]

@@ -61,6 +61,7 @@ def probe():
     fixture.model='absent';fixture.delay=0
     threading.Thread(target=fixture.serve_forever,daemon=True).start()
     os.environ['OLLAMA_BASE_URL']=f'http://{host}:{fixture.server_port}'
+    os.environ['LLM_PROVIDER'] = 'ollama'
     from src.llm import OllamaLLM
     llm=OllamaLLM(timeout=.1)
     log('missing',llm.is_available())

@@ -47,7 +47,7 @@ from src.vectorstore import get_vectorstore
 from src.query_router import KNOWLEDGE_SIGNALS, route_query
 from src.db import StructuredDataEngine
 from src.prompt_builder import PromptBuilder
-from src.llm import OllamaLLM
+from src.llm import OllamaLLM, create_text_generator
 from src import request_timing
 from src.cost_tracker import CostTracker
 from src.answer_formatter import AnswerFormatter
@@ -1430,15 +1430,15 @@ class RAGPipeline:
         print("  [4/6] Hybrid Retriever + Reranker + Context Expander loaded.")
 
         self.prompt_builder = PromptBuilder()
-        self.llm = text_generator if text_generator is not None else OllamaLLM()
+        self.llm = text_generator if text_generator is not None else create_text_generator()
         self.formatter = AnswerFormatter()
         self.cost_tracker = CostTracker()
         print("  [5/6] Prompt Builder + Answer Formatter + Cost Tracker loaded.")
 
         if self.llm.is_available():
-            print(f"  [6/6] Ollama LLM ready (model: {self.llm.model}).")
+            print(f"  [6/6] Text client configured (model: {self.llm.model}).")
         else:
-            print("  [6/6] WARNING: Ollama not reachable.")
+            print("  [6/6] WARNING: Text generation unavailable.")
 
         # ── Capability Routing & Orchestration Layer (Task 5) ──
         self._init_orchestrator()

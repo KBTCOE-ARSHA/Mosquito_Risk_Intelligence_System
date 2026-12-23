@@ -171,6 +171,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Local copy only. Server detail, provider text and exception messages are untrusted.
   const messages = {
+    demoBadge: ["Demo data", "डेमो डेटा", "नमुना माहिती"],
+    sourceTitle: ["Sources", "स्रोत", "संदर्भ"],
+    errorBadge: ["ERROR", "त्रुटि", "त्रुटी"],
+    configured: ["Configured", "कॉन्फ़िगर किया गया", "सेवा संरचित आहे"],
+    remote: ["External processing possible", "बाहरी सेवा का उपयोग संभव है", "बाह्य प्रक्रिया शक्य आहे"],
+    serverLocal: ["Server-local text model", "सर्वर पर स्थानीय मॉडल", "सर्व्हरवरील स्थानिक मॉडेल"],
+    setup: ["Chat needs administrator attention.", "चैट के लिए व्यवस्थापक से संपर्क करें।", "चॅटसाठी प्रशासकाशी संपर्क साधा."],
+    retrieval: ["Reference sources are unavailable.", "संदर्भ स्रोत उपलब्ध नहीं हैं।", "संदर्भ स्रोत उपलब्ध नाहीत."],
+    history: ["Save chats on this device for 30 days", "इस डिवाइस पर चैट 30 दिन रखें", "या डिव्हाइसवर गप्पा ३० दिवस साठवा"],
     invalid: ["Check your question and edit it before sending.", "अपना प्रश्न जाँचें और सुधारकर भेजें।", "प्रश्न तपासून दुरुस्त करा आणि पुन्हा पाठवा."],
     empty: ["Enter a question first.", "पहले प्रश्न लिखें।", "आधी प्रश्न लिहा."],
     long: ["Shorten your question to 4000 characters or fewer.", "प्रश्न 4000 अक्षरों तक छोटा करें।", "प्रश्न 4000 अक्षरांपर्यंत लहान करा."],
@@ -230,6 +239,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (langSelect) {
     langSelect.addEventListener("change", () => {
       const selectedLang = langSelect.value;
+      document.getElementById("historyLabel").textContent = local("history");
+      if (lastHealth) showHealth(...lastHealth);
       if (selectedLang === "mr") {
         document.documentElement.lang = "mr";
       } else if (selectedLang === "hi") {
@@ -247,6 +258,23 @@ document.addEventListener("DOMContentLoaded", () => {
   const SESSION_TIMEOUT_MS = 10000;
   let sessionCheck = null;
 
+  let lastHealth;
+  function showHealth(ok, data) {
+    const processing = document.getElementById("text-processing");
+    if (processing) processing.textContent = local(data.external_text === false ? "serverLocal" : "remote");
+    if (ok && data.status === "ready") {
+      const configured = data.text_provider?.check === "configuration_only";
+      updateStatus("ready", local(configured ? "configured" : "ready"));
+    } else if (data.retrieval?.connected || data.text_provider?.available) {
+      updateStatus("loading", local("limited"));
+    } else {
+      updateStatus("offline", local("down"));
+    }
+    const engine = data.text_provider || data.ollama;
+    if (mLLMEngine) mLLMEngine.textContent = engine?.available
+      ? engine.model || local("configured") : local("down");
+  }
+
   async function checkHealth() {
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
@@ -254,13 +282,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await fetch("/health/ready", { cache: "no-store", signal: controller.signal });
       const data = await response.json();
 
-      if (response.ok && data.status === "ready") {
-        updateStatus("ready", local("ready"));
-      } else if (data.retrieval && data.retrieval.connected) {
-        updateStatus("loading", local("limited"));
-      } else {
-        updateStatus("offline", local("down"));
-      }
+      lastHealth = [response.ok, data];
+      showHealth(...lastHealth);
 
       // Update Modal Metrics
       if (mVectorDB && data.retrieval) {
@@ -268,15 +291,12 @@ document.addEventListener("DOMContentLoaded", () => {
           ? `${data.retrieval.backend || "Vector store"} (${data.retrieval.vector_count} vecs)`
           : "Disconnected";
       }
-      if (mLLMEngine && data.ollama) {
-        mLLMEngine.textContent = data.ollama.available
-          ? data.ollama.model
-          : "Offline / Fallback";
-      }
       if (mApiVersion && data.version) {
         mApiVersion.textContent = data.version;
       }
     } catch (err) {
+      lastHealth = null;
+      showHealth(false, {});
       updateStatus("offline", controller.signal.aborted ? local("health") : local("offline"));
       if (mVectorDB) mVectorDB.textContent = "Unreachable";
       if (mLLMEngine) mLLMEngine.textContent = "Unreachable";
@@ -643,6 +663,7 @@ document.addEventListener("DOMContentLoaded", () => {
       metadata: {
         route: metadata.route || null,
         data_provenance: metadata.data_provenance || null,
+        language: ["en", "hi", "mr"].includes(metadata.language) ? metadata.language : null,
       },
     };
   }
@@ -688,13 +709,37 @@ document.addEventListener("DOMContentLoaded", () => {
     return {
       id: conv.id,
       title: typeof conv.title === "string" ? conv.title : "New Conversation",
-      createdAt: conv.createdAt,
+      createdAt: conv.createdAt || new Date().toISOString(),
       access_mode: "citizen",
       messages,
     };
   }
 
+  const preferenceKey = STORAGE_KEY + "_disabled";
+  const saveHistory = document.getElementById("saveCitizenHistory");
+  function recent(conv) {
+    const age = Date.now() - Date.parse(conv.createdAt);
+    return age >= 0 && age < 30 * 86400000;
+  }
+  saveHistory.addEventListener("change", () => {
+    if (saveHistory.checked) {
+      tryStorage(() => localStorage.removeItem(preferenceKey));
+    } else {
+      tryStorage(() => localStorage.removeItem(STORAGE_KEY));
+      tryStorage(() => localStorage.setItem(preferenceKey, "1"));
+    }
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === preferenceKey) saveHistory.checked = event.newValue !== "1";
+  });
+
   function loadConversationsFromStorage() {
+    document.getElementById("historyPreference").hidden = currentRole !== "citizen";
+    tryStorage(() => { saveHistory.checked = localStorage.getItem(preferenceKey) !== "1"; });
+    if (!saveHistory.checked) {
+      conversations = [];
+      return;
+    }
     if (currentRole !== "citizen") {
       conversations = [];
       return;
@@ -704,7 +749,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const parsed = raw ? JSON.parse(raw) : [];
       conversations = Array.isArray(parsed)
         ? parsed.filter((conv) => conv && conv.access_mode === "citizen" &&
-            typeof conv.id === "string" && conv.id).map(safeCitizenConversation)
+            typeof conv.id === "string" && conv.id).map(safeCitizenConversation).filter(recent)
         : [];
     } catch {
       conversations = [];
@@ -715,11 +760,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function saveConversationsToStorage() {
-    if (currentRole !== "citizen") return;
+    if (currentRole !== "citizen" || !saveHistory.checked) return;
     try {
       const publicConversations = conversations
         .filter((conv) => conv && conv.access_mode === "citizen")
-        .map(safeCitizenConversation);
+        .map(safeCitizenConversation).filter(recent);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(publicConversations));
     } catch (e) {
       console.warn("Failed to save conversations to storage:", e);
@@ -1347,6 +1392,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function startRequest() {
     isRequestPending = true;
+    askForm.setAttribute("aria-busy", "true");
     if (sendBtn) sendBtn.disabled = true;
     reportSubmitBtn.disabled = true;
     cancelReportBtn.disabled = true;
@@ -1362,6 +1408,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function finishRequest() {
     isRequestPending = false;
+    askForm.setAttribute("aria-busy", "false");
     activeAbortController = null;
     const wasReport = pendingTurn?.report;
     pendingTurn = null;
@@ -1371,7 +1418,9 @@ document.addEventListener("DOMContentLoaded", () => {
     cancelReportBtn.disabled = false;
     if (questionInput) {
       questionInput.disabled = false;
-      questionInput.focus();
+      if (document.activeElement === document.body || askForm.contains(document.activeElement)) {
+        questionInput.focus({ preventScroll: true });
+      }
     }
     if (voiceBtn) voiceBtn.disabled = false;
     if (photoBtn) photoBtn.disabled = false;
@@ -1396,6 +1445,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (status === 408 || status === 504) return "wait";
     if (status === 503) {
       const type = data?.metadata?.error_type;
+      if (["credentials", "quota", "model", "configuration"].includes(data?.metadata?.provider_error)) return "setup";
+      if (type === "retrieval_failed") return "retrieval";
       if (["pipeline_not_ready", "inference_busy", "llm_unavailable"].includes(type)) return type;
     }
     if (report && status === 413) return "size";
@@ -1494,9 +1545,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // Navigation changes the selected id, but never the owner of an in-flight turn.
     const owner = conversations.find((conv) => conv.id === activeConversationId);
     const ownsTurn = () => currentRequestId === activeRequestId && conversations.includes(owner);
+    const reportKey = shouldRouteToReports
+      ? reportReview?.notice?.reportKey || window.crypto?.randomUUID?.()
+      : null;
     const reportFailure = (message, uncertain = true) => {
       // Tab-only recovery. Never retain the file or coordinates for replay.
-      const notice = { role: "reportError", lang, message, uncertain, query, hasPhoto, hasGps };
+      const notice = { role: "reportError", lang, message, uncertain, reportKey: uncertain ? reportKey : null, query, hasPhoto, hasGps };
       owner.messages.push(notice);
       if (owner.id === activeConversationId) appendReportRecovery(notice);
     };
@@ -1541,6 +1595,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (shouldRouteToReports) {
         protectReport(true);
         const formData = new FormData();
+        // The optional parent gateway forwards form bodies but filters custom headers.
+        if (reportKey) formData.append("idempotency_key", reportKey);
         if (query) formData.append("user_query", query);
         formData.append("language", langSelect ? langSelect.value : "auto");
         if (hasPhoto) formData.append("photo", attachedPhotoFile);
@@ -1560,6 +1616,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearAttachedGps();
         const response = await fetch("/reports", {
           method: "POST",
+          headers: reportKey ? { "Idempotency-Key": reportKey } : {},
           body: formData,
           signal: signal,
         });
@@ -1603,7 +1660,8 @@ document.addEventListener("DOMContentLoaded", () => {
             appendAssistantWarning(local("expired", lang));
             return;
           }
-          const retry = [408, 429].includes(response.status) || response.status >= 500;
+          const retry = failureKey(response, data, false) !== "setup" &&
+            ([408, 429].includes(response.status) || response.status >= 500);
           const hint = [429, 503].includes(response.status) ? retryHint(response, lang) : "";
           appendAssistantError(local(failureKey(response, data, false), lang) + hint, query, owner, lang, retry);
         } else if (!appendAssistantMessageDOM(data, owner.id === activeConversationId)) {
@@ -1975,6 +2033,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (meta.data_provenance !== SYNTHETIC_DEMO_PROVENANCE) {
       return "";
     }
+    if (meta.language === "hi") {
+      const intro = meta.route === "hybrid" ? "स्वास्थ्य सलाह संदर्भ सामग्री से ली गई है। " : "";
+      return intro + "वार्ड के आँकड़े केवल उदाहरण हैं। ये नाशिक के आधिकारिक निगरानी रिकॉर्ड नहीं हैं।";
+    }
+    if (meta.language === "mr") {
+      const intro = meta.route === "hybrid" ? "आरोग्य मार्गदर्शन संदर्भ साहित्यातून घेतले आहे. " : "";
+      return intro + "प्रभागाची आकडेवारी नमुन्यासाठी आहे. या नाशिकच्या अधिकृत निगराणी नोंदी नाहीत.";
+    }
     if (meta.route === "hybrid") {
       return "Health guidance comes from reference material; the ward figures shown here are demo values, not official Nashik surveillance records.";
     }
@@ -1994,9 +2060,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!cleanAnswer || /^(null|undefined|NaN|\[object Object\])$/i.test(cleanAnswer.trim())) return false;
     const formattedAnswer = renderMarkdown(cleanAnswer);
 
-    const note = demoDataNote(data ? data.metadata : null);
+    const lang = ["en", "hi", "mr"].includes(data.metadata?.language)
+      ? data.metadata.language : messageLanguage();
+    const note = demoDataNote({...data.metadata, language: lang});
     const demoHTML = note
-      ? `<div class="demo-note"><span class="route-pill structured">Demo data</span><span>${escapeHtml(note)}</span></div>`
+      ? `<div class="demo-note"><span class="route-pill structured">${local("demoBadge", lang)}</span><span>${escapeHtml(note)}</span></div>`
       : "";
 
     let evidenceHTML = "";
@@ -2004,7 +2072,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (uniqueItems.length) {
       evidenceHTML = `
         <details class="evidence-details">
-          <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+          <summary class="evidence-summary">${local("sourceTitle", lang)} &middot; ${uniqueItems.length}</summary>
           <ul class="evidence-list">
             ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
           </ul>
@@ -2104,7 +2172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const bubble = appendAssistantNotice(
       "error",
-      "ERROR",
+      local("errorBadge", lang),
       `<p><strong>${local("failure", lang)}:</strong> ${escapeHtml(errorMsg)}</p>`,
       "#f87171"
     );

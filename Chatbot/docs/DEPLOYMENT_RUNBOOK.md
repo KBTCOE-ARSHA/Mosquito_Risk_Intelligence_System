@@ -2,6 +2,12 @@
 
 Scope is the Chatbot service only. Run commands from Chatbot. Use an isolated staging release and a dedicated origin. The college environment, external identity, public DNS, TLS, proxy, Linux and device permissions require independent acceptance. Do not send production content to staging.
 
+## Provider choice
+
+The preparation and generation checks below assume loopback Ollama. For hosted text
+see [provider configuration and acceptance](TEXT_PROVIDERS.md). External calls may
+incur charges. Dashboard authentication and optional photo analysis are separate.
+
 ## Release environment
 
 The Windows locks target x86-64 CPython 3.13.2 and the selected wheel hashes only. Keep requirements.txt and requirements-dev.txt as the direct dependency lists. Resolve updates in a clean environment and retest the full release. Chroma and LangChain are required by this build. Pinecone is installed but used only when configured. Embedding and reranking run on CPU. The Ollama daemon manages its own hardware. GPU-specific wheels and Linux require separate validation.

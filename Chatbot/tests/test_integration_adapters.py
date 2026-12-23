@@ -51,7 +51,7 @@ def test_standalone_chain_passes_context_and_propagates_failure(monkeypatch):
     from src import rag_chain
 
     model = Mock()
-    monkeypatch.setattr(rag_chain, "OllamaLLM", lambda: model)
+    monkeypatch.setattr(rag_chain, "create_text_generator", lambda: model)
     chain = rag_chain.build_rag_chain(RunnableLambda(lambda _: [Document(page_content="Public guide")]))
     model.generate.return_value = {"success": True, "response": "Answer"}
     assert chain.invoke("Question text") == "Answer"

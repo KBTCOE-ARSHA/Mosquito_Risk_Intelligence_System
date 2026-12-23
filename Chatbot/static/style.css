@@ -481,6 +481,26 @@ html, body {
   background: var(--bg-hover);
 }
 
+#historyPreference:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+#saveCitizenHistory {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+#saveCitizenHistory:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 .sidebar-history {
   flex: 1;
   display: flex;

@@ -6,6 +6,7 @@ They are evidence awaiting staff review, not official surveillance records.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -164,20 +165,13 @@ def _migrate_status_check_constraint(conn: sqlite3.Connection) -> None:
         return
 
     columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(citizen_reports)"))
-    conn.commit()
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute("DROP TABLE IF EXISTS citizen_reports_migrating")
-        conn.execute(_citizen_reports_ddl("citizen_reports_migrating"))
-        conn.execute(
-            f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
-        )
-        conn.execute("DROP TABLE citizen_reports")
-        conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+    # The caller owns the transaction including all additive changes.
+    conn.execute(_citizen_reports_ddl("citizen_reports_migrating").replace("IF NOT EXISTS ", ""))
+    conn.execute(
+        f"INSERT INTO citizen_reports_migrating ({columns}) SELECT {columns} FROM citizen_reports"
+    )
+    conn.execute("DROP TABLE citizen_reports")
+    conn.execute("ALTER TABLE citizen_reports_migrating RENAME TO citizen_reports")
 
 
 def _reports_schema_ready(conn: sqlite3.Connection) -> bool:
@@ -211,6 +205,10 @@ def init_reports_db() -> None:
 
     with _connect(REPORTS_DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
+        # Serialize inspection and DDL across processes, then refresh the snapshot.
+        conn.execute("BEGIN IMMEDIATE")
+        if _reports_schema_ready(conn):
+            return
         cursor = conn.cursor()
         cursor.execute(_citizen_reports_ddl("citizen_reports"))
         existing_columns = {row[1] for row in cursor.execute("PRAGMA table_info(citizen_reports)")}
@@ -334,6 +332,8 @@ def _ai_snapshot(
     """
     return {
         "ai_ran": ai_ran,
+        "admitted": result.attempted or ai_ran,
+        "attempted": result.attempted or ai_ran,
         "model": model,
         "generated_at": _utc_now(),
         "assessment": result.assessment,
@@ -376,7 +376,7 @@ def assess_visual_evidence(
         try:
             client = VisionAssessmentClient()
             result = client.assess_image(image_bytes=image_bytes, user_notes=user_query)
-            return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=True)
+            return result.narrative_summary, result.risk, _ai_snapshot(result, model=client.model, ai_ran=result.success)
         except Exception as exc:
             logger.warning("Vision client execution failed (type=%s)", type(exc).__name__)
             result = VisionAssessmentResult(
@@ -408,6 +408,27 @@ def assess_visual_evidence(
     return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
 
 
+class ReportKeyConflict(ValueError):
+    pass
+
+
+def _replay(conn, key, fingerprint):
+    row = conn.execute("""
+        SELECT k.fingerprint, r.report_id, r.created_at, r.ai_visual_assessment,
+               r.ai_risk_score, r.language, r.ai_assessment_snapshot
+        FROM report_keys k JOIN citizen_reports r ON r.report_id=k.report_id
+        WHERE k.key_hash=?
+    """, (key,)).fetchone()
+    if not row:
+        return None
+    if row[0] != fingerprint:
+        raise ReportKeyConflict()
+    snapshot = json.loads(row[6] or "{}")
+    return dict(report_id=row[1], created_at=row[2], ai_visual_assessment=row[3],
+                ai_risk_score=row[4], language=row[5], status="pending_verification",
+                vision_generated=bool(snapshot.get("ai_ran")))
+
+
 def save_report(
     user_query: Optional[str] = None,
     image_bytes: Optional[bytes] = None,
@@ -417,6 +438,7 @@ def save_report(
     location_accuracy: Optional[float] = None,
     language: str = "en",
     detected_zone: Optional[str] = None,
+    idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Persist a validated citizen report without touching official surveillance data."""
     init_reports_db()
@@ -428,6 +450,31 @@ def save_report(
     lat, lon, accuracy = validate_coordinates(latitude, longitude, location_accuracy)
     if not normalized_query and not image_bytes and lat is None:
         raise ReportValidationError("A report needs notes, a photo, or a location.")
+
+    key = None
+    if idempotency_key is not None:
+        if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", idempotency_key):
+            raise ReportValidationError("Idempotency-Key must be a random UUID v4.")
+        key = hashlib.sha256(idempotency_key.encode()).hexdigest()
+        fields = [normalized_query, lat, lon, accuracy, language, detected_zone, image_extension]
+        fingerprint = hashlib.sha256(json.dumps(fields).encode() + (image_bytes or b"")).hexdigest()
+        with _connect(REPORTS_DB_PATH) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("""CREATE TABLE IF NOT EXISTS report_keys (
+                key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, report_id TEXT NOT NULL UNIQUE,
+                expires_at INTEGER
+            )""")
+            if "expires_at" not in {row[1] for row in conn.execute("PRAGMA table_info(report_keys)")}:
+                conn.execute("ALTER TABLE report_keys ADD COLUMN expires_at INTEGER")
+                conn.execute("""UPDATE report_keys SET expires_at=(
+                    SELECT unixepoch(created_at) + 86400 FROM citizen_reports
+                    WHERE citizen_reports.report_id=report_keys.report_id
+                )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_report_key_expiry ON report_keys(expires_at)")
+            conn.execute("DELETE FROM report_keys WHERE expires_at IS NULL OR expires_at <= unixepoch()")
+            existing = _replay(conn, key, fingerprint)
+            if existing:
+                return existing
 
     report_id = f"rpt_{uuid.uuid4().hex[:12]}"
     created_at = _utc_now()
@@ -456,9 +503,17 @@ def save_report(
         bool(image_bytes), normalized_query, image_bytes=image_bytes
     )
     try:
-        if image_path is not None:
-            image_path.write_bytes(image_bytes)
         with _connect(REPORTS_DB_PATH) as conn:
+            if key:
+                conn.execute("BEGIN IMMEDIATE")
+                existing = _replay(conn, key, fingerprint)
+                if existing:
+                    return existing
+                conn.execute("""INSERT INTO report_keys (key_hash, fingerprint, report_id, expires_at)
+                                VALUES (?, ?, ?, unixepoch(?) + 86400)""",
+                             (key, fingerprint, report_id, created_at))
+            if image_path is not None:
+                image_path.write_bytes(image_bytes)
             conn.execute(
                 """
                 INSERT INTO citizen_reports (
@@ -494,6 +549,7 @@ def save_report(
         "created_at": created_at,
         "user_query": normalized_query,
         "image_filename": image_filename,
+        "vision_generated": bool(snapshot and snapshot.get("ai_ran")),
         "latitude": lat,
         "longitude": lon,
         "location_accuracy": accuracy,

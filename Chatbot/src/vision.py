@@ -104,6 +104,7 @@ class VisionAssessmentResult:
     narrative_summary: str = ""
     success: bool = True
     error: Optional[str] = None
+    attempted: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -207,6 +208,9 @@ class VisionAssessmentClient:
                 success=True,
             )
 
+        from src.llm import is_external
+        if self.base_url and is_external(self.base_url):
+            return self._fallback_result(error="Remote photo processing disabled")
         if not self.base_url or not self.generate_url:
             logger.info("Ollama vision endpoint not configured; falling back to indeterminate assessment.")
             return self._fallback_result(error="OLLAMA_BASE_URL not configured")
@@ -235,18 +239,21 @@ class VisionAssessmentClient:
             },
         }
 
+        slots = inference_capacity.slots
+        if not slots.acquire(blocking=False):
+            return self._fallback_result(error="Inference capacity busy")
         try:
-            slots = inference_capacity.slots
-            if not slots.acquire(blocking=False):
-                return self._fallback_result(error="Inference capacity busy")
-            try:
-                resp = requests.post(
-                    self.generate_url,
-                    json=payload,
-                    timeout=self.timeout,
-                )
-            finally:
-                slots.release()
+            result = self._send(payload)
+            result.attempted = True
+            return result
+        finally:
+            slots.release()
+
+    def _send(self, payload):
+        try:
+            resp = requests.post(
+                self.generate_url, json=payload, timeout=self.timeout, allow_redirects=False,
+            )
             if resp.status_code != 200:
                 logger.warning(
                     "Ollama vision request returned status %s",

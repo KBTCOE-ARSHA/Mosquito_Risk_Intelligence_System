@@ -313,10 +313,25 @@ def prepare_ollama(check_only: bool, required: bool = False) -> None:
     import subprocess
 
     import requests
-    from src.llm import OLLAMA_BASE_URL, OLLAMA_MODEL, TextModelProfile, parse_generation
+    from src.llm import TextModelProfile, parse_generation, is_external
     from src.vision import OLLAMA_VISION_MODEL
 
     severity = "FAIL" if required else "WARN"
+    try:
+        profile = TextModelProfile.from_env()
+    except ValueError:
+        report("FAIL", "text provider", "invalid settings or missing external consent")
+        return
+    if profile.provider != "ollama":
+        report("FAIL" if required else "OK", "text provider",
+               "compatible configured, credentials unverified, Ollama not selected")
+        return
+    OLLAMA_BASE_URL, OLLAMA_MODEL = profile.base_url, profile.model
+    if is_external(OLLAMA_BASE_URL):
+        allowed = profile.allow_external and OLLAMA_BASE_URL.startswith("https://")
+        report("WARN" if allowed and not required else "FAIL", "remote text",
+               "remote warm-up disabled, check service separately")
+        return
     names = ollama_models(OLLAMA_BASE_URL)
     if names is None:
         report(severity, "ollama", "cannot list models. Check the Ollama service and endpoint.")
@@ -336,7 +351,6 @@ def prepare_ollama(check_only: bool, required: bool = False) -> None:
     if check_only or not present(OLLAMA_MODEL):
         return
 
-    profile = TextModelProfile.from_env()
     try:
         # Match the serving context and allow more than a single whitespace token.
         response = requests.post(f"{OLLAMA_BASE_URL}/api/generate", timeout=300, json={
