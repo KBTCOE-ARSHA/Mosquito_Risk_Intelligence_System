@@ -89,6 +89,7 @@ class TextModelProfile:
     context_tokens: int
     temperature: float
     ask_deadline_seconds: float
+    allow_external: bool = False
 
     def __post_init__(self):
         url = urlsplit(self.base_url)
@@ -108,6 +109,7 @@ class TextModelProfile:
             raise ValueError("Unsupported text LLM provider")
         return cls(
             provider=provider,
+            allow_external=os.getenv("ALLOW_EXTERNAL_TEXT", "").strip().lower() == "true",
             model=os.getenv("OLLAMA_MODEL", "").strip() or "llama3.2:3b",
             base_url=_resolve_ollama_base_url(),
             timeout=_env_float("OLLAMA_TIMEOUT", 50.0),
@@ -146,7 +148,38 @@ def parse_generation(response) -> tuple[dict, Optional[str]]:
     return data, None
 
 
-class OllamaLLM:
+def is_external(url: str) -> bool:
+    return urlsplit(url).hostname not in {"127.0.0.1", "::1", "localhost"}
+
+
+def generate_public(client, prompt, request, documents=()):
+    """Only explicitly classified community prompts may cross the text boundary."""
+    from src.auth import Role
+
+    if not isinstance(client, PolicyClient) or not client.external:
+        return client.generate(prompt)
+    user = request.user_context
+    public = (user is not None and user.role is Role.COMMUNITY and not user.authenticated
+              and all(doc.metadata.get("classification") == "public" for doc in documents))
+    return client.generate(prompt, public=public)
+
+
+class PolicyClient:
+    def generate(self, prompt: str, *, public=False) -> Dict[str, Any]:
+        from src.request_timing import current
+
+        if self.external and not (self.profile.allow_external and public
+                                  and urlsplit(self.base_url).scheme == "https"):
+            return dict(success=False, model=self.model, response="", latency_ms=0,
+                        error="External inference blocked by policy", error_type="policy")
+        result = self._generate(prompt)
+        trace = current()
+        if trace is not None:
+            trace.generation(result)
+        return result
+
+
+class OllamaLLM(PolicyClient):
     """Lightweight Ollama HTTP client for single-turn generation."""
 
     def __init__(
@@ -162,6 +195,7 @@ class OllamaLLM:
         resolved = (base_url if base_url is not None else profile.base_url) or ""
         self.base_url = resolved.strip().rstrip("/")
         self.timeout = timeout if timeout is not None else profile.timeout
+        self.external = is_external(self.base_url)
         self.generate_url = f"{self.base_url}/api/generate" if self.base_url else ""
 
     def is_available(self) -> bool:
@@ -188,15 +222,6 @@ class OllamaLLM:
             return False
         except Exception:
             return False
-
-    def generate(self, prompt: str) -> Dict[str, Any]:
-        from src.request_timing import current
-
-        result = self._generate(prompt)
-        trace = current()
-        if trace is not None:
-            trace.generation(result)
-        return result
 
     def _generate(self, prompt: str) -> Dict[str, Any]:
         """
@@ -264,6 +289,7 @@ class OllamaLLM:
             resp = requests.post(
                 self.generate_url,
                 json=payload,
+                allow_redirects=False,
                 # A silent TCP endpoint previously occupied a slot for ~21 s.
                 # Keep the longer read budget for actual model generation.
                 timeout=(min(3.0, effective_timeout), effective_timeout),

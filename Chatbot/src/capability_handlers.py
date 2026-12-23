@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
+from src.llm import generate_public
 from src.access_policy import filter_authorized_documents
 from src.multilingual import retrieval_query
 from src.hotspot_provider import HotspotProvider, HotspotQuery, HotspotState, SQLiteHotspotProvider, query_hotspots
@@ -212,7 +213,7 @@ class GeneralHandler(CapabilityHandler):
                 request.raw_query, language=request.language,
                 normalized_question=request.normalized_query,
             )
-        llm_result = self.llm.generate(prompt)
+        llm_result = generate_public(self.llm, prompt, request)
         llm_ms = llm_result.get("latency_ms", 0.0)
 
         if not llm_result.get("success") or not llm_result.get("response"):
@@ -1082,7 +1083,7 @@ class RAGHandler(CapabilityHandler):
             )
 
         # 6. LLM Generation
-        llm_result = self.llm.generate(prompt)
+        llm_result = generate_public(self.llm, prompt, request, expanded_docs)
         llm_ms = llm_result.get("latency_ms", 0.0)
         generation_attempts = 1
         retry_reason = None

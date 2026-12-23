@@ -254,6 +254,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await fetch("/health/ready", { cache: "no-store", signal: controller.signal });
       const data = await response.json();
 
+      const processing = document.getElementById("text-processing");
+      if (processing) processing.textContent = data.external_text === false
+        ? "Server-local text model" : "External processing possible";
       if (response.ok && data.status === "ready") {
         updateStatus("ready", local("ready"));
       } else if (data.retrieval && data.retrieval.connected) {

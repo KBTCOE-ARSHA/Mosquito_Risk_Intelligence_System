@@ -109,7 +109,7 @@ from src.policy_engine import (
 )
 from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM, inference_budget
+from src.llm import OllamaLLM, inference_budget, is_external
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -355,6 +355,7 @@ def _check_ollama() -> Dict[str, Any]:
     detail: Dict[str, Any] = {
         "ok": False,
         "model": llm.model,
+        "external": is_external(llm.base_url),
         "error": None,
     }
     if not llm.base_url:
@@ -798,6 +799,7 @@ async def health_ready(response: Response) -> Dict[str, Any]:
             "available": ollama["ok"],
             "model": ollama["model"],
         },
+        "external_text": ollama.get("external"),
         "pipeline_loaded": loaded,
         "structured_data_ready": sql_ready is True,
         "health_check_ms": round((time.perf_counter() - t0) * 1000, 2),
