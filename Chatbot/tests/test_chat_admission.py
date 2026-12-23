@@ -46,3 +46,15 @@ def test_admission_rejects_missing_evidence_or_demo_provenance():
         assert not valid_reply(capability, dict(
             capability=capability, answer="Demo", metadata={"data_outcome": "success_with_data"}
         ))
+
+
+def test_external_admission_requires_explicit_generation_permission():
+    from unittest.mock import Mock
+
+    client = Mock()
+    response = client.get.return_value
+    response.status_code = 200
+    response.json.return_value = dict(status="ready", external_text=True,
+                                      pipeline_loaded=True, structured_data_ready=True)
+    assert check(client, "") == "external generation disabled"
+    client.post.assert_not_called()
