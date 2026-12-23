@@ -459,9 +459,19 @@ def save_report(
         fields = [normalized_query, lat, lon, accuracy, language, detected_zone, image_extension]
         fingerprint = hashlib.sha256(json.dumps(fields).encode() + (image_bytes or b"")).hexdigest()
         with _connect(REPORTS_DB_PATH) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("""CREATE TABLE IF NOT EXISTS report_keys (
-                key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, report_id TEXT NOT NULL UNIQUE
+                key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, report_id TEXT NOT NULL UNIQUE,
+                expires_at INTEGER
             )""")
+            if "expires_at" not in {row[1] for row in conn.execute("PRAGMA table_info(report_keys)")}:
+                conn.execute("ALTER TABLE report_keys ADD COLUMN expires_at INTEGER")
+                conn.execute("""UPDATE report_keys SET expires_at=(
+                    SELECT unixepoch(created_at) + 86400 FROM citizen_reports
+                    WHERE citizen_reports.report_id=report_keys.report_id
+                )""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_report_key_expiry ON report_keys(expires_at)")
+            conn.execute("DELETE FROM report_keys WHERE expires_at IS NULL OR expires_at <= unixepoch()")
             existing = _replay(conn, key, fingerprint)
             if existing:
                 return existing
@@ -499,7 +509,9 @@ def save_report(
                 existing = _replay(conn, key, fingerprint)
                 if existing:
                     return existing
-                conn.execute("INSERT INTO report_keys VALUES (?, ?, ?)", (key, fingerprint, report_id))
+                conn.execute("""INSERT INTO report_keys (key_hash, fingerprint, report_id, expires_at)
+                                VALUES (?, ?, ?, unixepoch(?) + 86400)""",
+                             (key, fingerprint, report_id, created_at))
             if image_path is not None:
                 image_path.write_bytes(image_bytes)
             conn.execute(

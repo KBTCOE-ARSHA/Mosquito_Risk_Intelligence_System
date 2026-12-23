@@ -88,7 +88,8 @@ retries return the original submission receipt. A changed payload returns 409.
 The standalone client keeps retry keys in memory when browser UUID generation is
 available. Reloading loses that key. Simultaneous uploads can repeat vision work
 before the transaction, but only one report and submission event are committed.
-Keep the mapping for the life of its report. Historical snapshots are unchanged.
+Retry within 24 hours. The next keyed submission prunes expired mappings.
+Later submissions create new reports. Report and event retention is separate. Historical snapshots are unchanged.
 New vision snapshots distinguish admission, attempted transport and confirmed
 output. A timeout cannot establish whether the server completed inference.
 

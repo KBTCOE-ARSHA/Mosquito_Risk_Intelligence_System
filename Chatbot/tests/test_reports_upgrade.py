@@ -41,3 +41,31 @@ def test_invalid_legacy_row_rolls_back_schema_and_data(legacy):
         reports.init_reports_db()
     with sqlite3.connect(legacy) as conn:
         assert conn.execute("SELECT * FROM citizen_reports").fetchone() == ("demo", "today", "unexpected")
+
+
+def test_expired_retry_mapping_preserves_report_and_event(legacy, monkeypatch):
+    import uuid
+    from datetime import datetime, timedelta, timezone
+
+    key = str(uuid.uuid4())
+    old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    with monkeypatch.context() as patch:
+        patch.setattr(reports, "_utc_now", lambda: old)
+        first = reports.save_report(user_query="test", idempotency_key=key)
+    second = reports.save_report(user_query="test", idempotency_key=key)
+    assert first["report_id"] != second["report_id"]
+    with sqlite3.connect(legacy) as conn:
+        assert conn.execute("SELECT count(*) FROM report_keys").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM report_events").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM citizen_reports").fetchone()[0] == 3
+
+
+def test_pre_expiry_mapping_is_migrated(legacy):
+    with sqlite3.connect(legacy) as conn:
+        conn.execute("CREATE TABLE report_keys (key_hash TEXT PRIMARY KEY, fingerprint TEXT, report_id TEXT UNIQUE)")
+        conn.execute("INSERT INTO report_keys VALUES ('old','old','demo')")
+        conn.execute("UPDATE citizen_reports SET created_at='2000-01-01'")
+    reports.save_report(user_query="test", idempotency_key="11111111-1111-4111-8111-111111111111")
+    with sqlite3.connect(legacy) as conn:
+        assert conn.execute("SELECT count(*) FROM report_keys WHERE key_hash='old'").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM citizen_reports").fetchone()[0] == 2
