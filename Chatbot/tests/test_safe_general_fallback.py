@@ -69,6 +69,9 @@ def test_conceptual_rag_with_insufficient_evidence_uses_general(question):
 
 def test_supported_rag_and_structured_queries_keep_authoritative_paths():
     pipeline = build_fake_pipeline()
+    pipeline.llm.generate.return_value["response"] = (
+        "Aedes aegypti breeds in stagnant water containers [Chunk 1]."
+    )
     rag = pipeline.answer("How can mosquito breeding be prevented?")
     assert rag["metadata"]["data_provenance"] == REFERENCE_GUIDELINE_CORPUS
     assert rag["metadata"]["data_outcome"] == DataOutcome.SUCCESS_WITH_DATA.value

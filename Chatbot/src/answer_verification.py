@@ -90,7 +90,8 @@ def _claim_supported(answer, evidence):
     source = _content_tokens(evidence)
     attributes = {"always", "only", "never", "exclusively", "night", "daytime",
                   "cure", "cures", "fatal", "harmless", "guaranteed", "not"}
-    clean = _CITATION.sub("", _HEADER_LINE.sub("", answer))
+    from src.response_formatter import strip_model_preamble
+    clean = strip_model_preamble(_CITATION.sub("", _HEADER_LINE.sub("", answer)))
     for sentence in re.split(r"[.!?\n]+", clean):
         tokens = _content_tokens(sentence)
         if not tokens or re.search(r"[\u0900-\u097f]", sentence):
