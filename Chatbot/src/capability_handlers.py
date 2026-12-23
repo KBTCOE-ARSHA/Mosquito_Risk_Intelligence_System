@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 def _form_retry_has_budget(started_at: float, first_result: dict) -> bool:
     """One wording retry is useful only while it can still fit the chat budget."""
-    if not first_result.get("success"):
+    if not first_result.get("success") or first_result.get("provider") == "compatible":
         return False
     budget = _env_float("OLLAMA_RETRY_BUDGET_SECONDS", 20.0)
     return budget > 0 and (time.time() - started_at) < budget

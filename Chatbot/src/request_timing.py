@@ -60,9 +60,12 @@ class RequestTiming:
     def generation(self, result: dict) -> None:
         self.add("first_ollama_generation" if not self.model_calls else "retry_ollama_generation",
                  float(result.get("latency_ms") or 0))
-        category = result.get("failure_category")
+        category = result.get("failure_category") or result.get("error_type")
         self.model_calls.append({
-            "failure": category if category in ("connect_timeout", "connection", "model_timeout") else None,
+            "failure": category if category in (
+                "connect_timeout", "connection", "model_timeout", "timeout", "rate_limit",
+                "quota", "credentials", "model", "malformed", "budget", "upstream", "transport",
+            ) else None,
             "duration_ms": round(float(result.get("latency_ms") or 0), 2),
             "success": bool(result.get("success")),
             "prompt_tokens": result.get("prompt_tokens"),

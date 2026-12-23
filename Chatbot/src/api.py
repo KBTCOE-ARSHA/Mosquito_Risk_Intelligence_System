@@ -850,13 +850,18 @@ class InferenceBusy(Exception):
 
 
 async def _admit_chat(http_request, started, *args):
-    slots = inference_capacity.slots
+    profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+    provider = (profile.provider if isinstance(profile, TextModelProfile)
+                else os.getenv("LLM_PROVIDER", "ollama").strip().lower())
+    budget = profile.ask_deadline_seconds if isinstance(profile, TextModelProfile) else inference_budget()
+    slots = (inference_capacity.compatible_slots if provider == "compatible"
+             else inference_capacity.slots)
     if not slots.acquire(blocking=False):
         raise InferenceBusy
 
     def answer():
         # Include body ingress and any wait for a general-purpose worker.
-        if time.perf_counter() - started >= inference_budget():
+        if time.perf_counter() - started >= budget:
             raise InferenceBusy
         return _answer_with_pipeline(*args)
 
@@ -871,7 +876,11 @@ async def _admit_chat(http_request, started, *args):
     # Client cancellation must not release a slot while the worker still runs.
     task = asyncio.create_task(run())
     try:
-        return await asyncio.shield(task)
+        done, _ = await asyncio.wait([task], timeout=max(0, budget - (time.perf_counter() - started)))
+        if not done:
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            raise InferenceBusy
+        return task.result()
     except asyncio.CancelledError:
         task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
         raise
@@ -1011,6 +1020,12 @@ async def ask(
         trace.route = (result.get("metadata") or {}).get("route")
         if (result.get("metadata") or {}).get("error_type") in ("retrieval_failed", "llm_unavailable"):
             trace.failure = result["metadata"]["error_type"]
+            if trace.failure == "llm_unavailable" and trace.model_calls:
+                reason = trace.model_calls[-1].get("failure")
+                if reason:
+                    result["metadata"]["provider_error"] = reason
+                    if reason in {"rate_limit", "upstream", "transport", "connection"}:
+                        response.headers["Retry-After"] = "5"
             response.status_code = 503
         if conversation is not None:
             result.update(conversation_id=conversation.conversation_id,

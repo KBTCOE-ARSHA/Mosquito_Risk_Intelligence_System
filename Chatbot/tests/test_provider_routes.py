@@ -42,3 +42,31 @@ def test_selected_provider_on_ready_and_ask(monkeypatch, provider):
         assert result.status_code == 200
         assert result.json()["answer"] == "answer"
         post.assert_called_once()
+
+
+def test_cloud_deadline_holds_own_capacity_until_worker_finishes(monkeypatch):
+    import asyncio
+    import threading
+    import time
+
+    local = threading.BoundedSemaphore(1)
+    cloud = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(api.inference_capacity, "slots", local)
+    monkeypatch.setattr(api.inference_capacity, "compatible_slots", cloud)
+    monkeypatch.setenv("LLM_PROVIDER", "compatible")
+    monkeypatch.setenv("ASK_INFERENCE_BUDGET_SECONDS", "0.2")
+    release = threading.Event()
+    monkeypatch.setattr(api, "_answer_with_pipeline", lambda: release.wait(2))
+
+    async def check():
+        try:
+            with pytest.raises(api.InferenceBusy):
+                await api._admit_chat(object(), time.perf_counter())
+            assert not cloud.acquire(False)
+            assert local.acquire(False)
+        finally:
+            release.set()
+        await asyncio.sleep(0.1)
+        assert cloud.acquire(False)
+
+    asyncio.run(check())
