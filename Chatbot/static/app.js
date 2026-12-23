@@ -171,6 +171,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Local copy only. Server detail, provider text and exception messages are untrusted.
   const messages = {
+    demoBadge: ["Demo data", "डेमो डेटा", "नमुना माहिती"],
+    sourceTitle: ["Sources", "स्रोत", "संदर्भ"],
+    errorBadge: ["ERROR", "त्रुटि", "त्रुटी"],
     configured: ["Configured", "कॉन्फ़िगर किया गया", "सेवा संरचित आहे"],
     remote: ["External processing possible", "बाहरी सेवा का उपयोग संभव है", "बाह्य प्रक्रिया शक्य आहे"],
     serverLocal: ["Server-local text model", "सर्वर पर स्थानीय मॉडल", "सर्व्हरवरील स्थानिक मॉडेल"],
@@ -660,6 +663,7 @@ document.addEventListener("DOMContentLoaded", () => {
       metadata: {
         route: metadata.route || null,
         data_provenance: metadata.data_provenance || null,
+        language: ["en", "hi", "mr"].includes(metadata.language) ? metadata.language : null,
       },
     };
   }
@@ -2027,6 +2031,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (meta.data_provenance !== SYNTHETIC_DEMO_PROVENANCE) {
       return "";
     }
+    if (meta.language === "hi") {
+      const intro = meta.route === "hybrid" ? "स्वास्थ्य सलाह संदर्भ सामग्री से ली गई है। " : "";
+      return intro + "वार्ड के आँकड़े केवल उदाहरण हैं। ये नाशिक के आधिकारिक निगरानी रिकॉर्ड नहीं हैं।";
+    }
+    if (meta.language === "mr") {
+      const intro = meta.route === "hybrid" ? "आरोग्य मार्गदर्शन संदर्भ साहित्यातून घेतले आहे. " : "";
+      return intro + "प्रभागाची आकडेवारी नमुन्यासाठी आहे. या नाशिकच्या अधिकृत निगराणी नोंदी नाहीत.";
+    }
     if (meta.route === "hybrid") {
       return "Health guidance comes from reference material; the ward figures shown here are demo values, not official Nashik surveillance records.";
     }
@@ -2046,9 +2058,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!cleanAnswer || /^(null|undefined|NaN|\[object Object\])$/i.test(cleanAnswer.trim())) return false;
     const formattedAnswer = renderMarkdown(cleanAnswer);
 
-    const note = demoDataNote(data ? data.metadata : null);
+    const lang = ["en", "hi", "mr"].includes(data.metadata?.language)
+      ? data.metadata.language : messageLanguage();
+    const note = demoDataNote({...data.metadata, language: lang});
     const demoHTML = note
-      ? `<div class="demo-note"><span class="route-pill structured">Demo data</span><span>${escapeHtml(note)}</span></div>`
+      ? `<div class="demo-note"><span class="route-pill structured">${local("demoBadge", lang)}</span><span>${escapeHtml(note)}</span></div>`
       : "";
 
     let evidenceHTML = "";
@@ -2056,7 +2070,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (uniqueItems.length) {
       evidenceHTML = `
         <details class="evidence-details">
-          <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+          <summary class="evidence-summary">${local("sourceTitle", lang)} &middot; ${uniqueItems.length}</summary>
           <ul class="evidence-list">
             ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
           </ul>
@@ -2156,7 +2170,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const bubble = appendAssistantNotice(
       "error",
-      "ERROR",
+      local("errorBadge", lang),
       `<p><strong>${local("failure", lang)}:</strong> ${escapeHtml(errorMsg)}</p>`,
       "#f87171"
     );

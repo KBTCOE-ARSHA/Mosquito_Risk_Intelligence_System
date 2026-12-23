@@ -946,3 +946,35 @@ test('a completed chat preserves trust dialog focus', async ({page}) => {
   await expect(page.locator('#sendBtn')).toBeEnabled();
   await expect(page.locator('#sovereigntyCloseBtn')).toBeFocused();
 });
+
+for (const [lang, ready, setup, badge, sources] of [
+  ['en', 'Configured', 'administrator', 'Demo data', 'Sources'],
+  ['hi', 'कॉन्फ़िगर', 'व्यवस्थापक', 'डेमो डेटा', 'स्रोत'],
+  ['mr', 'संरचित', 'प्रशासक', 'नमुना माहिती', 'संदर्भ'],
+]) {
+  test('localized provider and provenance at mobile width ' + lang, async ({page}) => {
+    await page.setViewportSize({width: 360, height: 780});
+    await page.route('https://**', r => r.abort());
+    await page.route('**/health/ready', r => r.fulfill({json: {
+      status:'ready', external_text:true, text_provider:{check:'configuration_only', available:true}
+    }}));
+    let calls = 0;
+    await page.route('**/ask', r => ++calls === 1
+      ? r.fulfill({status:503, json:{metadata:{error_type:'llm_unavailable',provider_error:'credentials'}}})
+      : r.fulfill({json:{answer:'Sample', sources:[{document:'guide.pdf'}],
+          metadata:{language:lang, route:'structured', data_provenance:'synthetic_demo_surveillance_database'}}}));
+    await page.goto('/ui');
+    await page.locator('#langSelect').selectOption(lang);
+    await expect(page.locator('#statusIndicator')).toContainText(ready);
+    await page.locator('#questionInput').fill('Hello');
+    await page.locator('#questionInput').press('Enter');
+    await expect(page.locator('#chatStream')).toContainText(setup);
+    await expect(page.locator('#chatStream .msg-row.assistant button[data-query="Hello"]')).toHaveCount(0);
+    await ask(page, 'Demo figures');
+    await expect(page.locator('.demo-note')).toContainText(badge);
+    await expect(page.locator('.evidence-summary')).toContainText(sources);
+    await page.locator('.evidence-summary').press('Enter');
+    await expect(page.locator('.evidence-list')).toContainText('guide.pdf');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+}
