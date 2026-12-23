@@ -1436,9 +1436,9 @@ class RAGPipeline:
         print("  [5/6] Prompt Builder + Answer Formatter + Cost Tracker loaded.")
 
         if self.llm.is_available():
-            print(f"  [6/6] Ollama LLM ready (model: {self.llm.model}).")
+            print(f"  [6/6] Text client configured (model: {self.llm.model}).")
         else:
-            print("  [6/6] WARNING: Ollama not reachable.")
+            print("  [6/6] WARNING: Text generation unavailable.")
 
         # ── Capability Routing & Orchestration Layer (Task 5) ──
         self._init_orchestrator()

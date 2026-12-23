@@ -1,0 +1,44 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from src import api, llm
+
+
+@pytest.mark.parametrize("provider", ["ollama", "compatible"])
+def test_selected_provider_on_ready_and_ask(monkeypatch, provider):
+    for key, value in dict(LLM_PROVIDER=provider, LLM_BASE_URL="https://example.test/v1",
+                           LLM_MODEL="demo", LLM_API_KEY="dummy-private",
+                           ALLOW_EXTERNAL_TEXT="true", OLLAMA_MODEL="demo",
+                           OLLAMA_BASE_URL="http://localhost:11434").items():
+        monkeypatch.setenv(key, value)
+    generator = llm.create_text_generator()
+    response = Mock(status_code=200)
+    response.json.return_value = {"done": True, "response": "answer", "choices": [
+        {"finish_reason": "stop", "message": {"content": "answer"}}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(requests.Session, "post", post)
+    monkeypatch.setattr(llm.OllamaLLM, "is_available", lambda self: True)
+
+    def answer(question, user_context, **kwargs):
+        result = llm.generate_public(generator, question, SimpleNamespace(user_context=user_context))
+        return dict(answer=result["response"], sources=[], metadata={"route": "general"})
+
+    monkeypatch.setattr(api, "_pipeline", SimpleNamespace(answer=answer, llm=generator))
+    monkeypatch.setattr(api, "structured_data_ready", lambda: True)
+    monkeypatch.setattr(api, "_check_retrieval", lambda: dict(
+        ok=True, backend="fixture", vector_count=1, pinecone_configured=False, index=None))
+    with TestClient(api.app) as client:
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json()["text_provider"]["provider"] == provider
+        assert "dummy-private" not in ready.text
+        post.assert_not_called()
+        result = client.post("/ask", json={"question": "What is the capital of France?"})
+        assert result.status_code == 200
+        assert result.json()["answer"] == "answer"
+        post.assert_called_once()

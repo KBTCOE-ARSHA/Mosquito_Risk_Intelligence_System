@@ -109,7 +109,7 @@ from src.policy_engine import (
 )
 from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM, inference_budget, is_external
+from src.llm import OllamaLLM, inference_budget, is_external, TextModelProfile
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -347,6 +347,23 @@ def _check_retrieval() -> Dict[str, Any]:
         logger.warning("Retrieval readiness check failed (%s)", type(exc).__name__)
         detail["error"] = "Retrieval backend check failed"
     return detail
+
+
+def _check_text():
+    try:
+        profile = getattr(getattr(_pipeline, "llm", None), "profile", None)
+        if not isinstance(profile, TextModelProfile):
+            profile = TextModelProfile.from_env()
+    except ValueError:
+        return dict(ok=False, provider="invalid", model=None, error="Invalid text provider settings")
+    if profile.provider == "compatible":
+        return dict(ok=True, model=profile.model, provider=profile.provider,
+                    external=True, check="configuration_only")
+    if is_external(profile.base_url) and not (
+            profile.allow_external and profile.base_url.startswith("https://")):
+        return dict(ok=False, provider="ollama", external=True, model=profile.model,
+                    error="External text processing requires HTTPS and opt-in")
+    return _check_ollama()
 
 
 def _check_ollama() -> Dict[str, Any]:
@@ -771,7 +788,7 @@ async def health_ready(response: Response) -> Dict[str, Any]:
     loaded = _pipeline is not None
     retrieval, ollama, sql_ready = await asyncio.gather(
         _probe_active_store(),
-        _bounded_probe(_check_ollama),
+        _bounded_probe(_check_text),
         _bounded_probe(structured_data_ready),
     )
     if retrieval is None:
@@ -795,7 +812,13 @@ async def health_ready(response: Response) -> Dict[str, Any]:
             "pinecone_configured": retrieval["pinecone_configured"],
             "index": retrieval["index"],
         },
-        "ollama": {
+        "text_provider": {
+            "provider": ollama.get("provider", "ollama"),
+            "available": ollama["ok"],
+            "check": ollama.get("check", "model_inventory"),
+            "model": ollama["model"],
+        },
+        "ollama": None if ollama.get("provider", "ollama") != "ollama" else {
             "available": ollama["ok"],
             "model": ollama["model"],
         },
