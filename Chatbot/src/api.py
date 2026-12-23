@@ -109,7 +109,7 @@ from src.policy_engine import (
 )
 from src.db import get_official_hotspots_data, structured_data_ready
 from src.provenance import SYNTHETIC_DEMO_SURVEILLANCE_DATABASE, VerificationStatus
-from src.llm import OllamaLLM, TextModelProfile
+from src.llm import OllamaLLM, inference_budget
 from src.response_schema import ResponseMetadata, UnifiedResponse
 from src.hybrid_retriever import RetrievalUnavailableError
 from src.vectorstore import (
@@ -831,7 +831,7 @@ async def _admit_chat(http_request, started, *args):
 
     def answer():
         # Include body ingress and any wait for a general-purpose worker.
-        if time.perf_counter() - started >= TextModelProfile.from_env().ask_deadline_seconds:
+        if time.perf_counter() - started >= inference_budget():
             raise InferenceBusy
         return _answer_with_pipeline(*args)
 

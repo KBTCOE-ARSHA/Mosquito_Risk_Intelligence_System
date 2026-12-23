@@ -25,3 +25,22 @@ def test_incomplete_generation_is_never_an_answer():
     response.json.return_value = {"response": "partial", "done": False}
     data, error = parse_generation(response)
     assert not data and error
+
+
+@pytest.mark.parametrize("name,value", [
+    ("OLLAMA_TIMEOUT", "nan"), ("OLLAMA_NUM_CTX", "0"),
+    ("OLLAMA_MAX_OUTPUT_TOKENS", "-1"), ("OLLAMA_TEMPERATURE", "inf"),
+    ("ASK_INFERENCE_BUDGET_SECONDS", "0"), ("OLLAMA_BASE_URL", "http://user:secret@host"),
+])
+def test_invalid_profile_is_rejected(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError):
+        TextModelProfile.from_env()
+
+
+def test_factory_preserves_snapshot(monkeypatch):
+    from src.llm import create_text_generator
+
+    profile = TextModelProfile.from_env()
+    monkeypatch.setenv("OLLAMA_MODEL", "changed")
+    assert create_text_generator(profile).model == profile.model

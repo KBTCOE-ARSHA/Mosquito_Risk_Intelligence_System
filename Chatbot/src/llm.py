@@ -15,6 +15,8 @@ Environment Variables:
     OLLAMA_NUM_CTX   — Context window sent with every request (default: 8192)
 """
 
+from typing import Protocol
+from urllib.parse import urlsplit
 import os
 import time
 from dataclasses import dataclass
@@ -60,7 +62,18 @@ def _env_float(name: str, default: float) -> float:
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 OLLAMA_BASE_URL = _resolve_ollama_base_url()
-OLLAMA_TIMEOUT = _env_int("OLLAMA_TIMEOUT", 50)
+def inference_budget() -> float:
+    seconds = _env_float("ASK_INFERENCE_BUDGET_SECONDS", 55.0)
+    if not 0 < seconds <= 3600:
+        raise ValueError("Invalid inference budget")
+    return seconds
+
+
+class TextGenerator(Protocol):
+    model: str
+
+    def generate(self, prompt: str) -> Dict[str, Any]: ...
+    def is_available(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -77,16 +90,27 @@ class TextModelProfile:
     temperature: float
     ask_deadline_seconds: float
 
+    def __post_init__(self):
+        url = urlsplit(self.base_url)
+        if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+                or url.query or url.fragment or url.port == 0 or "\\" in self.base_url
+                or any(c.isspace() for c in self.base_url)):
+            raise ValueError("Invalid inference endpoint")
+        if not 0 < self.timeout <= 3600 or not 0 <= self.temperature <= 2:
+            raise ValueError("Invalid inference timeout or temperature")
+        if not 0 < self.max_output_tokens < self.context_tokens <= 4194304:
+            raise ValueError("Invalid output or context token limit")
+
     @classmethod
     def from_env(cls) -> "TextModelProfile":
         provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
         if provider != "ollama":
-            raise ValueError(f"Unsupported text LLM provider: {provider}")
+            raise ValueError("Unsupported text LLM provider")
         return cls(
             provider=provider,
-            model=os.getenv("OLLAMA_MODEL", OLLAMA_MODEL).strip() or OLLAMA_MODEL,
+            model=os.getenv("OLLAMA_MODEL", "").strip() or "llama3.2:3b",
             base_url=_resolve_ollama_base_url(),
-            timeout=_env_float("OLLAMA_TIMEOUT", float(OLLAMA_TIMEOUT)),
+            timeout=_env_float("OLLAMA_TIMEOUT", 50.0),
             keep_alive=os.getenv("OLLAMA_KEEP_ALIVE", "60m").strip() or "60m",
             # Logged answers peak at ~384 tokens; the cap only stops runaway generations.
             max_output_tokens=_env_int("OLLAMA_MAX_OUTPUT_TOKENS", 512),
@@ -94,8 +118,15 @@ class TextModelProfile:
             # prompt (the grounding rules) and RAG prompts already reach ~3,700 tokens.
             context_tokens=_env_int("OLLAMA_NUM_CTX", 8192),
             temperature=_env_float("OLLAMA_TEMPERATURE", 0.1),
-            ask_deadline_seconds=_env_float("ASK_INFERENCE_BUDGET_SECONDS", 55.0),
+            ask_deadline_seconds=inference_budget(),
         )
+
+
+def create_text_generator(profile: Optional[TextModelProfile] = None) -> TextGenerator:
+    profile = profile or TextModelProfile.from_env()
+    if profile.provider == "ollama":
+        return OllamaLLM(profile=profile)
+    raise ValueError("Unsupported text LLM provider")
 
 
 def parse_generation(response) -> tuple[dict, Optional[str]]:
@@ -123,8 +154,9 @@ class OllamaLLM:
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
+        *, profile: Optional[TextModelProfile] = None,
     ):
-        profile = TextModelProfile.from_env()
+        profile = profile or TextModelProfile.from_env()
         self.profile = profile
         self.model = model or profile.model
         resolved = (base_url if base_url is not None else profile.base_url) or ""
