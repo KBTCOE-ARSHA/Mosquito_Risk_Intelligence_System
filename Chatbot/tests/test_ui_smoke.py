@@ -99,7 +99,10 @@ check("inList uses string sentinel 'ol'", "inList = 'ol'" in js)
 check("inList never set to boolean true", "inList = true" not in js)
 check("retry uses dataset not innerHTML attr", "retryBtn.dataset.query = originalQuery" in js)
 check("chip listener guards isRequestPending", "if (isRequestPending) return;" in js)
-check("network error uses concatenation not template literal XSS", 'appendAssistantError("Network connection error: "' in js)
+check("network errors use escaped local text without exception details",
+      'appendAssistantError(local(key, lang), query, owner, lang)' in js
+      and 'escapeHtml(errorMsg)' in js
+      and 'err.message' not in js[js.index("async function submitMessage"):js.index("function appendUserMessageDOM")])
 check("language parameter passed in fetch payload", "language:" in js)
 check("isReportIntent does NOT unconditionally route photos to reports", "if (hasPhoto) return true" not in js)
 check("no native alert() dialogs remain", "alert(" not in js)

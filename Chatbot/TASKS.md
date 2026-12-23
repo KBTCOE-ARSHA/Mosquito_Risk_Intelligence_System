@@ -1,17 +1,56 @@
 # Mosquito Risk Intelligence System / Mosquito RAG — Prototype Tasks
 
-## Highest priority · P0 deployment reliability gate · 2026-12-12
+## Deployment reliability · 13 December 2026
 
-Open before public traffic. Preserve all prior deployment and verification records below.
+**Local corrections verified. Target deployment acceptance remains open.** Use this checklist for current status. The dated cloud plans and test counts below describe earlier work.
+
+Current evidence is in [verification](docs/DEPLOYMENT_VERIFICATION.md) and [results](TEST_RESULTS.md). Local fixes are implemented. Public acceptance remains open.
+
+| ID | Implementation | Verification and evidence | Remaining action |
+|---|---|---|---|
+| D00 | Restore valid history after initialization | Chrome D00 and single-user replay | Repeat on public origin |
+| D01 | Hold deadlines through body reads | Chrome D01, stalled headers and bodies | Verify real edge deadlines |
+| D02 | Reject unusable 2xx replies | Chrome D02, D07 | Check proxy media types |
+| D03 | Gate on preload, SQL, retrieval and exact model tag | test_api_reliability and test_chat_admission fixtures. Live local gate closed | Require admission exit 0 |
+| D04 | Retain chat owner during navigation | Chrome D04 | Repeat with target latency |
+| D05 | Retain report owner and require explicit review | Chrome D05 and D07 | Check delayed real uploads |
+| D06 | Tolerate denied or corrupt storage | Chrome startup cases | Test managed devices |
+| D07 | Localize and classify failures, enforce code-point limits | Chrome D07, real FastAPI 422 | Review translations with local speakers |
+| D08 | Same-origin root paths | Loopback HTTPS proxy | Confirm public DNS, TLS and routing |
+| D09 | Preload with recoverable pending state | Two measured starts, fixture recovery | Profile service hardware |
+| D10 | Require real generation for strict preparation | Fixtures passed. Loopback unavailable | Start exact Ollama model and measure generation |
+| D11 | Check SQL, serving collection, embedding fingerprint and paths | Real Chroma and synthetic SQL, freshness tests | Verify service account and release index |
+| D12 | Shared slots and per-browser and network limits | test_inference_capacity, test_rate_limiting, 30 TLS outcomes | Measure real model under shared Wi-Fi |
+| D13 | Persist SQLite and uploads, reset process-local hints | Real worker restart with disposable data | Test volume replacement and restore |
+| D14 | Record correlated outcomes and model failure categories | test_request_timing and deployment_audit edges | Verify protected log retention |
+| D15 | Revalidate static assets, prevent dynamic caching | HTTP headers and conditional requests | Exercise release and rollback at edge |
+| D16 | Bound session and nonoverlapping health checks | Chrome D16 | Verify production identity provider |
+| D17 | Validate completed nonempty generation | test_bootstrap_ollama and test_observability | Require actual strict success |
+
+### Implemented and tested locally
 
 - [x] D00 initialize provenance labels before restoring citizen history and verify sending after reload. Verified in Chrome on 2026-12-13, including the saved demo label and one follow-up POST.
 - [x] D01 keep ask and report deadlines active through body consumption and restore controls on all failures. Verified in Chrome on 2026-12-13 with stalled 200 and 503 bodies, follow-up chat, no report resubmission and overlapping deadlines.
-- [ ] D02 reject unusable successes and show safe, actionable errors.
-- [ ] D03 require initialized service, usable data and representative requests before admitting traffic.
-- [ ] Validate the dedicated same-origin route, persistence and model configuration on the target host.
-- [ ] Resolve the remaining P1 items and execute browser, restart, concurrency and rollback acceptance.
+- [x] D02 reject unusable successes and show safe, actionable errors. Verified in Chrome on 2026-12-13 across 12 invalid responses, retry, and restored Marathi history.
+- [x] D03 require initialized service, usable data and representative requests before admitting traffic. Local readiness and recovery verified 2026-12-13. Require `python scripts/check_chat_ready.py` to pass on the target host before routing public traffic.
+- [x] D04 keep delayed chat replies, server context and retry notices in the submitting conversation. Verified in Chrome on 2026-12-13, including navigation, deletion, timeout and staff revocation.
+- [x] D05 keep report receipts and recovery in the submitting conversation. Verified in Chrome on 2026-12-13 with delayed receipts, uncertain outcomes, staff confirmation before review, photo-only rejection and explicit resubmission.
+- [x] D06 keep citizen chat usable with blocked storage, quota errors and malformed report history. Staff mode requires session storage.
+- [x] D12 separate browser quotas under a shared peer ceiling and return retry guidance. Verify campus scale separately.
+- [x] D14 record final HTTP outcomes and incomplete responses. Local Uvicorn reproduced HTTP 500, logged 500 and recovered with 200.
+- [x] D16 bound health checks to 5 seconds and both session checks to 10 seconds. Schedule the next poll 15 seconds after completion. Chrome verified stalled headers, partial bodies, retry and dialog cancellation.
+- [x] Run the [local HTTPS concurrency exercise](TEST_RESULTS.md#local-https-concurrency--13-december-2026) with 10 independent sessions and verify busy responses, staggered retries and log correlation. Target-host acceptance remains open.
+- [x] D17 validate Ollama generation and provide strict preparation with `--require-ollama`. Offline failure cases passed.
+- [x] D07 localize validation, protocol, timeout and report recovery errors. Chrome verified code-point boundaries, safe fallback, explicit review and recovery.
 
-See [audit](docs/DEPLOYMENT_AUDIT.md), [fix plan](docs/DEPLOYMENT_FIX_PLAN.md) and [runbook](docs/DEPLOYMENT_RUNBOOK.md). Audit observations do not close implementation tasks.
+### Remaining work
+
+- [ ] D08 and D15 verify root routing, HTTPS, cache refresh and rollback with matched assets on the target host.
+- [ ] D09 and D12 measure cold starts, concurrent browser sessions on shared Wi-Fi, queueing and model memory. The API bounds concurrent inference and skips expired work. An active synchronous call can outlive the client.
+- [ ] D10 and D11 verify live generation, index freshness, database contents, report storage and real retrieval under the service account. Pass the one-shot chat check before routing traffic.
+- [ ] D13 verify restart persistence and explain follow-up context resets after refresh. Keep a single worker while quotas and conversation hints are process-local.
+
+See [verification results](TEST_RESULTS.md), [original investigation](docs/DEPLOYMENT_AUDIT.md) and [staging runbook](docs/DEPLOYMENT_RUNBOOK.md).
 
 > **This file is the current source of truth for implementation work.**
 > Ignore older task/roadmap files when they conflict with this document.
@@ -25,23 +64,6 @@ See [audit](docs/DEPLOYMENT_AUDIT.md), [fix plan](docs/DEPLOYMENT_FIX_PLAN.md) a
 > A deployed website without a working chatbot (Ollama + governed RAG) is **not** a successful deployment.
 
 ---
-
-## Local conversation repair — 27 October 2026
-
-Implemented narrow recovery for the failed `Hello` → `Mosquitoes` → `Which model are you?`
-→ `what documents are you referring?` exchange. Bare mosquito topics ask for clarification;
-model/source questions use deterministic system metadata. The source explanation describes
-the collection, not evidence for a previous answer. No model setting or deployment changed.
-
-Fresh validation: 238 tests passed across `test_conversation_recovery.py`,
-`test_pipeline_routes.py`, `test_capability_routing.py`, `test_conversation_context.py`,
-`test_mutation_safety.py`, `test_response_schema_formatter.py` and `test_domain_boundary.py`.
-The `/ask` exchange used an in-process FastAPI client with model/retrieval components mocked;
-it does not establish live Llama answer quality, browser rendering or public deployment.
-The local runner reused existing pytest dependencies and bound the repository's `tests`
-namespace explicitly to avoid an unrelated installed package with the same name.
-Remaining: evaluate substantive document-grounded answers and broader follow-up handling
-with the user's selected model; public deployment acceptance remains separate.
 
 # P0 — Deploy Complete ARSHA Application
 
@@ -989,12 +1011,3 @@ Commands (from `Chatbot/`):
 - Limitations: closed cue vocabulary (a candidate-record question with no cue word, e.g. "Tell me about the candidates", still falls to GENERAL); election-style questions using a cue word (e.g. "how many candidates are in the election") are now refused. Observed, not changed: "How many reports were verified last month?" routes to STRUCTURED_SQL over synthetic hotspots.db (citizen-report workflow records have no chat capability either); it was left as-is because the existing READ test pins it.
 
 **Final status:** F07, F09, F10, F11, F12 **closed**. Each regression test passes, the full suite is green, Playwright is 10/10, and no regression is attributable to them. F11 has no live-Ollama verification (Ollama not running locally). Deferred: **F13** (needs an authoritative geocoded hotspot dataset) and **F15** (report duplicate-submission protection needs a `reports.db` schema migration plus a client idempotency key).
-# Chat interaction repair — 27 October 2026
-
-- Fixed saved-answer startup ordering that disabled Send/Enter and allowed native iframe navigation into the parent dashboard. History restoration now follows handler initialization; the form has an early navigation guard.
-- New Chat/history selection cancels pending work; stale request timers cannot cancel replacement requests. Clear starts fresh server context while retaining prior history. IME Enter is preserved, and mobile Clear/report controls are visible.
-- Parent availability/navigation checks reject React fallback HTML. Cache versions updated. Fresh validation and remaining Python environment limits are recorded in [service repair validation](../Documentation/CHATBOT_SERVICE.md#chat-interaction-repair--27-october-2026); the parent browser suite includes the real static chat client with mocked APIs.
-
-## Refresh follow-up — 27 October 2026
-
-The initial repair did not persist server context or the selected older chat. The follow-up now resumes citizen context across refresh, disables empty Send, identifies interrupted replies, discloses legacy/expired context, and keeps history selection usable in short viewports. Staff context remains memory-only. `Hello Arsha` is a deterministic greeting; query-bearing Chatbot URLs remain on the Chatbot proxy. Live follow-up after refresh returned the same ID with `context_used:true`. Fresh validation: 52 parent browser tests, 10 standalone Chatbot browser tests and 97 focused Python checks passed; see [commands and limits](../Documentation/CHATBOT_SERVICE.md#refresh-and-context-follow-up--27-october-2026).

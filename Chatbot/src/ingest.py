@@ -18,10 +18,11 @@ import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-from langchain_community.document_loaders import PyPDFDirectoryLoader, DirectoryLoader, TextLoader
+from langchain_core.documents import Document
+from pypdf import PdfReader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_community.vectorstores import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_chroma import Chroma
 import uuid
 
 # Support the documented ``python src/ingest.py`` entry point.
@@ -66,18 +67,25 @@ def load_documents(docs_dir: str):
         print(f"Created missing directory '{docs_dir}'. Place PDFs and TXT files here.")
         return documents
 
-    # Load PDF files
-    pdf_loader = PyPDFDirectoryLoader(docs_dir)
-    pdf_docs = pdf_loader.load()
-    documents.extend(pdf_docs)
-    print(f"  - Loaded {len(pdf_docs)} PDF document pages.")
+    root = Path(docs_dir)
+    for path in sorted(root.rglob("*.pdf")):
+        if any(part.startswith(".") for part in path.relative_to(root).parts):
+            continue
+        with path.open("rb") as stream:
+            reader = PdfReader(stream)
+            for number, page in enumerate(reader.pages):
+                documents.append(Document(
+                    page_content=page.extract_text() or "",
+                    metadata={"source": str(path), "page": number, "total_pages": len(reader.pages)},
+                ))
+    pages = len(documents)
+    print(f"  - Loaded {pages} PDF document pages.")
 
-    # Load TXT files
-    txt_loader = DirectoryLoader(docs_dir, glob="*.txt", loader_cls=TextLoader)
-    txt_docs = txt_loader.load()
-    documents.extend(txt_docs)
-    print(f"  - Loaded {len(txt_docs)} TXT files.")
-
+    for path in sorted(root.glob("*.txt")):
+        if path.is_file() and not path.name.startswith("."):
+            documents.append(Document(page_content=path.read_text(encoding="utf-8"),
+                                      metadata={"source": str(path)}))
+    print(f"  - Loaded {len(documents) - pages} TXT files.")
     return documents
 
 

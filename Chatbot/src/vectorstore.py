@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional
 from dotenv import load_dotenv
 
-from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
 from src.corpus_metadata import GovernedDocument
@@ -155,9 +155,24 @@ class PineconeVectorStore:
 
 
     def count(self) -> int:
-        """Return total vector count from index stats."""
+        """Count only the default namespace used by query, list and fetch."""
         stats = self._index.describe_index_stats()
-        return stats.get("total_vector_count", 0)
+        namespaces = stats.namespaces if hasattr(stats, "namespaces") else stats.get("namespaces", {})
+        summary = namespaces.get("__default__") or namespaces.get("")
+        if summary is None:
+            return 0
+        if hasattr(summary, "vector_count"):
+            return summary.vector_count
+        return summary.get("vector_count", 0)
+
+    def has_health_evidence(self) -> bool:
+        """Probe the serving query path without returning document content."""
+        from src.application_help import PUBLIC_HEALTH_DOMAIN
+        results = self.similarity_search_with_score(
+            "mosquito breeding prevention", k=1, corpus_domain=PUBLIC_HEALTH_DOMAIN
+        )
+        return any(doc.metadata.get("corpus_domain") == PUBLIC_HEALTH_DOMAIN
+                   and doc.page_content.strip() for doc, _ in results)
 
     def upsert_batch(self, ids: List[str], texts: List[str],
                      metadatas: List[dict], embeddings: List[List[float]]):
@@ -259,6 +274,19 @@ def _should_use_pinecone() -> bool:
     return bool(PINECONE_API_KEY and PINECONE_API_KEY.strip())
 
 
+CHROMA_COLLECTION = "langchain"
+
+
+def serving_chroma_dir() -> Path:
+    """Resolve the historical base-directory alias exactly as the API does."""
+    configured = os.getenv("CHROMA_PERSIST_DIR")
+    if configured:
+        target = (PROJECT_ROOT / configured).resolve()
+        if not (str(target).endswith("chroma") and ENHANCED_CHROMA_DIR.exists()):
+            return target
+    return ENHANCED_CHROMA_DIR if ENHANCED_CHROMA_DIR.exists() else BASE_CHROMA_DIR
+
+
 def get_vectorstore():
     """Return the active vector store backend."""
     if _should_use_pinecone():
@@ -270,18 +298,10 @@ def get_vectorstore():
         )
 
     # Fallback to ChromaDB (temporary compat shim)
-    from langchain_community.vectorstores import Chroma
-    default_dir = ENHANCED_CHROMA_DIR if ENHANCED_CHROMA_DIR.exists() else BASE_CHROMA_DIR
-    env_chroma = os.getenv("CHROMA_PERSIST_DIR")
-    if env_chroma:
-        _p = Path(env_chroma)
-        persist_dir = str((_p if _p.is_absolute() else (PROJECT_ROOT / _p)).resolve())
-        if persist_dir.endswith("chroma") and ENHANCED_CHROMA_DIR.exists():
-            persist_dir = str(ENHANCED_CHROMA_DIR.resolve())
-    else:
-        persist_dir = str(default_dir.resolve())
-
+    from langchain_chroma import Chroma
+    persist_dir = str(serving_chroma_dir().resolve())
     chroma = Chroma(
+        collection_name=CHROMA_COLLECTION,
         persist_directory=persist_dir,
         embedding_function=_get_embedding_model(),
         collection_metadata={"hnsw:space": "cosine"},
@@ -295,7 +315,7 @@ def get_enhanced_vectorstore():
         return get_vectorstore()
 
     # ChromaDB: prefer enhanced, fall back to base
-    from langchain_community.vectorstores import Chroma
+    from langchain_chroma import Chroma
     target = str(ENHANCED_CHROMA_DIR) if ENHANCED_CHROMA_DIR.exists() else str(BASE_CHROMA_DIR)
     chroma = Chroma(
         persist_directory=target,

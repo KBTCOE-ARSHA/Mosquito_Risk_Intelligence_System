@@ -75,32 +75,6 @@ CONVERSATIONAL_PATTERNS = [
     r"^good\s+(?:morning|afternoon|evening|night)$",
 ]
 
-
-def is_topic_prompt(query: str) -> bool:
-    """A bare topic needs a question, not an evidence search or guessed answer."""
-    return query.strip().casefold().rstrip("?.!").strip() in {
-        "mosquito", "mosquitoes", "मच्छर", "डास",
-    }
-
-
-def system_info_topic(query: str) -> str | None:
-    """Recognize narrow metadata questions without capturing source-based health queries."""
-    text = query.strip().casefold().rstrip("?.!").strip()
-    if re.fullmatch(
-        r"(?:what|which) (?:llm|model|language model) "
-        r"(?:are you(?: using| running)?|do you use)|model info", text
-    ):
-        return "model"
-    if re.fullmatch(
-        r"(?:what|which) (?:documents?|docs|sources?) "
-        r"(?:are you referring(?: to)?|are being referred to|do you mean|"
-        r"do you use|do you have|are available)|"
-        r"(?:available documents|knowledge sources|sources list|"
-        r"(?:list|show|display) (?:all )?(?:documents|docs|sources))", text
-    ):
-        return "sources"
-    return None
-
 # Patterns that indicate domain or structured specifics (override system classification)
 SPECIFIC_DOMAIN_MARKERS = [
     r"ward\s*\d+", r"\b(2024|2025|2026)\b", r"breteau", r"house\s+index",
@@ -132,9 +106,6 @@ def is_system_intent(query: str) -> bool:
     for marker in SPECIFIC_DOMAIN_MARKERS:
         if re.search(marker, q_clean):
             return False
-
-    if system_info_topic(query) is not None:
-        return True
 
     # 1. Single word or simple exact match
     if q_clean.rstrip("?.") in SYSTEM_EXACT_TERMS:
@@ -177,9 +148,6 @@ def is_conversational_intent(query: str) -> bool:
         return False
 
     q_clean = re.sub(r"[!?.,]+$", "", query.strip().lower()).strip()
-    # Addressing the assistant does not turn a pure greeting into a corpus query.
-    # Only strip a trailing name; substantive questions still need normal routing.
-    q_clean = re.sub(r"(?:\s*[,،]\s*|\s+)(?:arsha|अर्शा)$", "", q_clean).strip()
     if q_clean in CONVERSATIONAL_EXACT_TERMS:
         return True
     return any(re.fullmatch(pattern, q_clean) is not None for pattern in CONVERSATIONAL_PATTERNS)
@@ -212,7 +180,7 @@ class SystemIntentClassifier:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return "CONVERSATIONAL", round(elapsed_ms, 3)
 
-        if is_conversational_intent(query) or is_topic_prompt(query):
+        if is_conversational_intent(query):
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return "CONVERSATIONAL", round(elapsed_ms, 3)
 

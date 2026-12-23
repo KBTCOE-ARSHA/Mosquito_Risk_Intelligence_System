@@ -336,7 +336,6 @@ html, body {
    ══════════════════════════════════════════════════════════ */
 .sidebar {
   position: fixed;
-  overflow-y: auto;
   top: 60px;
   left: 0;
   width: min(292px, 92vw);
@@ -483,7 +482,7 @@ html, body {
 }
 
 .sidebar-history {
-  flex: 1 0 140px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -519,7 +518,6 @@ html, body {
 
 .conversation-list {
   flex: 1;
-  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -536,7 +534,6 @@ html, body {
 
 .conv-item {
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   padding: 7px 10px;
@@ -2442,6 +2439,10 @@ html, body {
 
   .input-action-bar {
     gap: 8px;
+  }
+
+  .clear-btn {
+    display: none;
   }
 
   .send-btn span {

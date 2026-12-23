@@ -116,15 +116,6 @@ class ConversationalHandler(CapabilityHandler):
 
     @staticmethod
     def _response_for(text: str, language: str) -> str:
-        from src.system_intent import is_topic_prompt
-
-        if is_topic_prompt(text):
-            prompts = {
-                "en": "What would you like to know about mosquitoes: their life cycle, breeding sites, prevention, or the diseases they spread?",
-                "hi": "आप मच्छरों के बारे में क्या जानना चाहते हैं: उनका जीवन चक्र, प्रजनन स्थल, रोकथाम या उनसे फैलने वाली बीमारियाँ?",
-                "mr": "डासांबद्दल तुम्हाला काय जाणून घ्यायचे आहे: त्यांचे जीवनचक्र, पैदास स्थळे, प्रतिबंध किंवा त्यांच्यामुळे पसरणारे आजार?",
-            }
-            return prompts.get(language, prompts["en"])
         lowered = text.strip().lower()
         is_thanks = any(term in lowered for term in ("thank", "thanks", "धन्यवाद", "शुक्रिया"))
         is_how_are_you = "how are you" in lowered or "how is it going" in lowered or "how's it going" in lowered
@@ -1110,12 +1101,13 @@ class RAGHandler(CapabilityHandler):
         # retry; municipal/official/sensitive requests keep the refusal.
         from src.localized_answers import (
             bounded_rag_answer, language_instruction, language_problem, prevention_facts,
-            prevention_problem, application_help_answer,
+            prevention_problem, application_help_answer, water_context_answer,
         )
         from src.answer_verification import verify_grounded_answer
         with timing_span("fallback_construction"):
             facts = prevention_facts(request.raw_query, expanded_docs, lang)
-            bounded_answer = bounded_rag_answer(request.raw_query, expanded_docs, lang)
+            water_answer = water_context_answer(request.raw_query, expanded_docs, lang)
+            bounded_answer = water_answer or bounded_rag_answer(request.raw_query, expanded_docs, lang)
             help_answer = application_help_answer(request.raw_query, expanded_docs, lang) if help_topic else None
         nmc_excerpt_only = (
             bool(re.search(r"\bnmc\b|महानगरपालिका", request.raw_query, re.I))
@@ -1125,6 +1117,10 @@ class RAGHandler(CapabilityHandler):
         factual_ok = llm_result.get("success") and verify_grounded_answer(raw_response, expanded_docs)
         form_issue = (language_problem(raw_response, lang, request.raw_query)
                       or prevention_problem(raw_response, facts)) if factual_ok else None
+        if water_answer and not (
+                re.search(r"\bwater\b", raw_response, re.I)
+                and re.search(r"\b(?:eggs?|larvae|breeding|breed)\b", raw_response, re.I)):
+            form_issue = "off_topic_water_answer"
         if factual_ok and lang in ("mr", "hi") and not re.search(r"\[Chunk\s+\d+\]", raw_response, re.I):
             form_issue = form_issue or "missing_evidence_citation"
         if (form_issue and lang in ("mr", "hi") and not nmc_excerpt_only and not help_answer

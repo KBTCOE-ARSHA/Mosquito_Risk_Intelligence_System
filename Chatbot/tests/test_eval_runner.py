@@ -12,7 +12,6 @@ Validates:
 import json
 import sys
 import math
-import pytest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -346,35 +345,43 @@ class TestReportBackwardCompatibility:
             metrics["retrieval"]
         )
 
-    def test_runtime_key_is_additive_for_existing_report_consumers(self):
-        """Historical reports keep every key they had; `runtime` is a new one."""
-        reports = sorted((PROJECT_ROOT / "eval" / "reports").glob("eval_results_*.json"))
-        if not reports:
-            pytest.skip("no historical evaluation reports to compare against")
+    def test_runtime_key_is_additive_for_existing_report_consumers(self, tmp_path, monkeypatch):
+        """Exercise the real writer against the legacy contract even on a clean checkout."""
+        from eval import run_eval
 
-        # Select by schema generation, not by filename order. `reports[-1]` is the
-        # newest file, which is a report the instrumented evaluator just wrote — it
-        # carries `runtime` by design (Phase 5.3.5), so asserting the key is absent
-        # from it fails the moment anyone actually runs the benchmark.
-        loaded = [json.loads(p.read_text(encoding="utf-8")) for p in reports]
-        pre_instrumentation = [r for r in loaded if "runtime" not in r]
-        instrumented = [r for r in loaded if "runtime" in r]
+        class OfflinePipeline:
+            def answer(self, question, language):
+                return {"answer": "Reference answer", "metadata": {"route": "rag"}}
 
-        if not pre_instrumentation:
-            pytest.skip("no pre-instrumentation report on disk to compare against")
+        case = {"id": "schema-check", "category": "rag", "question": "Example",
+                "expected_route": "rag", "expected_keywords": ["reference"]}
+        (tmp_path / "golden_dataset.json").write_text(json.dumps({"cases": [case]}), encoding="utf-8")
+        monkeypatch.setattr(run_eval, "PROJECT_ROOT", tmp_path)
+        monkeypatch.setattr(run_eval, "EVAL_DIR", tmp_path)
+        monkeypatch.setattr(run_eval, "REPORTS_DIR", tmp_path)
+        monkeypatch.setattr(run_eval, "RAGPipeline", OfflinePipeline)
+        run_eval.run_evaluation()
+        output, = tmp_path.glob("eval_results_*.json")
+        current = json.loads(output.read_text(encoding="utf-8"))
+        self.assert_consumer_contract(current)
+        assert current["runtime"]["dataset"]["case_count"] == current["total_cases"] == 1
+        assert [row["id"] for row in current["cases"]] == [case["id"]]
 
-        # The newest pre-instrumentation report, not the oldest: reports on disk span
-        # three schema generations, and the earliest ones predate the nested
-        # `metrics.retrieval` block this contract asserts.
-        historical = pre_instrumentation[-1]
-        assert "runtime" not in historical, "runtime must be a new, non-colliding key"
-        self.assert_consumer_contract(historical)
-
-        # Additive means the new schema keeps every key the old one had and adds
-        # `runtime` on top; checking only the old report never verifies that half.
-        for report in instrumented:
-            self.assert_consumer_contract(report)
-            assert "runtime" in report
+        # Retain checks against real archives, when present. Early versions
+        # predate nested retrieval metrics, so use the newest legacy example.
+        archives = sorted((PROJECT_ROOT / "eval" / "reports").glob("eval_results_*.json"))
+        legacy = None
+        for path in archives:
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if "runtime" in report:
+                self.assert_consumer_contract(report)
+            else:
+                legacy = report
+        if legacy is not None:
+            self.assert_consumer_contract(legacy)
+            assert legacy.keys() <= current.keys()
+            assert legacy["metrics"].keys() <= current["metrics"].keys()
+            assert legacy["metrics"]["retrieval"].keys() <= current["metrics"]["retrieval"].keys()
 
 
 class TestEvalImportPurity:

@@ -1,10 +1,26 @@
-# ARSHA Chatbot deployment and runtime audit
+# Deployment investigation archive
+
+**Updated 13 December 2026.** This file preserves the initial findings, investigation plan and follow-up observations in chronological order. Line numbers and open issues refer to the versions tested. Use the [current checklist](../TASKS.md), [test results](../TEST_RESULTS.md) and [runbook](DEPLOYMENT_RUNBOOK.md) for decisions today.
+
+The original refresh, report replay, generation validation and timing failures have local regression coverage. Shared-network and inference limits have been implemented. Target capacity, proxy behavior and production dependencies remain unverified. No evidence establishes the original college incident’s cause.
+
+- [Initial audit](#initial-audit)
+- [Original fix plan](#original-fix-plan)
+- [Follow-up audit before the later fixes](#follow-up-audit)
+
+## College incident clarification · 13 December 2026
+
+The operator reported one active user during the incident and a stopped server at follow-up. The supplied public UI was `https://images-nice-concord-tender.trycloudflare.com/ui`. The follow-up browser service could not access that address and returned no HTTP status. No public chat requests or concurrent traffic were sent.
+
+Prioritize a single-user replay on the active tunnel. Check UI and asset loading, readiness, the first question after startup, a repeated question after refresh and the matching request timings. If one question fails, record whether a POST appeared, the returned status, elapsed time and X-Request-ID. Avoid recording message bodies and credentials. The [local concurrency results](../TEST_RESULTS.md) describe a separate capacity exercise. There is no evidence of competing users, a 429 or an inference capacity rejection during this incident.
+
+## Initial audit
 
 12 December 2026 · Chatbot only · **NOT READY FOR DEPLOYMENT**
 
-## Decision
+## Historical decision
 
-A returning citizen can load the page and lose the ability to send. Chrome stopped at static/app.js:1723 when replaying saved history, before registration of Enter or form handlers. A working backend cannot compensate for that. Independent failures included invisible successful messages, a disabled composer after a partial response, loss on conversation change and readiness returning 200 without a pipeline. A controlled malformed backend result yielded HTTP 500 while ask timing reported 200. The [fix plan](DEPLOYMENT_FIX_PLAN.md) gives exact source references, priorities and regression gates. Follow the [runbook](DEPLOYMENT_RUNBOOK.md) in isolated staging only.
+A returning citizen can load the page and lose the ability to send. Chrome stopped at static/app.js:1723 when replaying saved history, before registration of Enter or form handlers. A working backend cannot compensate for that. Independent failures included invisible successful messages, a disabled composer after a partial response, loss on conversation change and readiness returning 200 without a pipeline. A controlled malformed backend result yielded HTTP 500 while ask timing reported 200. The [original fix plan](#original-fix-plan) gives exact source references, priorities and regression gates. Follow the [runbook](DEPLOYMENT_RUNBOOK.md) in isolated staging only.
 
 **Confirmed defects** comprise four P0 (D00–03), five P1 (D04–07, D17), one P2 (D14) and zero P3. Nine are reproduced defects and D05 is a confirmed code-level defect. Other plan entries are configuration-dependent risks (D08, D10, D11, D13, D15) or infrastructure-dependent risks (D09, D12, D16). A risk can have a reproduced trigger while still depending on deployment choices. Test observations marked correct below are existing behaviour verified as correct within the specified test envelope. Incident attribution remains an unverified hypothesis throughout.
 
@@ -208,3 +224,81 @@ src/main.py:72–98 allowlists pipeline metrics. src/request_timing.py:15–36,4
 | Did rendering finish? | Neither timing nor status proves body delivery, ownership or visible text | Separate headers, parsed, rendered, discarded and aborted outcomes. Report safe reason codes only |
 
 Use bounded readiness and a synthetic end-to-end check after every release. Preserve authorization, verified evidence, synthetic labels, language, conversation ownership and separation of chat and official workflows. Acceptance still requires target-host HTTPS, storage restoration, real governed RAG and a repeatable latency/throughput test under representative demand.
+
+## Original fix plan
+
+At the time of this plan all work was open. References use the audited source lines under Chatbot. Estimates are engineering days including tests, excluding procurement, training and target-host access. Each row gives the component and cause, a reproducible check with actual symptom, expected behavior and smallest proposed change, regression gate and prerequisite. R = reproduced defect, C = confirmed code-level defect, K = configuration-dependent risk, I = infrastructure-dependent risk. Confidence concerns the mechanism only. Historical attribution is unknown.
+
+### P0 — prevents reliable operation
+
+| ID · class · confidence | Component and cause | Reproduce → actual | Expected and minimal change | Regression · dependency · days |
+|---|---|---|---|---|
+| D00 R high | History startup, static/app.js:630–650,706–713,786,1215,1714–1724,1741. Replay reads a lexical constant before initialization | Save one citizen answer then reload /ui → ReferenceError, empty answer history and no working Enter handler | Initialize provenance constants before replay. Isolate per-record errors without removing demo labels or clearing valid history | Chrome reload plain and labelled answers, send again and check original messages, staff isolation · none · 0.5 |
+| D01 R high | Body consumption, static/app.js:1287–1292,1313–1325,1344–1360,1371–1384. Deadline cleared at headers | Flush 200 headers with partial JSON and stall → spinner removed, pending input can wait indefinitely | Keep the request-specific timer through parsing, clear in finally and recover controls on cancellation. Distinguish unknown report outcome | Stall both bodies beyond 60/35 s then accept a fresh request · proxy fixture · 1 |
+| D02 R high | Answer contract, src/api.py:172–181, static/app.js:1359–1365,1669–1710,1732–1779. Success accepts missing or sanitized-empty text | Return {} or empty answer → empty bubble can be recorded | Validate media type, object and nonblank displayed answer before saving. Give a safe retryable response error without weakening sanitization | Empty, whitespace, stripped-only, malformed, HTML, 204 and valid localized answers · D01 · 1 |
+| D03 R high | Admission, src/api.py:253–264,366–384,704–729, src/main.py:1414–1444. Positive count and model tag are sufficient | Hold pipeline initialization with populated store and installed tag → ready predicate true even with pipeline_loaded false, asks wait or fail | Gate full traffic on completed initialization and bounded checks of required data. Preserve liveness and explicitly defined limited service | Delayed and failed preload plus missing SQL, lazy mode and recovery · supervisor and bootstrap · 2 |
+
+### P1 — intermittent or degraded operation
+
+| ID · class · confidence | Component and cause | Reproduce → actual | Expected and minimal change | Regression · dependency · days |
+|---|---|---|---|---|
+| D04 R high | Conversation ownership, static/app.js:629–673,1252–1254,1346–1379 | Switch or start New Chat during a delayed success → request discarded. Failure catch can appear in the new chat | Associate results with the submitting conversation and current identity generation. Render only if selected. Drop deleted or revoked threads | Switch away and back on success, failure, delete and role change · D00 · 1.5 |
+| D05 C high | Report receipt, static/app.js:1313–1328,1354–1357,1375–1379,1818–1833,1161–1175 | Switch during report or retry failed report → receipt uses active chat, generic retry submits chat or does nothing without text | Bind receipt to originating thread, retain report-specific recovery, require explicit confirmation and reconciliation before resubmission | Delayed receipt, failure, text-free attachment, no implicit POST · D04 and report workflow · 1.5 |
+| D06 R high | Storage, static/app.js:117–130,133–142,553–580 | Deny storage before navigation → uncaught access before submit binding | Guard reads, writes and removals. Offer memory-only citizen mode, fail closed for staff and disclose missing persistence | Denied local/session and quota exhaustion, no staff leakage · D00 · 1 |
+| D07 R high | Error presentation, static/app.js:1350–1357,1371–1379,1609–1618 | Return validation array or 200 HTML → object string or network label | Map status and safe validation categories to localized messages. Handle protocol errors separately, honor Retry-After and omit internal details | All status cases plus proxy HTML and malformed JSON · D02 · 1 |
+| D08 K high | Origin layout, static/index.html:11,122,132,551, static/app.js:172,455,1307,1332, src/api.py:644–656 | Mount only /arsha/ or split hosts → missing assets or requests sent to UI origin | Use a dedicated root origin today. If required, generate trusted base-aware links and routes together | Direct, transparent, prefix, split and redirects with MIME checks · edge ownership · 0.5 for routing, 2 for base support |
+| D09 I high | End-to-end budget, src/llm.py:89–97,203–218, src/reranker.py:62–64, src/api.py:848–851, static/app.js:1287 | Queue cold work plus generation → no whole-request deadline, browser can abandon ongoing work | Admit bounded work, propagate remaining time to stages and reserve response margin. Measure before changing client and proxy limits | Cold/slow, disconnected client, saturated queue and recovery · D03 and target load tests · 3 |
+| D10 K high | Model placement, src/llm.py:28–42,119–139, scripts/bootstrap.py:278–300 | Use default loopback across namespaces or omit tag → no generation. Warm-up reports OK even on HTTP failure | Verify service URL from worker and require successful generation response in preflight. Retain safe fallback | Missing tag, HTTP error, timeout, restart and restored generation · private daemon · 1 |
+| D11 K high | Data preparation, scripts/bootstrap.py:68–74,95–121,207–255, src/vectorstore.py:265–288 | Fresh copy or different active path → missing data. Summed collections can differ from serving collection | Prepare dedicated staging artifacts, compare resolved serving collection and count and fingerprint embedding configuration | Empty, wrong collection, stale embedding, missing cache and offline restart · governed sources · 2 |
+| D12 I high | Shared quota, src/api.py:402–420, src/rate_limit.py:23–37 | Multiple users share ASGI peer → 31st ask within minute may receive 429 | Validate trusted proxy client attribution and size fair quotas from measured traffic. Preserve abuse controls | Distinct and shared peers, window recovery and Retry-After · ingress owner · 1 |
+| D13 K high | Process state, src/conversation_context.py:22–25,82–131, src/api.py:376–383, static/app.js:542–550,1338–1364 | Restart or alternate workers → old hints unavailable. Reload omits server ID | Use one worker initially. Show resets, retain identity binding and minimize persisted context. Design shared expiring state and quotas only if scaling | Two processes, expiry, role transitions and restart · memory measurements · 1 for UX, 4+ for shared state |
+| D17 R high | Warm-up, scripts/bootstrap.py:291–300. POST return value ignored | tests/deployment_edges.py supplies an installed tag and HTTP 503 → warm-up OK | Check status and generation payload before reporting success. Preserve separate optional-service warnings | Reject 503, malformed and error bodies, accept valid completion · local HTTP fixture · 0.5 |
+
+### P2 — diagnostics and maintainability
+
+| ID · class · confidence | Component and cause | Reproduce → actual | Expected and minimal change | Regression · dependency · days |
+|---|---|---|---|---|
+| D14 R high | Timing coverage, src/api.py:751–787,855–891, src/request_timing.py:15–20,54–81, static/app.js:1332–1342 | Compare 422 or response validation failure to traces → no trace or status finalized too early | Generate safe UUID at ingress, return it on all paths, measure final ASGI status and browser completion without bodies | Correlate rejected, cancelled, serialized and failed cases with privacy assertions · ingress logging · 2 |
+| D15 K medium | Release skew, static/index.html:11,551, src/api.py:625–631 | Retain old JS across API upgrade → fixed query tags have no automatic version negotiation. Actual incompatibility unverified | Fingerprint builds and revalidate shell with coordinated rollback | Mixed-version and cached refresh smoke · release pipeline · 1 |
+
+### P3 — optional optimization
+
+| ID · class · confidence | Component and cause | Reproduce → actual | Expected and minimal change | Regression · dependency · days |
+|---|---|---|---|---|
+| D16 I medium | Probe cost, static/app.js:170–212, src/api.py:326–341,704–711 | Slow dependency with many open tabs → each polls counts and tags every 15 s without an in-flight guard | Coalesce bounded probes and skip overlapping polls, keep stale results visibly dated | Slow probes and recovery across tabs · D03, traffic metrics · 1 |
+
+Implement D00 first, then D01–D03. In parallel with release preparation validate D08, D10, D11 and D17. Resolve D04–D07 before user trials. Use D14 to measure D09, D12 and D13 under target conditions. Close D15 before rolling upgrades. Optimize D16 only after measurement. No change may weaken policy, citizen/staff boundaries, provenance, fallback or explicit report intent.
+
+## Follow-up audit
+
+**Hold an unrestricted rollout.** The dedicated-origin design is suitable for staging once a real answer succeeds. The college incident remains unattributed. This review covers the Chatbot source and local synthetic cases only. The earlier DEPLOYMENT_AUDIT.md describes a different code state.
+
+### Five incident hypotheses
+
+| Area | Current verdict | Evidence and remaining action |
+|---|---|---|
+| 1. Refresh | Original ordering fixed. Two startup failures remain. | static/app.js:118 now initializes demo provenance before replay at 732. A mocked DOM registered submit with a saved assistant response. Denying storage at 122 or replaying a saved report with numeric status at 1517 prevented registration. |
+| 2. Routing | Conditional on infrastructure | static/index.html:11,551 and static/app.js:177,467,1371,1391 still target the origin root. The dedicated host in DEPLOYMENT_RUNBOOK.md fits this design. Forwarding only /arsha/ breaks it. Serve /ui, verify JS and CSS MIME types and confirm POST /ask reaches the same service without redirects. /ask/ returned 307 locally. Revalidate HTML and version assets on release. |
+| 3. Startup and latency | Improved, no end-to-end guarantee | src/api.py:368–408,723–763,906–923 preloads, bounds readiness waits and responds 503 while starting. With preload disabled, a readiness-only deployment can wait forever without private warm-up. src/llm.py:203–218 caps inference using remaining time. Queueing, retrieval and delivery can consume the 60 s browser window. A 600 ms synthetic worker finished after a 200 ms client timeout. |
+| 4. Dependencies | Better readiness, false warm-up success | Readiness now requires pipeline, nonempty retrieval, structured schema with data and an installed Ollama tag. src/db.py:161, src/api.py:310–365,762 and src/llm.py:118–137. Count alone cannot establish freshness. Tags cannot establish generation. Bootstrap treats absent Ollama as a warning and ignored a simulated HTTP 503 on generation. |
+| 5. Response handling | Main fixes present in source | static/app.js:1245–1268,1305–1445,1796–1848 keeps the timer through body processing, checks response type and rendered text, tracks the originating conversation and restores controls in finally. Browser coverage exists in tests/e2e/chat-report-separation.spec.js. Full browser behavior still needs verification. |
+
+### Prioritized remaining work
+
+1. **High, startup.** Guard all storage access including role and token cleanup. Default to citizen and in-memory history if unavailable. Validate persisted fields before rendering and skip a malformed entry without losing valid conversations. Register input handlers independently of replay. Test denied storage, quota errors and malformed report status with Enter and click after refresh.
+2. **High, release checks.** In scripts/bootstrap.py:278–300 validate the HTTP status and completed generation payload before printing OK. Fail the full-service release gate if generation is unavailable. Require bootstrap freshness, readiness and a real model-backed synthetic question with a usable answer. Confirm a failed generation blocks release even when tags are available.
+3. **High for campus bursts.** src/api.py:427–443 and src/rate_limit.py:25–36 share 30 asks and 10 reports per 60 seconds per observed address per process. Verify the actual peer seen behind the proxy and campus NAT. Simulate simultaneous students, measure 429s and expose Retry-After in the UI. Bound queued inference and discard expired work before starting another expensive step. Measure cold and warm tail latency through the actual gateway, including the separate 35 s report deadline.
+4. **Medium, misleading telemetry.** src/api.py:954–960 writes timing before FastAPI response validation. The malformed result probe produced HTTP 500 and timing 200. Capture the final ASGI response status and correlate with the request trace. Include validation failures in monitoring. The next valid request recovered with 200.
+5. **Medium, UI availability.** static/app.js:177,217,467 polls every 15 seconds and checks staff sessions without explicit browser deadlines. Prevent overlapping polls and stale status updates. Test stalled headers and dropped connections.
+6. **Medium, continuity.** static/app.js:555–562 omits the server conversation ID when persisting history. After refresh, visible messages can outlive follow-up context. Explain resets in the UI and test a reference question after refresh or worker restart. Keep the documented single worker until shared context and quota behavior are addressed.
+
+### Verification record
+
+- 82 passed, one dependency deprecation warning. Isolated disposable copy with empty app environment file, offline model settings and loopback fixture configuration. Pytest modules under tests/ with test_ prefix were api_reliability, chat_admission, ollama_readiness_f11, ui_client_polish, ui_smoke, bootstrap_freshness, latency_model, local_server_fixes and retrieval_failure_status_f12.
+- python scripts/deployment_audit.py edges exited 0. This characterization script prints some defects without failing on them. Observed warmup503 OK, readiness 503 without pipeline then 200 with fixtures, abandoned work completion, serialization mismatch and recovery.
+- node --check static/app.js passed. A Node VM with stub DOM and storage exercised initialization only. This does not establish actual browser rendering or network delivery.
+- No production environment values, real model generation, live index verification, external proxy, TLS, browser E2E, load test or college logs were used. No application changes were made.
+
+### Release decision
+
+Repeat the browser matrix on the intended HTTPS origin with clean and returning profiles. Verify each initialization failure above, malformed and stalled response recovery, conversation switching and report confirmation. Restart with each required dependency absent and restored. Confirm readiness transitions, genuine generation, retrieval from the expected corpus and successful report storage in staging. Compare gateway status and timing logs during a representative shared-address burst. Record the deployed revision and asset versions before attributing the historical incident.

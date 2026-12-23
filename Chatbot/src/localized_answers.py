@@ -137,7 +137,7 @@ def _documentary_localization(question, documents, language):
 
 def prevention_question(question):
     value = question.lower()
-    return bool(re.search(r'prevent|रोक|बच|थांब|वाच|प्रतिबंध|सल्ला|advice', value)) and bool(
+    return bool(re.search(r'prevent|reduce mosquito breeding|रोक|बच|थांब|वाच|प्रतिबंध|सल्ला|advice', value)) and bool(
         re.search(r'mosquito|dengue|breeding|डास|डेंग|मच्छर|प्रजनन', value)) and not bool(
         re.search(r'treat|dosage|dose|उपचार|इलाज|खुराक', value))
 
@@ -192,6 +192,27 @@ def prevention_facts(question, documents, language):
 
 def render_prevention_facts(facts):
     return ' '.join(f"{fact['text']} [Chunk {fact['chunk']}]" for fact in facts[:3])
+
+
+def water_context_answer(question, documents, language):
+    """Recover a narrow educational answer from authorized, affirmative evidence."""
+    if language != 'en':
+        return None
+    query = question.casefold()
+    if re.search(r'\b(?:stagnant|standing) water\b', query) and re.search(
+            r'\b(?:dangerous|risk|unsafe|harmful|concern)\b', query):
+        support = 'Adult female Culex mosquitoes lay eggs on the surface of fresh or stagnant water.'
+        text = 'Stagnant water can be a mosquito breeding site. This alone does not establish a local outbreak.'
+    elif re.search(r'\bhow do mosquitoes (?:breed|reproduce)\b', query):
+        support = 'Larvae hatch from mosquito eggs and live in water.'
+        text = 'Mosquitoes reproduce by laying eggs. The larvae hatch from the eggs and live in water.'
+    else:
+        return None
+    for index, doc in enumerate(documents, 1):
+        for line in doc.page_content.splitlines():
+            if line.strip().removeprefix('- ').casefold() == support.casefold():
+                return f'{text} [Chunk {index}]'
+    return None
 
 
 def bounded_rag_answer(question, documents, language):

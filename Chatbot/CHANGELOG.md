@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+
+### 13 December 2026 · Deployment reliability
+
+- Restored message delivery across refresh, conversation changes, blocked storage, malformed saved reports and incomplete responses.
+- Added background pipeline preload, readiness checks for serving data and an optional strict Ollama generation check during preparation.
+- Split browser and shared-network quotas. Bounded chat and vision inference and added retry guidance.
+- Moved timing to the HTTP layer so validation failures and early rejections appear in the request log. Added response completion and request IDs.
+- See [local verification](TEST_RESULTS.md) and [remaining deployment work](TASKS.md#remaining-work).
+- Added a five-second readiness deadline, completion-based polling and ten-second staff verification deadlines in chat and the dashboard.
+
+### Earlier prototype changes
 - **Demo RAG hardening (TASKS.md §17):**
   - 36-file governed public corpus (WHO, CDC, NCVBDC, ICMR-NIMR, NMC, PMC) with the
     `raw/docs/SOURCES.json` provenance manifest.

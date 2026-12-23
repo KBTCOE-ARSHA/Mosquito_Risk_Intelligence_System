@@ -220,3 +220,20 @@ def test_failed_rebuild_does_not_persist_fingerprint(corpus, tmp_path, monkeypat
     assert bootstrap._read_fingerprint(index_dir) is None
     assert "retrieval index" in bootstrap.failures
     bootstrap.failures.clear()
+
+
+def test_embedding_change_invalidates_index(corpus, monkeypatch):
+    from src import vectorstore
+    original = bootstrap.corpus_fingerprint()
+    monkeypatch.setattr(vectorstore, "EMBEDDING_MODEL_NAME", "another-encoder")
+    assert bootstrap.corpus_fingerprint() != original
+
+
+def test_preparation_refuses_unmanaged_serving_path(tmp_path, monkeypatch):
+    from src import vectorstore
+    monkeypatch.setattr(vectorstore, "PINECONE_API_KEY", "")
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "custom"))
+    monkeypatch.setattr(bootstrap, "failures", [])
+    bootstrap.prepare_retrieval(False, False)
+    assert bootstrap.failures == ["retrieval index"]
+    assert not (tmp_path / "custom").exists()

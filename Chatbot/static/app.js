@@ -44,8 +44,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const chatStream = document.getElementById("chatStream");
   const welcomeBanner = document.getElementById("welcomeBanner");
   const askForm = document.getElementById("askForm");
-  // Never navigate the embedded frame if later client initialization fails.
-  askForm.addEventListener("submit", (event) => event.preventDefault());
   const questionInput = document.getElementById("questionInput");
   const sendBtn = document.getElementById("sendBtn");
   const reportWorkflow = document.getElementById("reportWorkflow");
@@ -99,6 +97,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let isRequestPending = false;
   let activeAbortController = null;
   let activeRequestId = 0;
+  let pendingTurn = null;
+  let reportReview = null;
   let attachedPhotoFile = null;
   let attachedGpsLocation = null; // { latitude, longitude, accuracy }
   let isRecordingVoice = false;
@@ -113,26 +113,39 @@ document.addEventListener("DOMContentLoaded", () => {
   const STORAGE_KEY = "mosquito_rag_conversations_v1";
   const ROLE_STORAGE_KEY = "mosquito_rag_role";
   const STAFF_TOKEN_KEY = "staff_bearer_token";
-  const ACTIVE_CHAT_KEY = "mosquito_rag_active_chat_v1";
+
   // Provenance label emitted by the backend for answers quoting the synthetic demo DB.
   const SYNTHETIC_DEMO_PROVENANCE = "synthetic_demo_surveillance_database";
 
   let conversations = [];
   let activeConversationId = null;
-  let currentRole = localStorage.getItem(ROLE_STORAGE_KEY) || "citizen";
+  // Accessing the storage property itself can throw in restricted browsers.
+  function tryStorage(operation) {
+    try {
+      operation();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
-  // An earlier build persisted the staff token in localStorage; never leave it there.
-  localStorage.removeItem(STAFF_TOKEN_KEY);
-  // The token lives only for the browser session, the remembered role does not.
-  // A staff role with no token would show a staff badge for what the server
-  // treats as an anonymous citizen, so fall back to the truthful mode.
-  if (currentRole !== "citizen" && !sessionStorage.getItem(STAFF_TOKEN_KEY)) {
+  let currentRole = "citizen";
+  tryStorage(() => localStorage.removeItem(STAFF_TOKEN_KEY));
+  tryStorage(() => {
+    const savedRole = localStorage.getItem(ROLE_STORAGE_KEY);
+    if (["administrator", "field_worker"].includes(savedRole)) currentRole = savedRole;
+  });
+  if (currentRole !== "citizen" && !getStaffToken()) {
     currentRole = "citizen";
-    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+    tryStorage(() => localStorage.setItem(ROLE_STORAGE_KEY, currentRole));
   }
 
   function getStaffToken() {
-    return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
+    try {
+      return sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
   }
 
   function buildAskHeaders() {
@@ -156,6 +169,63 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 50);
   }
 
+  // Local copy only. Server detail, provider text and exception messages are untrusted.
+  const messages = {
+    invalid: ["Check your question and edit it before sending.", "अपना प्रश्न जाँचें और सुधारकर भेजें।", "प्रश्न तपासून दुरुस्त करा आणि पुन्हा पाठवा."],
+    empty: ["Enter a question first.", "पहले प्रश्न लिखें।", "आधी प्रश्न लिहा."],
+    long: ["Shorten your question to 4000 characters or fewer.", "प्रश्न 4000 अक्षरों तक छोटा करें।", "प्रश्न 4000 अक्षरांपर्यंत लहान करा."],
+    notes: ["Limit report notes to 2000 characters.", "रिपोर्ट का विवरण 2000 अक्षरों तक रखें।", "अहवालाचा तपशील 2000 अक्षरांपर्यंत ठेवा."],
+    report: ["Check the report. Include a description, photo or location.", "रिपोर्ट जाँचें। विवरण, फ़ोटो या स्थान दें।", "अहवाल तपासा. वर्णन, फोटो किंवा ठिकाण द्या."],
+    photo: ["Choose a JPEG, PNG or WebP image.", "JPEG, PNG या WebP फ़ोटो चुनें।", "JPEG, PNG किंवा WebP फोटो निवडा."],
+    size: ["Choose an image of 5 MB or less.", "5 MB या उससे छोटी फ़ोटो चुनें।", "5 MB किंवा त्यापेक्षा लहान फोटो निवडा."],
+    network: ["Connection interrupted. Check your network and try again.", "कनेक्शन टूट गया। नेटवर्क जाँचकर फिर प्रयास करें।", "जोडणी तुटली. नेटवर्क तपासून पुन्हा प्रयत्न करा."],
+    offline: ["Offline", "इंटरनेट उपलब्ध नहीं है", "इंटरनेट उपलब्ध नाही"],
+    timeout: ["Request timed out after 60 seconds.", "60 सेकंड में जवाब नहीं मिला।", "60 सेकंदांत उत्तर मिळाले नाही."],
+    server: ["Service temporarily unavailable. Try again later.", "सेवा अस्थायी रूप से उपलब्ध नहीं है। बाद में प्रयास करें।", "सेवा तात्पुरती उपलब्ध नाही. नंतर प्रयत्न करा."],
+    pipeline_not_ready: ["Chat is starting. Please wait.", "चैट शुरू हो रही है। कृपया प्रतीक्षा करें।", "चॅट सुरू होत आहे. कृपया थांबा."],
+    inference_busy: ["Chat is busy.", "चैट अभी व्यस्त है।", "चॅट सध्या व्यस्त आहे."],
+    llm_unavailable: ["The language model is temporarily unavailable.", "भाषा मॉडल अभी उपलब्ध नहीं है।", "भाषा मॉडेल सध्या उपलब्ध नाही."],
+    limit: ["Too many requests. Please wait.", "बहुत अधिक अनुरोध आए हैं। कृपया प्रतीक्षा करें।", "खूप विनंत्या आल्या आहेत. कृपया थांबा."],
+    protocol: ["No usable answer was received. Please retry your question.", "उपयोगी जवाब नहीं मिला। फिर से पूछें।", "उपयुक्त उत्तर मिळाले नाही. पुन्हा विचारा."],
+    auth: ["Enter a staff token before sending a staff chat request.", "पहले कर्मचारी टोकन दर्ज करें।", "आधी कर्मचारी टोकन प्रविष्ट करा."],
+    expired: ["Staff access is no longer available. Please sign in again.", "कर्मचारी सत्र समाप्त हो गया। फिर साइन इन करें।", "कर्मचारी सत्र संपले. पुन्हा साइन इन करा."],
+    denied: ["You do not have permission for this request.", "इस अनुरोध की अनुमति नहीं है।", "या विनंतीसाठी परवानगी नाही."],
+    unconfirmed: ["No valid report confirmation was received.", "रिपोर्ट की पुष्टि नहीं मिली।", "अहवालाची पुष्टी मिळाली नाही."],
+    reportTimeout: ["Report confirmation timed out after 35 seconds.", "35 सेकंड में रिपोर्ट की पुष्टि नहीं मिली।", "35 सेकंदांत अहवालाची पुष्टी मिळाली नाही."],
+    uncertain: ["Your report may have been saved. Check with staff before submitting it again.", "रिपोर्ट सहेजी गई हो सकती है। फिर भेजने से पहले कर्मचारी से जाँच कराएँ।", "अहवाल जतन झाला असू शकतो. पुन्हा पाठवण्यापूर्वी कर्मचाऱ्यांकडून खात्री करा."],
+    reattach: ["Reattach your photo during review.", "समीक्षा के समय फ़ोटो फिर जोड़ें।", "तपासताना फोटो पुन्हा जोडा."],
+    locate: ["Add your location again during review.", "समीक्षा के समय स्थान फिर जोड़ें।", "तपासताना ठिकाण पुन्हा जोडा."],
+    review: ["Review report", "रिपोर्ट जाँचें", "अहवाल तपासा"],
+    checked: ["I checked with staff and confirmed this report was not saved.", "मैंने कर्मचारी से पुष्टि की कि रिपोर्ट सहेजी नहीं गई थी।", "अहवाल जतन झाला नाही याची मी कर्मचाऱ्यांकडून खात्री केली आहे."],
+    clear: ["Clear the current draft or cancel the open review first.", "पहले मसौदा हटाएँ या समीक्षा रद्द करें।", "आधी मसुदा हटवा किंवा तपासणी रद्द करा."],
+    retry: ["Retry query", "फिर पूछें", "पुन्हा विचारा"],
+    failure: ["Unable to process query", "प्रश्न का उत्तर नहीं मिला", "प्रश्नाचे उत्तर मिळाले नाही"],
+    session: ["Could not verify staff access. Please try again.", "कर्मचारी की पुष्टि नहीं हुई। फिर प्रयास करें।", "कर्मचारी प्रवेश तपासता आला नाही. पुन्हा प्रयत्न करा."],
+    token: ["The server rejected this staff token.", "कर्मचारी टोकन अस्वीकार हुआ।", "कर्मचारी टोकन नाकारले."],
+    sessionTimeout: ["Staff verification timed out. Please try again.", "कर्मचारी की पुष्टि में समय लग रहा है। फिर प्रयास करें।", "कर्मचारी पडताळणीची वेळ संपली. पुन्हा प्रयत्न करा."],
+    health: ["Health check timed out", "सेवा जाँच का समय समाप्त", "सेवा तपासणीची वेळ संपली"],
+    limited: ["Limited service", "सीमित सेवा", "मर्यादित सेवा"],
+    down: ["Service unavailable", "सेवा उपलब्ध नहीं है", "सेवा उपलब्ध नाही"],
+    ready: ["Ready", "तैयार", "तयार"],
+    conflict: ["The request conflicts with the current state. Check the details.", "स्थिति बदल गई है। विवरण जाँचें।", "स्थिती बदलली आहे. तपशील तपासा."],
+    wait: ["Server response timed out. Please try again.", "समय पर जवाब नहीं मिला। फिर प्रयास करें।", "वेळेत उत्तर मिळाले नाही. पुन्हा प्रयत्न करा."],
+  };
+
+  // Mirror src.multilingual.detect_language for errors before a reply is available.
+  const mrWords = "आहे आहेत काय मधील कोणते कोणता कोणती संख्या महिना सर्वात कमी जास्त इथे बद्दल सांगा ठिकाण प्रमाण रुग्ण झाले प्रजाती फवारणी वॉर्ड मार्गदर्शक माहिती म्हणजे कसे कशी मध्ये थांबवायची शकतोस करायची आजचे अधिकृत दाखवा वाचायचे डेंग्यूपासून माझे तुम्ही साठवते करू शकता".split(" ");
+  const hiWords = "है हैं क्या में कौनसा कौनसी संख्या महीना सबसे कम ज्यादा बताएं जानकारी स्थान प्रजाति छिड़काव वार्ड दिशा-निर्देश सूचना कैसी कैसे किस के का की को से दिखाइए दिखाओ आधिकारिक कहाँ रोकें बचें".split(" ");
+  function messageLanguage(query = "") {
+    if (["en", "hi", "mr"].includes(langSelect?.value)) return langSelect.value;
+    const words = new Set(query.match(/[\u0900-\u097F]+/gu));
+    if (!words.size) return "en";
+    const score = markers => markers.filter(word => words.has(word)).length;
+    return score(hiWords) > score(mrWords) ? "hi" : "mr";
+  }
+
+  function local(key, lang = messageLanguage()) {
+    return messages[key][{en: 0, hi: 1, mr: 2}[lang]];
+  }
+
   // ── Dynamic Language Selection Semantics ──
   if (langSelect) {
     langSelect.addEventListener("change", () => {
@@ -172,17 +242,24 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ── 1. Backend Health Readiness Polling ──
+  const HEALTH_TIMEOUT_MS = 5000;
+  const HEALTH_POLL_INTERVAL_MS = 15000;
+  const SESSION_TIMEOUT_MS = 10000;
+  let sessionCheck = null;
+
   async function checkHealth() {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
     try {
-      const response = await fetch("/health/ready", { cache: "no-store" });
+      const response = await fetch("/health/ready", { cache: "no-store", signal: controller.signal });
       const data = await response.json();
 
       if (response.ok && data.status === "ready") {
-        updateStatus("ready", "Ready");
+        updateStatus("ready", local("ready"));
       } else if (data.retrieval && data.retrieval.connected) {
-        updateStatus("loading", "Limited service");
+        updateStatus("loading", local("limited"));
       } else {
-        updateStatus("offline", "Service unavailable");
+        updateStatus("offline", local("down"));
       }
 
       // Update Modal Metrics
@@ -200,21 +277,26 @@ document.addEventListener("DOMContentLoaded", () => {
         mApiVersion.textContent = data.version;
       }
     } catch (err) {
-      updateStatus("offline", "Offline");
+      updateStatus("offline", controller.signal.aborted ? local("health") : local("offline"));
       if (mVectorDB) mVectorDB.textContent = "Unreachable";
       if (mLLMEngine) mLLMEngine.textContent = "Unreachable";
+      if (mApiVersion) mApiVersion.textContent = "Unknown";
+    } finally {
+      clearTimeout(deadline);
+      // Schedule only after the body completes or the request fails.
+      setTimeout(checkHealth, HEALTH_POLL_INTERVAL_MS);
     }
   }
 
   function updateStatus(state, text) {
     if (!statusIndicator) return;
+    statusIndicator.title = text;
     statusIndicator.className = `status-indicator ${state}`;
     const txtEl = statusIndicator.querySelector(".status-text");
     if (txtEl) txtEl.textContent = text;
   }
 
   checkHealth();
-  setInterval(checkHealth, 15000);
 
   // ── 2. Sidebar & Navigation Toggle ──
   function openSidebar() {
@@ -369,6 +451,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function closeReportWorkflow() {
+    if (reportReview) {
+      reportReview = null;
+      questionInput.value = "";
+      questionInput.dispatchEvent(new Event("input"));
+      clearAttachedPhoto();
+      clearAttachedGps();
+    }
     reportWorkflow.classList.add("hidden");
   }
 
@@ -403,7 +492,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function cancelSessionCheck() {
+    if (sessionCheck) {
+      sessionCheck.abort();
+      sessionCheck = null;
+      saveRoleBtn.disabled = false;
+    }
+    if (staffTokenInput) staffTokenInput.setCustomValidity("");
+  }
+
+  if (staffTokenInput) staffTokenInput.addEventListener("input", cancelSessionCheck);
+
   function closeRoleModal() {
+    cancelSessionCheck();
     if (roleModal) roleModal.classList.add("hidden");
     if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
       lastFocusedElement.focus();
@@ -425,6 +526,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const radios = roleModal.querySelectorAll("input[name='userRoleChoice']");
     radios.forEach((r) => {
       r.addEventListener("change", () => {
+        cancelSessionCheck();
         if (staffTokenSection) {
           if (r.value === "citizen") {
             staffTokenSection.classList.add("hidden");
@@ -438,6 +540,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (saveRoleBtn) {
     saveRoleBtn.addEventListener("click", async () => {
+      if (sessionCheck || pendingTurn?.report) return;
       const selected = roleModal.querySelector("input[name='userRoleChoice']:checked");
       let nextRole = selected ? selected.value : currentRole;
       const tok = staffTokenInput ? staffTokenInput.value.trim() : "";
@@ -455,31 +558,59 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (nextRole !== "citizen") {
         // The badge must reflect what the server granted, not the radio button.
-        let session = null;
+        const controller = new AbortController();
+        sessionCheck = controller;
+        saveRoleBtn.disabled = true;
+        const deadline = setTimeout(() => controller.abort(), SESSION_TIMEOUT_MS);
+        let session;
         try {
           const resp = await fetch("/auth/session", {
             headers: { "Authorization": `Bearer ${tok}` },
             cache: "no-store",
+            signal: controller.signal,
           });
-          session = resp.ok ? await resp.json() : null;
-        } catch (_error) {
-          session = null;
-        }
-        if (!session || !session.authenticated) {
-          rejectToken("The server rejected this staff token. You remain in citizen mode.");
+          if (!resp.ok) {
+            resp.body?.cancel().catch(() => {});
+            if (sessionCheck === controller) {
+              rejectToken([401, 403].includes(resp.status)
+                ? local("token")
+                : local("session"));
+            }
+            return;
+          }
+          session = await resp.json();
+          if (sessionCheck !== controller) return;
+          if (!session?.authenticated) {
+            rejectToken(local("token"));
+            return;
+          }
+        } catch {
+          if (sessionCheck === controller) {
+            rejectToken(controller.signal.aborted
+              ? local("sessionTimeout")
+              : local("session"));
+          }
           return;
+        } finally {
+          clearTimeout(deadline);
+          if (sessionCheck === controller) {
+            sessionCheck = null;
+            saveRoleBtn.disabled = false;
+          }
         }
         nextRole = session.role === "admin" ? "administrator" : "field_worker";
       }
 
+      if (pendingTurn?.report) return;
       if (staffTokenInput) staffTokenInput.setCustomValidity("");
-      currentRole = nextRole;
-      localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
-      if (currentRole === "citizen") {
-        sessionStorage.removeItem(STAFF_TOKEN_KEY);
-      } else {
-        sessionStorage.setItem(STAFF_TOKEN_KEY, tok);
+      if (nextRole === "citizen") {
+        tryStorage(() => sessionStorage.removeItem(STAFF_TOKEN_KEY));
+      } else if (!tryStorage(() => sessionStorage.setItem(STAFF_TOKEN_KEY, tok))) {
+        rejectToken("Staff sign-in requires browser session storage. Enable it and try again.");
+        return;
       }
+      currentRole = nextRole;
+      tryStorage(() => localStorage.setItem(ROLE_STORAGE_KEY, currentRole));
       if (staffTokenInput) staffTokenInput.value = "";
       updateRoleUI();
       resetConversationContextForRole();
@@ -491,19 +622,24 @@ document.addEventListener("DOMContentLoaded", () => {
   updateRoleUI();
 
   // ── 4. Conversation History Management (localStorage) ──
+  function publicSourceLabels(data) {
+    if (!Array.isArray(data?.sources)) return [];
+    const labels = data.sources.map(source => {
+      const label = typeof source === "string" ? source
+        : source?.title || source?.source || source?.document;
+      if (typeof label !== "string") return "";
+      // Only the indexed public corpus layout can supply a path as a document label.
+      const file = label === source?.document && /^raw[\\/]docs[\\/]([^\\/]+\.(?:txt|pdf))$/i.exec(label);
+      return file ? file[1] : label.trim();
+    }).filter(label => label && !/[\\/]|chunk/i.test(label));
+    return Array.from(new Set(labels)).slice(0, 5);
+  }
+
   function safeCitizenAssistantData(data) {
-    const sourceLabels = Array.isArray(data && data.sources)
-      ? data.sources.map((source) => {
-          if (typeof source === "string") return source.trim();
-          if (source && source.title) return String(source.title).trim();
-          if (source && source.source) return String(source.source).trim();
-          return "";
-        }).filter((source) => source && !source.includes("\\") && !source.includes("/") && !source.toLowerCase().includes("chunk"))
-      : [];
     const metadata = data && data.metadata ? data.metadata : {};
     return {
       answer: data && typeof data.answer === "string" ? data.answer : "",
-      sources: Array.from(new Set(sourceLabels)).slice(0, 5),
+      sources: publicSourceLabels(data),
       metadata: {
         route: metadata.route || null,
         data_provenance: metadata.data_provenance || null,
@@ -531,16 +667,18 @@ document.addEventListener("DOMContentLoaded", () => {
         return { role: "assistant", data: safeCitizenAssistantData(message.data), timestamp: message.timestamp };
       }
       if (message.role === "report") {
-        const report = message.report || {};
+        const report = message.report;
+        if (!report || typeof report.report_id !== "string" || !report.report_id.trim() ||
+            typeof report.status !== "string" || !/^[a-z_]+$/.test(report.status)) return null;
         return {
           role: "report",
           report: {
             report_id: report.report_id || null,
-            created_at: report.created_at || null,
-            ai_visual_assessment: report.ai_visual_assessment || null,
-            ai_risk_score: report.ai_risk_score || null,
+            created_at: typeof report.created_at === "string" ? report.created_at : null,
+            ai_visual_assessment: typeof report.ai_visual_assessment === "string" ? report.ai_visual_assessment : null,
+            ai_risk_score: typeof report.ai_risk_score === "string" ? report.ai_risk_score : null,
             status: report.status || null,
-            language: report.language || null,
+            language: typeof report.language === "string" ? report.language : null,
           },
           timestamp: message.timestamp,
         };
@@ -549,10 +687,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }).filter(Boolean) : [];
     return {
       id: conv.id,
-      serverConversationId: typeof conv.serverConversationId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(conv.serverConversationId)
-        ? conv.serverConversationId : null,
-      pendingRequest: ["ask", "report"].includes(conv.pendingRequest) ? conv.pendingRequest : null,
-      title: conv.title || "New Conversation",
+      title: typeof conv.title === "string" ? conv.title : "New Conversation",
       createdAt: conv.createdAt,
       access_mode: "citizen",
       messages,
@@ -568,14 +703,15 @@ document.addEventListener("DOMContentLoaded", () => {
       const raw = localStorage.getItem(STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       conversations = Array.isArray(parsed)
-        ? parsed.filter((conv) => conv && conv.access_mode === "citizen").map(safeCitizenConversation)
+        ? parsed.filter((conv) => conv && conv.access_mode === "citizen" &&
+            typeof conv.id === "string" && conv.id).map(safeCitizenConversation)
         : [];
-      // Purge legacy/unlabelled or over-broad records instead of assuming they are public-safe.
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
-    } catch (e) {
+    } catch {
       conversations = [];
-      localStorage.removeItem(STORAGE_KEY);
+      return;
     }
+    // A quota failure must not discard history we successfully read.
+    saveConversationsToStorage();
   }
 
   function saveConversationsToStorage() {
@@ -617,6 +753,7 @@ document.addEventListener("DOMContentLoaded", () => {
       delBtn.className = "conv-del-btn";
       delBtn.innerHTML = "&times;";
       delBtn.title = "Delete chat";
+      delBtn.disabled = Boolean(pendingTurn?.report && pendingTurn.owner === conv);
       delBtn.setAttribute("aria-label", `Delete chat: ${conv.title}`);
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -640,12 +777,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const conv = conversations.find((c) => c.id === id);
     if (!conv) return;
 
-    cancelActiveRequest();
-
     activeConversationId = id;
-    if (currentRole === "citizen") {
-      try { sessionStorage.setItem(ACTIVE_CHAT_KEY, id); } catch { /* History still works in memory. */ }
-    }
     renderConversationList();
 
     chatStream.innerHTML = "";
@@ -662,27 +794,23 @@ document.addEventListener("DOMContentLoaded", () => {
           appendUserMessageDOM(msg.text, msg.media);
         } else if (msg.role === "assistant") {
           appendAssistantMessageDOM(msg.data);
+        } else if (msg.role === "error") {
+          appendAssistantError(msg.text, msg.query, null, msg.lang, msg.retry);
         } else if (msg.role === "report") {
           appendCitizenReportCardDOM(msg.report);
+        } else if (msg.role === "reportError") {
+          appendReportRecovery(msg);
         }
       });
+      if (pendingTurn?.owner === conv) chatStream.appendChild(pendingTurn.indicator);
       scrollToBottom();
-    }
-    if (currentRole === "citizen" && !conv.serverConversationId && conv.messages.some(message => message.role === "assistant")) {
-      appendAssistantWarning("This saved chat has no resumable conversation context. Your messages are still available; please restate the topic once to continue.");
-    }
-    if (conv.pendingRequest === "ask") {
-      const lastQuestion = [...conv.messages].reverse().find(message => message.role === "user");
-      appendAssistantError("The previous reply was interrupted before it was received. You can retry that question.", lastQuestion ? lastQuestion.text : "");
-    } else if (conv.pendingRequest === "report") {
-      appendAssistantWarning("The report receipt was interrupted. The report may already have been received; check with staff before submitting it again.");
     }
   }
 
   function startNewConversation() {
     closeReportWorkflow();
     const newConv = {
-      id: "conv_" + crypto.randomUUID(),
+      id: "conv_" + Date.now(),
       serverConversationId: null,
       title: "New Conversation",
       createdAt: new Date().toISOString(),
@@ -699,14 +827,20 @@ document.addEventListener("DOMContentLoaded", () => {
     if (questionInput) {
       questionInput.value = "";
       questionInput.style.height = "auto";
-      charCounter.textContent = "";
-      updateSendButton();
       questionInput.focus();
     }
   }
 
+  function cancelDeletedChat() {
+    if (!pendingTurn || conversations.includes(pendingTurn.owner)) return;
+    activeRequestId++;
+    activeAbortController.abort();
+    finishRequest();
+  }
+
   function deleteConversation(id) {
     conversations = conversations.filter((c) => c.id !== id);
+    cancelDeletedChat();
     saveConversationsToStorage();
     if (activeConversationId === id) {
       if (conversations.length > 0) {
@@ -721,6 +855,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function clearAllConversations() {
     conversations = [];
+    cancelDeletedChat();
     saveConversationsToStorage();
     startNewConversation();
   }
@@ -728,8 +863,16 @@ document.addEventListener("DOMContentLoaded", () => {
   if (newChatBtn) newChatBtn.addEventListener("click", () => { startNewConversation(); closeSidebar(); });
   if (clearHistoryBtn) clearHistoryBtn.addEventListener("click", clearAllConversations);
 
-  function recordMessageInActiveConversation(role, payload) {
-    const conv = conversations.find((c) => c.id === activeConversationId);
+  loadConversationsFromStorage();
+  if (conversations.length > 0) {
+    activeConversationId = conversations[0].id;
+    renderConversationList();
+    selectConversation(activeConversationId);
+  } else {
+    startNewConversation();
+  }
+
+  function recordMessage(role, payload, conv) {
     if (!conv) return;
 
     if (role === "user") {
@@ -784,9 +927,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function invalidateChatStaffSession() {
-    sessionStorage.removeItem(STAFF_TOKEN_KEY);
+    cancelSessionCheck();
+    tryStorage(() => sessionStorage.removeItem(STAFF_TOKEN_KEY));
     currentRole = "citizen";
-    localStorage.setItem(ROLE_STORAGE_KEY, currentRole);
+    tryStorage(() => localStorage.setItem(ROLE_STORAGE_KEY, currentRole));
     updateRoleUI();
     resetConversationContextForRole();
   }
@@ -796,15 +940,14 @@ document.addEventListener("DOMContentLoaded", () => {
     questionInput.style.height = "auto";
     questionInput.style.height = Math.min(questionInput.scrollHeight, 140) + "px";
 
-    const len = questionInput.value.length;
+    const len = Array.from(questionInput.value.trim()).length;
     charCounter.textContent = len > 0 ? `${len} chars` : "";
-    updateSendButton();
   });
 
   questionInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      if (!isRequestPending && (questionInput.value.trim() || attachedPhotoFile || attachedGpsLocation)) {
+      if (!isRequestPending) {
         askForm.requestSubmit();
       }
     }
@@ -933,13 +1076,13 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!file) return;
 
       if (file.size > 5 * 1024 * 1024) {
-        appendAssistantWarning("Photo size exceeds 5MB limit. Please select a smaller image.");
+        appendAssistantWarning(local("size", messageLanguage(questionInput.value)));
         photoInput.value = "";
         return;
       }
 
       if (!file.type.startsWith("image/")) {
-        appendAssistantWarning("Unsupported file format. Please upload a JPEG, PNG, or WebP image.");
+        appendAssistantWarning(local("photo", messageLanguage(questionInput.value)));
         photoInput.value = "";
         return;
       }
@@ -1096,7 +1239,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const file = e.target.files[0];
       if (!file) return;
       if (file.size > 5 * 1024 * 1024) {
-        appendAssistantWarning("Captured photo size exceeds 5MB limit.");
+        appendAssistantWarning(local("size", messageLanguage(questionInput.value)));
         cameraInput.value = "";
         return;
       }
@@ -1194,8 +1337,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ── 11. Explicit Workflow & Lifecycle Helpers ──
-  function updateSendButton() {
-    sendBtn.disabled = isRequestPending || !questionInput.value.trim();
+  // A report may already be committed even when its receipt is still in flight.
+  function protectReport(busy) {
+    for (const button of [clearBtn, clearHistoryBtn, roleSwitchBtn, sidebarRoleBtn]) {
+      if (button) button.disabled = busy;
+    }
+    renderConversationList();
   }
 
   function startRequest() {
@@ -1216,7 +1363,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function finishRequest() {
     isRequestPending = false;
     activeAbortController = null;
-    updateSendButton();
+    const wasReport = pendingTurn?.report;
+    pendingTurn = null;
+    if (wasReport) protectReport(false);
+    if (sendBtn) sendBtn.disabled = false;
     reportSubmitBtn.disabled = false;
     cancelReportBtn.disabled = false;
     if (questionInput) {
@@ -1237,6 +1387,38 @@ document.addEventListener("DOMContentLoaded", () => {
   askForm.addEventListener("submit", (e) => submitMessage(e, false));
   reportSubmitBtn.addEventListener("click", (e) => submitMessage(e, true));
 
+  function failureKey(response, data, report) {
+    const status = response.status;
+    if (status === 429) return "limit";
+    if (status === 401) return "auth";
+    if (status === 403) return "denied";
+    if (status === 409) return "conflict";
+    if (status === 408 || status === 504) return "wait";
+    if (status === 503) {
+      const type = data?.metadata?.error_type;
+      if (["pipeline_not_ready", "inference_busy", "llm_unavailable"].includes(type)) return type;
+    }
+    if (report && status === 413) return "size";
+    if (report && status === 415) return "photo";
+    if ([400, 413, 415, 422].includes(status)) {
+      const issues = Array.isArray(data?.detail) ? data.detail : [data?.detail];
+      if (issues.some(issue => issue?.type === "string_too_long" &&
+          Array.isArray(issue.loc) && issue.loc.at(-1) === (report ? "user_query" : "question"))) {
+        return report ? "notes" : "long";
+      }
+      return report ? "report" : "invalid";
+    }
+    return "server";
+  }
+
+  function retryHint(response, lang) {
+    const seconds = Number(response.headers.get("Retry-After"));
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) return "";
+    if (lang === "hi") return ` ${seconds} सेकंड बाद फिर प्रयास करें।`;
+    if (lang === "mr") return ` ${seconds} सेकंदांनी पुन्हा प्रयत्न करा.`;
+    return ` Try again in ${seconds} seconds.`;
+  }
+
   async function readResponseBody(response, signal) {
     try {
       return await response.json();
@@ -1247,29 +1429,55 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  async function readChatAnswer(response) {
+    const mediaType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (response.status === 204 || mediaType !== "application/json") {
+      await response.body?.cancel();
+      return null;
+    }
+    try {
+      return await response.json();
+    } catch (err) {
+      if (err instanceof SyntaxError) return null;
+      throw err;
+    }
+  }
+
   async function submitMessage(e, explicitReport) {
     e.preventDefault();
     const query = questionInput.value.trim();
     const hasPhoto = !!attachedPhotoFile;
     const hasGps = !!attachedGpsLocation;
 
-    if (!query && !hasPhoto && !hasGps) return;
     if (isRequestPending) return;
-
+    if (reportReview && !explicitReport) {
+      appendAssistantWarning(local("review", reportReview.notice.lang));
+      return;
+    }
     const shouldRouteToReports = explicitReport === true;
-    if (!shouldRouteToReports && !query) {
-      announceToScreenReader("Type a chat question, or use Submit citizen report to send attachments.");
+    const lang = messageLanguage(query);
+    const length = Array.from(query).length; // Python/Pydantic count Unicode code points.
+    let invalid;
+    if (shouldRouteToReports) {
+      if (!query && !hasPhoto && !hasGps) invalid = "report";
+      if (length > 2000) invalid = "notes";
+    } else {
+      if (!query) invalid = "empty";
+      if (length > 4000) invalid = "long";
+    }
+    if (invalid) {
+      appendAssistantWarning(local(invalid, lang));
       questionInput.focus();
       return;
     }
     if (!shouldRouteToReports && currentRole !== "citizen" && !getStaffToken()) {
       openRoleModal();
       if (staffTokenInput) {
-        staffTokenInput.setCustomValidity("Enter a staff token before sending a staff chat request.");
+        staffTokenInput.setCustomValidity(local("auth", lang));
         staffTokenInput.reportValidity();
         staffTokenInput.focus();
       }
-      announceToScreenReader("A staff token is required before sending a staff chat request.");
+      announceToScreenReader(local("auth", lang));
       return;
     }
 
@@ -1283,9 +1491,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const controller = new AbortController();
     activeAbortController = controller;
     const currentRequestId = ++activeRequestId;
-    const submittedConversationId = activeConversationId;
-    const submittedConversation = conversations.find(conv => conv.id === submittedConversationId);
-    if (submittedConversation) submittedConversation.pendingRequest = shouldRouteToReports ? "report" : "ask";
+    // Navigation changes the selected id, but never the owner of an in-flight turn.
+    const owner = conversations.find((conv) => conv.id === activeConversationId);
+    const ownsTurn = () => currentRequestId === activeRequestId && conversations.includes(owner);
+    const reportFailure = (message, uncertain = true) => {
+      // Tab-only recovery. Never retain the file or coordinates for replay.
+      const notice = { role: "reportError", lang, message, uncertain, query, hasPhoto, hasGps };
+      owner.messages.push(notice);
+      if (owner.id === activeConversationId) appendReportRecovery(notice);
+    };
     const signal = controller.signal;
     const requestTimeoutMs = shouldRouteToReports ? 35000 : 60000;
     const timeoutId = setTimeout(() => controller.abort(), requestTimeoutMs);
@@ -1311,7 +1525,7 @@ document.addEventListener("DOMContentLoaded", () => {
       };
 
       appendUserMessageDOM(userMsgText, userMediaPayload);
-      recordMessageInActiveConversation("user", { text: userMsgText, media: userMediaPayload });
+      recordMessage("user", { text: userMsgText, media: userMediaPayload }, owner);
 
       questionInput.value = "";
       questionInput.style.height = "auto";
@@ -1322,8 +1536,10 @@ document.addEventListener("DOMContentLoaded", () => {
         loadingFlow = hasPhoto ? "vision" : "report";
       }
       loadingId = appendLoadingIndicator(loadingFlow);
+      pendingTurn = { owner, report: shouldRouteToReports, indicator: document.getElementById(loadingId) };
 
       if (shouldRouteToReports) {
+        protectReport(true);
         const formData = new FormData();
         if (query) formData.append("user_query", query);
         formData.append("language", langSelect ? langSelect.value : "auto");
@@ -1335,79 +1551,84 @@ document.addEventListener("DOMContentLoaded", () => {
             formData.append("location_accuracy", attachedGpsLocation.accuracy);
           }
         }
+        if (reportReview) {
+          owner.messages = owner.messages.filter(msg => msg !== reportReview.notice);
+          reportReview.row.remove();
+          reportReview = null;
+        }
+        clearAttachedPhoto();
+        clearAttachedGps();
         const response = await fetch("/reports", {
           method: "POST",
           body: formData,
           signal: signal,
         });
 
-        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        if (!ownsTurn()) return;
         const reportData = await readResponseBody(response, signal);
-        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        if (!ownsTurn()) return;
 
-        if (!response.ok) {
-          appendAssistantError(reportData.detail || "Report submission failed.", query);
+        if ([400, 401, 403, 409, 413, 415, 422, 429].includes(response.status)) {
+          const hint = response.status === 429 ? retryHint(response, lang) : "";
+          reportFailure(local(failureKey(response, reportData, true), lang) + hint, false);
+        } else if (!response.ok || typeof reportData?.report_id !== "string" ||
+                   !reportData.report_id.trim() || reportData.status !== "pending_verification") {
+          reportFailure(local("unconfirmed", lang));
         } else {
-          if (submittedConversation) submittedConversation.pendingRequest = null;
-          appendCitizenReportCardDOM(reportData);
-          recordMessageInActiveConversation("report", { report: reportData });
+          if (owner.id === activeConversationId) appendCitizenReportCardDOM(reportData);
+          recordMessage("report", { report: reportData }, owner);
         }
-
-        clearAttachedPhoto();
-        clearAttachedGps();
       } else {
-        const activeConversation = conversations.find((conv) => conv.id === submittedConversationId);
         const response = await fetch("/ask", {
           method: "POST",
           headers: buildAskHeaders(),
           body: JSON.stringify({
             question: query,
             language: langSelect ? langSelect.value : "auto",
-            ...(activeConversation && activeConversation.serverConversationId
-              ? { conversation_id: activeConversation.serverConversationId } : {}),
+            ...(owner?.serverConversationId
+              ? { conversation_id: owner.serverConversationId } : {}),
           }),
           signal: signal,
         });
 
-        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-        const data = await readResponseBody(response, signal);
-        if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
+        if (!ownsTurn()) return;
+        const data = response.ok
+          ? await readChatAnswer(response)
+          : await readResponseBody(response, signal);
+        if (!ownsTurn()) return;
 
         if (!response.ok) {
-          const detailMsg = data.detail || data.answer || `Server error (${response.status})`;
           if ((response.status === 401 || response.status === 403) && currentRole !== "citizen") {
             invalidateChatStaffSession();
+            appendAssistantWarning(local("expired", lang));
+            return;
           }
-          appendAssistantError(detailMsg, query);
+          const retry = [408, 429].includes(response.status) || response.status >= 500;
+          const hint = [429, 503].includes(response.status) ? retryHint(response, lang) : "";
+          appendAssistantError(local(failureKey(response, data, false), lang) + hint, query, owner, lang, retry);
+        } else if (!appendAssistantMessageDOM(data, owner.id === activeConversationId)) {
+          appendAssistantError(local("protocol", lang), query, owner, lang);
         } else {
-          if (activeConversation && typeof data.conversation_id === "string") {
-            activeConversation.serverConversationId = data.conversation_id;
+          if (typeof data.conversation_id === "string") {
+            owner.serverConversationId = data.conversation_id;
           }
-          if (submittedConversation) submittedConversation.pendingRequest = null;
-          if (data.conversation_reset === true) {
-            appendAssistantWarning("Earlier conversation context has expired. Your messages are still saved, but please restate the topic for follow-up questions.");
-          }
-          appendAssistantMessageDOM(data);
-          recordMessageInActiveConversation("assistant", { data: data });
+          recordMessage("assistant", { data }, owner);
         }
 
         if (hasPhoto) clearAttachedPhoto();
         if (hasGps) clearAttachedGps();
       }
     } catch (err) {
-      if (currentRequestId !== activeRequestId || activeConversationId !== submittedConversationId) return;
-      if (signal.aborted && shouldRouteToReports) {
-        appendAssistantWarning("Report confirmation timed out after 35 seconds. Your report may have been saved. Check with staff before submitting it again.");
-      } else if (signal.aborted) {
-        appendAssistantError(`Request timed out after ${requestTimeoutMs / 1000} seconds. Local LLM may be busy.`, query);
+      if (!ownsTurn()) return;
+      if (shouldRouteToReports) {
+        reportFailure(local(signal.aborted ? "reportTimeout" : "unconfirmed", lang));
       } else {
-        appendAssistantError("Network connection error: " + (err.message || "unknown"), query);
+        const key = signal.aborted ? "timeout" : navigator.onLine ? "network" : "offline";
+        appendAssistantError(local(key, lang), query, owner, lang);
       }
     } finally {
       clearTimeout(timeoutId);
       if (currentRequestId === activeRequestId) {
-        if (submittedConversation) submittedConversation.pendingRequest = null;
-        saveConversationsToStorage();
         if (loadingId) removeLoadingIndicator(loadingId);
         finishRequest();
         closeReportWorkflow();
@@ -1538,8 +1759,15 @@ document.addEventListener("DOMContentLoaded", () => {
     announceToScreenReader(`Citizen hotspot report logged with ID ${report.report_id}. Status: Pending verification.`);
   }
 
-  function appendAssistantMessageDOM(data) {
-    appendAssistantMessage(data);
+  function appendAssistantMessageDOM(data, visible = true) {
+    const message = buildAssistantMessage(data);
+    if (!message) return false;
+    if (visible) {
+      chatStream.appendChild(message.row);
+      scrollToBottom();
+      announceToScreenReader(message.note ? `New response received. ${message.note}` : "New response received.");
+    }
+    return true;
   }
 
   // ── 14. Modals & UI Handlers ──
@@ -1608,20 +1836,22 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ── 15. Clear Chat Stream ──
-  function cancelActiveRequest() {
-    if (activeAbortController) {
-      activeAbortController.abort();
-      activeAbortController = null;
-    }
-    activeRequestId++;
-
-    if (isRequestPending) {
+  function clearChat() {
+    if (pendingTurn?.report) return;
+    const conv = conversations.find(c => c.id === activeConversationId);
+    if (!conv) return;
+    if (pendingTurn?.owner === conv) {
+      activeRequestId++;
+      activeAbortController?.abort();
       finishRequest();
     }
-  }
-
-  function clearChat() {
-    startNewConversation();
+    conv.messages = [];
+    conv.title = "New Conversation";
+    conv.serverConversationId = null;
+    clearAttachedPhoto();
+    clearAttachedGps();
+    saveConversationsToStorage();
+    selectConversation(conv.id);
     announceToScreenReader("Chat conversation cleared.");
   }
 
@@ -1751,13 +1981,17 @@ document.addEventListener("DOMContentLoaded", () => {
     return "Ward figures shown here are demo values, not official Nashik surveillance records.";
   }
 
-  function appendAssistantMessage(data) {
+  function buildAssistantMessage(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.answer !== "string") {
+      return false;
+    }
     const { answer } = data;
 
     const row = document.createElement("div");
     row.className = "msg-row assistant";
 
     const cleanAnswer = sanitizeCitizenText(answer);
+    if (!cleanAnswer || /^(null|undefined|NaN|\[object Object\])$/i.test(cleanAnswer.trim())) return false;
     const formattedAnswer = renderMarkdown(cleanAnswer);
 
     const note = demoDataNote(data ? data.metadata : null);
@@ -1766,27 +2000,16 @@ document.addEventListener("DOMContentLoaded", () => {
       : "";
 
     let evidenceHTML = "";
-    if (data && Array.isArray(data.sources) && data.sources.length > 0) {
-      const cleanList = data.sources
-        .map((s) => {
-          if (typeof s === "string") return s.trim();
-          if (s && s.title) return String(s.title).trim();
-          if (s && s.source) return String(s.source).trim();
-          return "";
-        })
-        .filter((s) => s.length > 0 && !s.includes("\\") && !s.includes("/") && !s.toLowerCase().includes("chunk"));
-
-      if (cleanList.length > 0) {
-        const uniqueItems = Array.from(new Set(cleanList)).slice(0, 5);
-        evidenceHTML = `
-          <details class="evidence-details">
-            <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
-            <ul class="evidence-list">
-              ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
-            </ul>
-          </details>
-        `;
-      }
+    const uniqueItems = publicSourceLabels(data);
+    if (uniqueItems.length) {
+      evidenceHTML = `
+        <details class="evidence-details">
+          <summary class="evidence-summary">Sources &middot; ${uniqueItems.length}</summary>
+          <ul class="evidence-list">
+            ${uniqueItems.map((item) => `<li class="evidence-item">${escapeHtml(item)}</li>`).join("")}
+          </ul>
+        </details>
+      `;
     }
 
     row.innerHTML = `
@@ -1797,9 +2020,9 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
     `;
 
-    chatStream.appendChild(row);
-    scrollToBottom();
-    announceToScreenReader(note ? `New response received. ${note}` : "New response received.");
+    // A demo notice or source list must not make an empty Markdown answer look valid.
+    if (!row.querySelector(".formatted-answer").textContent.trim()) return false;
+    return { row, note };
   }
 
   // Shared in-chat notice bubble. Returns the bubble so callers can append extras.
@@ -1837,36 +2060,64 @@ document.addEventListener("DOMContentLoaded", () => {
     announceToScreenReader(message);
   }
 
-  function appendAssistantError(errorMsg, originalQuery) {
+  function appendReportRecovery(notice) {
+    const { lang } = notice;
+    let text = notice.message;
+    if (notice.uncertain) text += " " + local("uncertain", lang);
+    if (notice.hasPhoto) text += " " + local("reattach", lang);
+    if (notice.hasGps) text += " " + local("locate", lang);
+    const bubble = appendAssistantNotice("system", "CITIZEN REPORT", `<p>${escapeHtml(text)}</p>`);
+    const review = document.createElement("button");
+    review.type = "button";
+    review.className = "clear-btn";
+    review.textContent = local("review", lang);
+    if (notice.uncertain) {
+      const label = document.createElement("label");
+      const checked = document.createElement("input");
+      checked.type = "checkbox";
+      review.disabled = true;
+      checked.addEventListener("change", () => { review.disabled = !checked.checked; });
+      label.append(checked, " " + local("checked", lang));
+      bubble.append(label);
+    }
+    review.addEventListener("click", () => {
+      if (isRequestPending) return;
+      if (questionInput.value.trim() || attachedPhotoFile || attachedGpsLocation || reportReview) {
+        appendAssistantWarning(local("clear"));
+        return;
+      }
+      reportReview = { notice, row: bubble.closest(".msg-row") };
+      questionInput.value = notice.query;
+      questionInput.dispatchEvent(new Event("input"));
+      focusReportInput();
+    });
+    bubble.append(review);
+    scrollToBottom();
+    announceToScreenReader(text);
+  }
+
+  function appendAssistantError(errorMsg, originalQuery, owner, lang, retry = true) {
+    if (owner) {
+      // Retry notices belong to this tab only. The storage allowlist omits them.
+      owner.messages.push({ role: "error", lang, retry, text: errorMsg, query: originalQuery });
+      if (owner.id !== activeConversationId) return;
+    }
     const bubble = appendAssistantNotice(
       "error",
       "ERROR",
-      `<p><strong>Unable to process query:</strong> ${escapeHtml(errorMsg)}</p>`,
+      `<p><strong>${local("failure", lang)}:</strong> ${escapeHtml(errorMsg)}</p>`,
       "#f87171"
     );
 
+    announceToScreenReader(errorMsg);
+    if (!retry) return;
     const retryBtn = document.createElement("button");
     retryBtn.className = "chip-btn";
     retryBtn.style.cssText = "margin-top: 10px; border-color: #f87171; color: #f87171;";
     retryBtn.dataset.query = originalQuery;
-    retryBtn.textContent = "Retry query";
+    retryBtn.textContent = local("retry", lang);
     bubble.appendChild(retryBtn);
 
     scrollToBottom();
-    announceToScreenReader(`Error processing query: ${errorMsg}`);
   }
-
-  // Restore history only after constants and all event handlers are initialized.
-  loadConversationsFromStorage();
-  if (conversations.length > 0) {
-    let selectedId = null;
-    if (currentRole === "citizen") {
-      try { selectedId = sessionStorage.getItem(ACTIVE_CHAT_KEY); } catch { /* Use the latest saved chat. */ }
-    }
-    selectConversation(conversations.some(conv => conv.id === selectedId) ? selectedId : conversations[0].id);
-  } else {
-    startNewConversation();
-  }
-  questionInput.disabled = false;
-  updateSendButton();
 });

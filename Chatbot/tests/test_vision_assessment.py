@@ -280,3 +280,15 @@ def test_vision_model_cannot_mark_report_verified():
         assert stored["status"] == "pending_verification"
         assert stored["verified_at"] is None
         assert stored["verified_by"] is None
+
+
+def test_busy_vision_preserves_manual_review(monkeypatch):
+    from threading import BoundedSemaphore
+    from src import inference_capacity
+    slots = BoundedSemaphore(1)
+    monkeypatch.setattr(inference_capacity, "slots", slots)
+    with slots, patch("src.vision.requests.post") as post:
+        result = VisionAssessmentClient().assess_image(create_test_image_bytes())
+        assert result.assessment == "indeterminate"
+        assert result.error == "Inference capacity busy"
+        post.assert_not_called()

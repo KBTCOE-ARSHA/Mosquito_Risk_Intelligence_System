@@ -6,7 +6,7 @@
 **Primary audience:** Engineering team, technical reviewers, project judges, future municipal/NMC stakeholders  
 **Implementation constraint:** Only files inside `Chatbot/` may be modified by the current team scope.
 
-> **⛔ Mandatory companion document:** This PRD defines *what* the product must do. Its engineering companion **[task.md](task.md)** defines *how* work is tracked, which phases are completed/frozen, the chunk execution order, and non-negotiable project rules. **Both documents MUST be read in full before any implementation work begins.**
+> **⛔ Mandatory companion document:** This PRD defines *what* the product must do. Its engineering companion **[TASKS.md](TASKS.md)** defines *how* work is tracked, which phases are completed/frozen, the chunk execution order, and non-negotiable project rules. **Both documents MUST be read in full before any implementation work begins.**
 
 ---
 

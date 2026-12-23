@@ -98,6 +98,23 @@ class TextModelProfile:
         )
 
 
+def parse_generation(response) -> tuple[dict, Optional[str]]:
+    """Keep diagnostics independent of remote response text."""
+    if response.status_code != 200:
+        return {}, f"generation returned HTTP {response.status_code}"
+    try:
+        data = response.json()
+    except ValueError:
+        return {}, "invalid generation JSON"
+    if not isinstance(data, dict) or "error" in data:
+        return {}, "invalid generation result or model error"
+    if data.get("done") is not True:
+        return {}, "generation did not complete"
+    if not isinstance(data.get("response"), str) or not data["response"].strip():
+        return {}, "no generated text"
+    return data, None
+
+
 class OllamaLLM:
     """Lightweight Ollama HTTP client for single-turn generation."""
 
@@ -215,7 +232,9 @@ class OllamaLLM:
             resp = requests.post(
                 self.generate_url,
                 json=payload,
-                timeout=effective_timeout,
+                # A silent TCP endpoint previously occupied a slot for ~21 s.
+                # Keep the longer read budget for actual model generation.
+                timeout=(min(3.0, effective_timeout), effective_timeout),
             )
             latency_ms = (time.perf_counter() - start_time) * 1000
 
@@ -227,7 +246,10 @@ class OllamaLLM:
                 )
                 return result
 
-            data = resp.json()
+            data, error = parse_generation(resp)
+            if error:
+                result["error"] = error
+                return result
             result["response"] = data.get("response", "").strip()
             result["prompt_tokens"] = data.get("prompt_eval_count")
             result["completion_tokens"] = data.get("eval_count")
@@ -240,12 +262,17 @@ class OllamaLLM:
                 )
             result["success"] = True
 
+        except requests.ConnectTimeout:
+            result["failure_category"] = "connect_timeout"
+            result["error"] = "Ollama connection timed out."
         except requests.ConnectionError:
+            result["failure_category"] = "connection"
             result["error"] = (
                 "Cannot connect to Ollama. "
                 "Set OLLAMA_BASE_URL to a reachable Ollama service."
             )
         except requests.Timeout:
+            result["failure_category"] = "model_timeout"
             result["error"] = (
                 f"Ollama request timed out after {effective_timeout:.1f}s. "
                 "The model may be loading or the prompt may be too long."
