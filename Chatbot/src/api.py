@@ -52,7 +52,7 @@ from src.reports import (
     ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_BYTES,
     ReportConflictError,
-    ReportValidationError,
+    ReportValidationError, ReportKeyConflict,
     assign_report_jurisdiction,
     get_report_image_path,
     get_report_scope_data,
@@ -1084,6 +1084,7 @@ async def create_citizen_report(
     location_accuracy: Optional[float] = Form(None),
     language: Optional[str] = Form("en", max_length=16),
     photo: Optional[UploadFile] = File(None),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """Accept a public report while returning only a privacy-preserving receipt."""
     image_bytes = None
@@ -1096,6 +1097,7 @@ async def create_citizen_report(
         # image write/cleanup, and the SQLite report + audit transaction.
         report = await run_in_threadpool(
             save_report,
+            idempotency_key=idempotency_key,
             user_query=user_query,
             image_bytes=image_bytes,
             image_extension=image_extension,
@@ -1104,6 +1106,8 @@ async def create_citizen_report(
             location_accuracy=location_accuracy,
             language=language or "en",
         )
+    except ReportKeyConflict as exc:
+        raise HTTPException(status_code=409, detail="Report retry content changed.") from exc
     except ReportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

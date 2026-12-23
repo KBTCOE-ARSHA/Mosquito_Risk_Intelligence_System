@@ -6,6 +6,7 @@ They are evidence awaiting staff review, not official surveillance records.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -407,6 +408,27 @@ def assess_visual_evidence(
     return result.narrative_summary, result.risk, _ai_snapshot(result, model=None, ai_ran=False)
 
 
+class ReportKeyConflict(ValueError):
+    pass
+
+
+def _replay(conn, key, fingerprint):
+    row = conn.execute("""
+        SELECT k.fingerprint, r.report_id, r.created_at, r.ai_visual_assessment,
+               r.ai_risk_score, r.language, r.ai_assessment_snapshot
+        FROM report_keys k JOIN citizen_reports r ON r.report_id=k.report_id
+        WHERE k.key_hash=?
+    """, (key,)).fetchone()
+    if not row:
+        return None
+    if row[0] != fingerprint:
+        raise ReportKeyConflict()
+    snapshot = json.loads(row[6] or "{}")
+    return dict(report_id=row[1], created_at=row[2], ai_visual_assessment=row[3],
+                ai_risk_score=row[4], language=row[5], status="pending_verification",
+                vision_generated=bool(snapshot.get("ai_ran")))
+
+
 def save_report(
     user_query: Optional[str] = None,
     image_bytes: Optional[bytes] = None,
@@ -416,6 +438,7 @@ def save_report(
     location_accuracy: Optional[float] = None,
     language: str = "en",
     detected_zone: Optional[str] = None,
+    idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Persist a validated citizen report without touching official surveillance data."""
     init_reports_db()
@@ -427,6 +450,21 @@ def save_report(
     lat, lon, accuracy = validate_coordinates(latitude, longitude, location_accuracy)
     if not normalized_query and not image_bytes and lat is None:
         raise ReportValidationError("A report needs notes, a photo, or a location.")
+
+    key = None
+    if idempotency_key is not None:
+        if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", idempotency_key):
+            raise ReportValidationError("Idempotency-Key must be a random UUID v4.")
+        key = hashlib.sha256(idempotency_key.encode()).hexdigest()
+        fields = [normalized_query, lat, lon, accuracy, language, detected_zone, image_extension]
+        fingerprint = hashlib.sha256(json.dumps(fields).encode() + (image_bytes or b"")).hexdigest()
+        with _connect(REPORTS_DB_PATH) as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS report_keys (
+                key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, report_id TEXT NOT NULL UNIQUE
+            )""")
+            existing = _replay(conn, key, fingerprint)
+            if existing:
+                return existing
 
     report_id = f"rpt_{uuid.uuid4().hex[:12]}"
     created_at = _utc_now()
@@ -455,9 +493,15 @@ def save_report(
         bool(image_bytes), normalized_query, image_bytes=image_bytes
     )
     try:
-        if image_path is not None:
-            image_path.write_bytes(image_bytes)
         with _connect(REPORTS_DB_PATH) as conn:
+            if key:
+                conn.execute("BEGIN IMMEDIATE")
+                existing = _replay(conn, key, fingerprint)
+                if existing:
+                    return existing
+                conn.execute("INSERT INTO report_keys VALUES (?, ?, ?)", (key, fingerprint, report_id))
+            if image_path is not None:
+                image_path.write_bytes(image_bytes)
             conn.execute(
                 """
                 INSERT INTO citizen_reports (

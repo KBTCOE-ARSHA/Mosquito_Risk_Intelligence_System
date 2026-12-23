@@ -360,3 +360,16 @@ def test_frontend_sends_those_exact_names_and_the_backend_persists_them(client, 
 # Browser submission authorization and stale attachment/state coverage live in
 # tests/e2e/chat-report-separation.spec.js and run against these real endpoints.
 # Attachments and report keywords are never authorization to submit a report.
+
+
+def test_lost_receipt_retry_and_key_conflict(client):
+    import uuid
+    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    data = {"user_query": PLAIN_DESCRIPTION}
+    first = client.post("/reports", data=data, headers=headers)
+    second = client.post("/reports", data=data, headers=headers)
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert client.post("/reports", data={"user_query": "different"}, headers=headers).status_code == 409
+    with sqlite3.connect(reports.REPORTS_DB_PATH) as conn:
+        assert conn.execute("SELECT count(*) FROM report_events").fetchone()[0] == 1

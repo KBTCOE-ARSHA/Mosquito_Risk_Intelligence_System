@@ -1497,9 +1497,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // Navigation changes the selected id, but never the owner of an in-flight turn.
     const owner = conversations.find((conv) => conv.id === activeConversationId);
     const ownsTurn = () => currentRequestId === activeRequestId && conversations.includes(owner);
+    const reportKey = shouldRouteToReports
+      ? reportReview?.notice?.reportKey || window.crypto?.randomUUID?.()
+      : null;
     const reportFailure = (message, uncertain = true) => {
       // Tab-only recovery. Never retain the file or coordinates for replay.
-      const notice = { role: "reportError", lang, message, uncertain, query, hasPhoto, hasGps };
+      const notice = { role: "reportError", lang, message, uncertain, reportKey: uncertain ? reportKey : null, query, hasPhoto, hasGps };
       owner.messages.push(notice);
       if (owner.id === activeConversationId) appendReportRecovery(notice);
     };
@@ -1563,6 +1566,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearAttachedGps();
         const response = await fetch("/reports", {
           method: "POST",
+          headers: reportKey ? { "Idempotency-Key": reportKey } : {},
           body: formData,
           signal: signal,
         });
