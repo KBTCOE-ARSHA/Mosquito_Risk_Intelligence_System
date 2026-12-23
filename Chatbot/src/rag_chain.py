@@ -1,5 +1,5 @@
 """
-RAG Chain combining retrieval from vector store and LLM response generation via Ollama.
+RAG Chain combining retrieval from vector store and LLM response generation via the configured text client.
 """
 
 from dotenv import load_dotenv
@@ -28,7 +28,7 @@ def build_rag_chain(retriever):
     def generate(prompt_value):
         result = llm.generate(prompt_value.to_string())
         if not result.get("success"):
-            raise RuntimeError("Ollama generation failed")
+            raise RuntimeError("Text generation failed")
         return result["response"]
 
     prompt = PromptTemplate.from_template(RAG_PROMPT_TEMPLATE)

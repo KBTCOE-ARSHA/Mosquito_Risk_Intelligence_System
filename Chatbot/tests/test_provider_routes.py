@@ -88,3 +88,34 @@ def test_invalid_startup_config_is_safe_and_stable(monkeypatch):
         assert reply.status_code == 503
         assert reply.json()["metadata"]["provider_error"] == "configuration"
         answer.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [200, 401, 429])
+def test_hosted_general_pipeline_with_mock_transport(monkeypatch, status):
+    from src.prompt_builder import PromptBuilder
+    from tests.test_pipeline_routes import build_fake_pipeline
+
+    for key, value in dict(LLM_PROVIDER="compatible", LLM_BASE_URL="https://example.test/v1",
+                           LLM_MODEL="demo", LLM_API_KEY="dummy-private",
+                           ALLOW_EXTERNAL_TEXT="true").items():
+        monkeypatch.setenv(key, value)
+    pipeline = build_fake_pipeline()
+    pipeline.prompt_builder = PromptBuilder()
+    pipeline.llm = llm.create_text_generator()
+    monkeypatch.setattr(api, "_pipeline", pipeline)
+    response = Mock(status_code=status)
+    response.json.return_value = {"choices": [
+        {"finish_reason": "stop", "message": {"content": "Paris is the capital of France."}}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(requests.Session, "post", post)
+    with TestClient(api.app) as client:
+        result = client.post("/ask", json={"question": "What is the capital of France?"})
+        post.assert_called_once()
+        assert "dummy-private" not in result.text
+        if status == 200:
+            assert result.status_code == 200 and "Paris" in result.json()["answer"]
+        else:
+            assert result.status_code == 503
+            expected = "credentials" if status == 401 else "rate_limit"
+            assert result.json()["metadata"]["provider_error"] == expected
+            assert ("Retry-After" in result.headers) == (status == 429)
