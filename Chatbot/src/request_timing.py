@@ -93,6 +93,11 @@ class RequestTiming:
         })
 
     def finish(self) -> dict:
+        attempts = [call for call in self.model_calls if call.get("attempted", True)]
+        usage = {}
+        for metric in ("prompt_tokens", "completion_tokens", "cost_usd"):
+            values = [call.get(metric) for call in attempts]
+            usage[metric] = sum(values) if None not in values else None
         return {
             "path": "/ask",
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -103,7 +108,8 @@ class RequestTiming:
             "response_complete": self.response_complete,
             "stages_ms": self.stages_ms,
             "model_calls": self.model_calls,
-            "model_call_count": len(self.model_calls),
+            "model_call_count": len(attempts),
+            "usage": usage,
             "verifier_rejections": self.verifier_rejections,
             "total_ms": round(((self.ended or perf_counter()) - self.started) * 1000, 2),
         }

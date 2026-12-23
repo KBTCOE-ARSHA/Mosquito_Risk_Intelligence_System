@@ -231,6 +231,7 @@ class CompatibleClient(PolicyClient):
 
         try:
             if remaining <= 0:
+                result["attempted"] = False
                 return fail("budget")
             with self._cooldown_lock:
                 delay = self._retry_at - monotonic()
@@ -384,6 +385,7 @@ class OllamaLLM(PolicyClient):
         }
 
         if not self.base_url or not self.generate_url:
+            result["attempted"] = False
             result["error"] = (
                 "OLLAMA_BASE_URL is not configured. "
                 "Set it to a reachable Ollama HTTP endpoint."
@@ -396,6 +398,7 @@ class OllamaLLM(PolicyClient):
         if trace is not None:
             remaining = self.profile.ask_deadline_seconds - (time.perf_counter() - trace.started)
             if remaining <= 0:
+                result.update(attempted=False, error_type="budget")
                 result["error"] = "Request inference time budget exhausted."
                 return result
             effective_timeout = min(effective_timeout, remaining)
